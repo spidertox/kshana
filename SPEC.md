@@ -7,7 +7,9 @@ Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):
 continue, `^^code` exit, `{}` blocks, `;` separator, types `i f s b v`,
 array types `ai af as ab`, `[1,2]` literal, `a[i]`/`a[lo:hi]` index/slice,
 `|a|` length, `a<<v` push, `@x:a{}` for-each, input `rd()/rdi()/rdf()/eof()`,
-builtins `abs min max sqrt pow floor ceil sort rev sum pop sp jn ti tf ts`.
+builtins `abs min max sqrt pow floor ceil sort rev sum pop sp jn ti tf ts`,
+self-hosting builtins `args() err(s) ord(s[,i]) chr(c) alp dig aln spc`,
+`*name,...` writable-global declaration inside functions.
 `kshana fmt` rewrites any alias form into this canonical form.
 Hinglish/English/Unicode forms below are backward-compatible aliases for
 the same grammar; `kshana check --canonical` enforces the canonical form

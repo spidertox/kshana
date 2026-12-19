@@ -186,6 +186,17 @@ in-scope variables, globals, functions and builtins.
   shadowing, JSON-reported; strict mode fails the build so repair loops
   catch dead code the same way they catch errors.
 
+## v4.1 additions (self-hosting Stage 1)
+
+Writing a compiler in KSHANA exposed real gaps, fixed with the same
+rules (ASCII, one spelling, fixed arity): `args()` argv, `err(s)`
+stderr, `ord/chr` char codes, `alp/dig/aln/spc` classification, and
+`*name` writable-global declaration (globals were read-only inside
+functions; a compiler needs mutable state, and an explicit sigil keeps
+shadowing unambiguous). The lexer and expression parser now exist in
+KSHANA (`self/`) and are verified token-for-token / AST-for-AST
+against the Python compiler — see SELF-HOSTING.md.
+
 ## Limitations (v4)
 
 Nested arrays and classes/methods not yet. Memory is arena-freed at exit

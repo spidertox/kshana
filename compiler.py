@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-VERSION = "4.0.0"
+VERSION = "4.1.0"
 
 KEYWORDS = {
     "kaam": "KAAM", "wapas": "WAPAS", "agar": "AGAR", "warna": "WARNA",
@@ -63,7 +63,10 @@ BUILTINS = {"abs": (1, 1), "min": (2, 2), "max": (2, 2), "sqrt": (1, 1),
             "up": (1, 1), "lo": (1, 1), "tr": (1, 1), "has": (2, 2),
             "rep": (3, 3), "pre": (2, 2), "suf": (2, 2),
             # v4: higher-order array ops; last arg is a $function name
-            "map": (2, 2), "flt": (2, 2), "red": (3, 3), "idx": (2, 2)}
+            "map": (2, 2), "flt": (2, 2), "red": (3, 3), "idx": (2, 2),
+            # v4.1 self-hosting: argv, stderr, char codes/classification
+            "args": (0, 0), "err": (1, 1), "ord": (1, 2), "chr": (1, 1),
+            "alp": (1, 1), "dig": (1, 1), "aln": (1, 1), "spc": (1, 1)}
 # Math constants (predefined float names, shadowable): pi, tau, eu.
 CONSTANTS = {"pi": "3.141592653589793", "tau": "6.283185307179586",
              "eu": "2.718281828459045"}
@@ -358,6 +361,7 @@ class FuncDef(Node):
     body: list = field(default_factory=list)
     return_type: str = "unknown"
     param_types: list = field(default_factory=list)
+    global_names: set = field(default_factory=set)
 
 @dataclass
 class Assign(Node):
@@ -494,6 +498,10 @@ class FieldAssign(Node):
     op: str = "="
 
 @dataclass
+class GlobalDecl(Node):
+    names: list = field(default_factory=list)
+
+@dataclass
 class Import(Node):
     path: str = ""
 
@@ -607,6 +615,15 @@ class Parser:
             path_tok = self.expect("STRING", 'import ke baad "path.ksh"')
             self.end_of_statement()
             return Import(path=path_tok.value, line=tok.line, col=tok.col)
+        if tok.kind == "*":
+            if top_level:
+                self.error("*global declaration sirf function ke andar hoti hai", tok)
+            self.advance()
+            names = [self.expect("NAME", "* ke baad global ka naam").value]
+            while self.match(","):
+                names.append(self.expect("NAME", "* ke baad global ka naam").value)
+            self.end_of_statement()
+            return GlobalDecl(names=names, line=tok.line, col=tok.col)
         if tok.kind == "MATCH":
             return self.parse_match()
         if tok.kind == "KAAM":
@@ -972,16 +989,19 @@ class Parser:
         tok = self.cur
         if tok.kind == "NUMBER":
             self.advance()
-            return Literal(value=tok.value,
-                           type_name="float" if isinstance(tok.value, float) else "int",
-                           line=tok.line, col=tok.col)
+            return self._postfix(Literal(
+                value=tok.value,
+                type_name="float" if isinstance(tok.value, float) else "int",
+                line=tok.line, col=tok.col))
         if tok.kind == "STRING":
             self.advance()
-            return Literal(value=tok.value, type_name="string", line=tok.line, col=tok.col)
+            return self._postfix(Literal(value=tok.value, type_name="string",
+                                         line=tok.line, col=tok.col))
         if tok.kind in ("SACH", "JHOOTH"):
             self.advance()
-            return Literal(value=(tok.kind == "SACH"), type_name="bool",
-                           line=tok.line, col=tok.col)
+            return self._postfix(Literal(value=(tok.kind == "SACH"),
+                                         type_name="bool",
+                                         line=tok.line, col=tok.col))
         if tok.kind == "(":
             self.advance()
             expr = self.parse_expr()
@@ -1160,37 +1180,56 @@ class Analyzer:
                 if len(set(names)) != len(names):
                     self.error(f"function '{stmt.name}' mein duplicate parameter hai", stmt)
         for stmt in self.program.body:
-            if isinstance(stmt, FuncDef):
-                scope = {p: (ann or "unknown") for p, ann in stmt.params}
-                self._collect_vars(stmt.body, scope)
-                self.local_types[id(stmt)] = scope
-            else:
+            if not isinstance(stmt, FuncDef):
                 self._collect_vars([stmt], self.main_types)
-        # Top-level variables are also visible (read-only) inside functions.
         self.global_types = dict(self.main_types)
+        for stmt in self.program.body:
+            if isinstance(stmt, FuncDef):
+                stmt.global_names = set()
+                def find_globals(body):
+                    for st in body:
+                        if isinstance(st, GlobalDecl):
+                            stmt.global_names.update(st.names)
+                        for attr in ("then_body", "else_body", "body", "default_body"):
+                            if hasattr(st, attr):
+                                find_globals(getattr(st, attr))
+                        if isinstance(st, Match):
+                            for _, b in st.cases:
+                                find_globals(b)
+                find_globals(stmt.body)
+                for gname in stmt.global_names:
+                    if gname in [p for p, _ in stmt.params]:
+                        self.error(f"*global '{gname}' parameter bhi hai", stmt)
+                    if gname not in self.main_types:
+                        self.error(f"*global '{gname}' top level par define nahi hai", stmt)
+                scope = {p: (ann or "unknown") for p, ann in stmt.params}
+                self._collect_vars(stmt.body, scope, stmt.global_names)
+                self.local_types[id(stmt)] = scope
 
-    def _collect_vars(self, body, scope):
+    def _collect_vars(self, body, scope, skip=frozenset()):
         for stmt in body:
             if isinstance(stmt, Assign):
+                if stmt.name in skip:
+                    continue
                 if stmt.name in scope and stmt.annotation:
                     pass
                 scope[stmt.name] = unify(scope.get(stmt.name, "unknown"),
                                          stmt.annotation or "unknown")
             elif isinstance(stmt, ForRange):
-                scope.setdefault(stmt.var, "int")
-                self._collect_vars(stmt.body, scope)
+                scope.setdefault(stmt.var, "int") if stmt.var not in skip else None
+                self._collect_vars(stmt.body, scope, skip)
             elif isinstance(stmt, ForEach):
-                scope.setdefault(stmt.var, "unknown")
-                self._collect_vars(stmt.body, scope)
+                scope.setdefault(stmt.var, "unknown") if stmt.var not in skip else None
+                self._collect_vars(stmt.body, scope, skip)
             elif isinstance(stmt, If):
-                self._collect_vars(stmt.then_body, scope)
-                self._collect_vars(stmt.else_body, scope)
+                self._collect_vars(stmt.then_body, scope, skip)
+                self._collect_vars(stmt.else_body, scope, skip)
             elif isinstance(stmt, While):
-                self._collect_vars(stmt.body, scope)
+                self._collect_vars(stmt.body, scope, skip)
             elif isinstance(stmt, Match):
                 for _, body in stmt.cases:
-                    self._collect_vars(body, scope)
-                self._collect_vars(stmt.default_body, scope)
+                    self._collect_vars(body, scope, skip)
+                self._collect_vars(stmt.default_body, scope, skip)
 
     # inference -------------------------------------------------------------
     def infer(self):
@@ -1236,17 +1275,17 @@ class Analyzer:
         for stmt in self.program.body:
             if isinstance(stmt, FuncDef):
                 scope = self.local_types[id(stmt)]
-                changed |= self._infer_body(stmt.body, scope, stmt, upd)
+                changed |= self._infer_body(stmt.body, scope, stmt, upd, stmt.global_names)
             else:
                 changed |= self._infer_body([stmt], self.main_types, None, upd)
         self.global_types = {k: unify(self.global_types.get(k, "unknown"), v)
                              for k, v in self.main_types.items()}
         return changed
 
-    def _infer_body(self, body, scope, fn, upd) -> bool:
+    def _infer_body(self, body, scope, fn, upd, skip=frozenset()) -> bool:
         changed = False
         for stmt in body:
-            if isinstance(stmt, Assign):
+            if isinstance(stmt, Assign) and stmt.name not in skip:
                 t = self.type_of(stmt.value, scope)
                 if stmt.op != "=":
                     t = self._binop_type(stmt.op[0], scope.get(stmt.name, "unknown"), t)
@@ -1260,13 +1299,13 @@ class Analyzer:
                     fn.return_type, changed = merged, True
             elif isinstance(stmt, ForRange):
                 upd(scope, stmt.var, "int")
-                changed |= self._infer_body(stmt.body, scope, fn, upd)
+                changed |= self._infer_body(stmt.body, scope, fn, upd, skip)
             elif isinstance(stmt, ForEach):
                 it = self.type_of(stmt.iterable, scope)
                 elem = self.elem_of(it) if self.is_array(it) else ELEM_TYPE.get(it, "string" if it == "string" else "unknown")
                 upd(scope, stmt.var, elem)
-                changed |= self._infer_body(stmt.body, scope, fn, upd)
-            elif isinstance(stmt, PushStmt):
+                changed |= self._infer_body(stmt.body, scope, fn, upd, skip)
+            elif isinstance(stmt, PushStmt) and stmt.base.id not in skip:
                 et = self.type_of(stmt.value, scope)
                 if et in ("int", "float", "string", "bool"):
                     upd(scope, stmt.base.id, "a" + TYPE_CODE[et])
@@ -1275,14 +1314,14 @@ class Analyzer:
             elif isinstance(stmt, IndexAssign):
                 pass  # element type comes from the array itself
             elif isinstance(stmt, If):
-                changed |= self._infer_body(stmt.then_body, scope, fn, upd)
-                changed |= self._infer_body(stmt.else_body, scope, fn, upd)
+                changed |= self._infer_body(stmt.then_body, scope, fn, upd, skip)
+                changed |= self._infer_body(stmt.else_body, scope, fn, upd, skip)
             elif isinstance(stmt, While):
-                changed |= self._infer_body(stmt.body, scope, fn, upd)
+                changed |= self._infer_body(stmt.body, scope, fn, upd, skip)
             elif isinstance(stmt, Match):
                 for _, body in stmt.cases:
-                    changed |= self._infer_body(body, scope, fn, upd)
-                changed |= self._infer_body(stmt.default_body, scope, fn, upd)
+                    changed |= self._infer_body(body, scope, fn, upd, skip)
+                changed |= self._infer_body(stmt.default_body, scope, fn, upd, skip)
             # Call sites anywhere can pin down parameter types.
             for call in self._calls_in(stmt):
                 target = self.functions.get(call.func)
@@ -1388,21 +1427,21 @@ class Analyzer:
             return "int" if arg_t else "unknown"
         if name in ("sqrt", "pow", "floor", "ceil", "rdf"):
             return "float"
-        if name in ("sort", "rev", "push"):
+        if name in ("sort", "rev", "push", "err"):
             return "void"
         if name == "sum":
             return "float" if arg_t and arg_t[0] == "af" else "int"
         if name == "pop":
             return self.elem_of(arg_t[0]) if arg_t else "unknown"
-        if name == "sp":
+        if name in ("sp", "args"):
             return "as"
-        if name in ("jn", "rd", "ts"):
+        if name in ("jn", "rd", "ts", "chr"):
             return "string"
-        if name in ("rdi", "ti", "len"):
+        if name in ("rdi", "ti", "len", "ord"):
             return "int"
         if name == "tf":
             return "float"
-        if name in ("eof", "fw", "fa", "fx", "has", "pre", "suf"):
+        if name in ("eof", "fw", "fa", "fx", "has", "pre", "suf", "alp", "dig", "aln", "spc"):
             return "bool"
         if name in ("fr", "fe", "up", "lo", "tr", "rep"):
             return "string"
@@ -1439,7 +1478,7 @@ class Analyzer:
 
     def _check_body(self, body, scope, fn, loop_depth):
         for stmt in body:
-            if isinstance(stmt, (StructDef, Import)):
+            if isinstance(stmt, (StructDef, Import, GlobalDecl)):
                 continue
             if isinstance(stmt, Match):
                 self._check_expr(stmt.subject, scope)
@@ -1471,9 +1510,9 @@ class Analyzer:
                 self._check_expr(stmt.value, scope)
                 if isinstance(stmt.value, ArrayLit) and not stmt.value.elements \
                         and not stmt.annotation \
-                        and not self.is_array(scope.get(stmt.name, "unknown")):
+                        and not self.is_array(scope.get(stmt.name, self.global_types.get(stmt.name, "unknown"))):
                     self.error("khaali array ka type samajh nahi aaya", stmt)
-                target = scope.get(stmt.name, "int")
+                target = scope.get(stmt.name, self.global_types.get(stmt.name, "int"))
                 if stmt.op == "%=" and (target == "float" or t == "float"):
                     self.error("'%' sirf int par chalta hai", stmt)
                 if t == "unknown" and isinstance(stmt.value, ArrayLit) \
@@ -1612,6 +1651,15 @@ class Analyzer:
             if self.is_array(arg_t[0]):
                 need(self._compatible(self.elem_of(arg_t[0]), arg_t[1]),
                      "idx value ka type array element jaisa hona chahiye")
+        elif name == "err":
+            need(arg_t == ["string"], "err(string) chahiye")
+        elif name == "ord":
+            need(arg_t[0] == "string" and (len(arg_t) == 1 or arg_t[1] in ("int", "bool")),
+                 "ord(string[, index]) chahiye")
+        elif name == "chr":
+            need(arg_t[0] in ("int", "bool"), "chr(int code) chahiye")
+        elif name in ("alp", "dig", "aln", "spc"):
+            need(arg_t[0] in ("string", "int", "bool"), f"{name}(char string ya code) chahiye")
         elif name in ("map", "flt", "red"):
             self._check_higher_order(expr, scope, arg_t)
 
@@ -2189,6 +2237,29 @@ class CodeGen:
         e("memcpy(w, new_s, nl); w += nl; p = q + ol; }", 2)
         e("return r;", 1)
         e("}")
+        # v4.1 self-hosting runtime: argv, stderr, char codes.
+        e("static int kshana_argc = 0; static char **kshana_argv = NULL;")
+        e("static kshana_arr_s *kshana_args(void) {")
+        e("kshana_arr_s *r = kshana_arr_s_new();", 1)
+        e("for (int k = 1; k < kshana_argc; k++) kshana_push_s(r, kshana_argv[k]);", 1)
+        e("return r;", 1)
+        e("}")
+        e("static void kshana_err(const char *s) { fprintf(stderr, \"%s\\n\", s); }")
+        e("static long long kshana_ord(const char *s, long long idx, int line) {")
+        e("long long len = (long long)strlen(s);", 1)
+        e("return (unsigned char)s[kshana_norm(idx, len, line)];", 1)
+        e("}")
+        e("static const char *kshana_chr(long long code) {")
+        e("char *r = (char *)kshana_alloc(2);", 1)
+        e("r[0] = (char)(code & 0xff); r[1] = 0; return r;", 1)
+        e("}")
+        e("static long long kshana_char_code_str(const char *s) {")
+        e("return s[0] ? (unsigned char)s[0] : -1;", 1)
+        e("}")
+        e("static int kshana_alp(long long c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }")
+        e("static int kshana_dig(long long c) { return c >= '0' && c <= '9'; }")
+        e("static int kshana_aln(long long c) { return kshana_alp(c) || kshana_dig(c); }")
+        e("static int kshana_spc(long long c) { return c == ' ' || c == '\\t' || c == '\\n' || c == '\\r'; }")
         # v4 file I/O: error-as-value.  fr -> "" + fe() message on error;
         # fw/fa -> bool; fe() returns "" when the last file op succeeded.
         e('static const char *kshana_file_err = "";')
@@ -2495,7 +2566,8 @@ class CodeGen:
     def gen_main(self):
         self.scope = self.an.main_types
         self.in_function = False
-        self.emit("int main(void) {")
+        self.emit("int main(int argc, char **argv) {")
+        self.emit("kshana_argc = argc; kshana_argv = argv;", 1)
         self.emit("atexit(kshana_arena_free);", 1)
         # Top-level variables are C globals, already declared above.
         for stmt in self.program.body:
@@ -2511,7 +2583,7 @@ class CodeGen:
             self.gen_stmt(stmt, indent)
 
     def gen_stmt(self, stmt, indent):
-        if isinstance(stmt, (StructDef, Import)):
+        if isinstance(stmt, (StructDef, Import, GlobalDecl)):
             return
         if isinstance(stmt, Match):
             self.temp_id += 1
@@ -2556,7 +2628,7 @@ class CodeGen:
             value = self.gen_expr(stmt.value)
             if stmt.op == "=":
                 self.emit(f"kshana_{stmt.name} = {value};", indent)
-            elif stmt.op == "+=" and self.scope.get(stmt.name) == "string":
+            elif stmt.op == "+=" and self.scope.get(stmt.name, self.an.global_types.get(stmt.name)) == "string":
                 self.emit(f"kshana_{stmt.name} = kshana_concat(kshana_{stmt.name}, {value});", indent)
             else:
                 self.emit(f"kshana_{stmt.name} {stmt.op} {value};", indent)
@@ -2813,6 +2885,18 @@ class CodeGen:
             return f"kshana_{name}({', '.join(args)})"
         if name == "fe":
             return "kshana_fe()"
+        if name == "args":
+            return "kshana_args()"
+        if name == "err":
+            return f"kshana_err({args[0]})"
+        if name == "ord":
+            idx = args[1] if len(args) > 1 else "0"
+            return f"kshana_ord({args[0]}, {idx}, {expr.line})"
+        if name == "chr":
+            return f"kshana_chr({args[0]})"
+        if name in ("alp", "dig", "aln", "spc"):
+            code = args[0] if arg_t[0] in ("int", "bool") else f"kshana_char_code_str({args[0]})"
+            return f"kshana_{name}({code})"
         if name in ("map", "flt"):
             return f"{self._helper_name(expr, self.scope)}({args[0]})"
         if name == "red":
@@ -2910,6 +2994,8 @@ def _fmt_stmt(stmt) -> str:
     if isinstance(stmt, StructDef):
         fields = ",".join(f"{n}:{_fmt_type(t)}" for n, t in stmt.fields)
         return f"%{stmt.name}{{{fields}}}"
+    if isinstance(stmt, GlobalDecl):
+        return "*" + ",".join(stmt.names)
     if isinstance(stmt, Import):
         return f'&"{stmt.path}"'
     if isinstance(stmt, Match):
@@ -3181,7 +3267,16 @@ def main(argv=None) -> int:
             p.add_argument("--json", action="store_true",
                            help='structured output: {"ok":true,"formatted":...}')
 
+    # `run file.ksh -- a b`: everything after -- goes to the program
+    # (args() builtin); compiler flags stay before it.
+    prog_args = []
+    if argv is None:
+        argv = sys.argv[1:]
+    if "--" in argv:
+        cut = list(argv).index("--")
+        prog_args, argv = list(argv)[cut + 1:], list(argv)[:cut]
     args = parser.parse_args(argv)
+    args.prog_args = prog_args
     if not args.command:
         parser.print_help()
         return 2
@@ -3242,13 +3337,13 @@ def main(argv=None) -> int:
             with tempfile.TemporaryDirectory(prefix="kshana-") as td:
                 binary = build(source_path, Path(td) / "program", cc=args.cc)
                 if getattr(args, "json", False):
-                    result = subprocess.run([str(binary)], capture_output=True, text=True)
+                    result = subprocess.run([str(binary)] + args.prog_args, capture_output=True, text=True)
                     print(json.dumps({"ok": result.returncode == 0,
                                       "exit_code": result.returncode,
                                       "stdout": result.stdout,
                                       "stderr": result.stderr}, ensure_ascii=False))
                     return result.returncode
-                result = subprocess.run([str(binary)])
+                result = subprocess.run([str(binary)] + args.prog_args)
                 return result.returncode
     except KshanaError as exc:
         _emit_error(exc, json_errors)

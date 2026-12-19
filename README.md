@@ -89,6 +89,8 @@ tasks:=[Task{"design",true,30},Task{"code",false,90}]
 | `?=x{1{}:{}}` | pattern match (literal patterns) | `map flt red idx` | higher-order array ops |
 | `fr fw fa fx fe` | file read/write/append/exists/error | `up lo tr has rep pre suf` | string ops |
 | `pi tau eu` | math constants | `--strict` | warnings become errors |
+| `*name` | writable global declaration | `args() err(s)` | argv / stderr |
+| `ord chr alp dig aln spc` | char codes + classification | `self/` | self-hosting Stage 1 (lexer + expr parser) |
 
 Legacy keyword syntax (Hinglish, English, and Unicode aliases) still
 compiles for backward compatibility, but it is non-canonical; `kshana fmt`
@@ -175,13 +177,16 @@ freed at process exit; out-of-memory is a structured `R102` error.
 
 ```bash
 python3 tests/run_tests.py               # 8 legacy-syntax tests
-python3 tests-symbol/run_tests.py        # 19 canonical tests (structs, match, modules, ...)
-python3 tests-symbol/run_fmt_tests.py    # 27 formatter idempotence checks
+python3 tests-symbol/run_tests.py        # 20 canonical tests (structs, match, modules, ...)
+python3 tests-symbol/run_fmt_tests.py    # 28 formatter idempotence checks
+python3 self/compare_lexer.py            # KSHANA lexer vs Python lexer, token-for-token
+python3 self/compare_expr.py             # KSHANA expression parser vs Python parser
 python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle checks
 ```
 
 Every test program is compiled to a native binary and verified against its
-expected output. Latest run: **8/8, 19/19, 27/27, and 8/8 pass**.
+expected output. Latest run: **8/8, 20/20, 28/28, 8/8, lexer 46/46 files token-identical,
+expression parser 23/23 AST-identical**.
 
 ## Limitations
 
@@ -202,7 +207,8 @@ Stated plainly:
 2. LLVM backend (direct LLVM IR instead of C)
 3. MCP server so agents can call the compiler as a structured tool
 4. Package manager; KSHANA playground inside the Intelli AI app
-5. Self-hosting: the KSHANA compiler written in KSHANA
+5. Self-hosting: Stage 1 done (lexer + expression parser in KSHANA,
+   verified against the Python compiler) — see [SELF-HOSTING.md](SELF-HOSTING.md)
 
 ## Repository layout
 
@@ -216,6 +222,8 @@ tests-symbol/             canonical-syntax tests + formatter tests
 bench/                    runtime and token benchmarks
 SPEC.md                   language specification (grammar + semantics)
 DESIGN-AI.md              design rationale and research
+SELF-HOSTING.md           self-hosting stages, gaps, verification
+self/                     compiler parts written in KSHANA (lexer, expr parser)
 prototype_transpiler.py   the first prototype, kept for history; do not use
 ```
 

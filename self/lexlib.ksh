@@ -1,0 +1,107 @@
+# KSHANA self-hosting Stage 1: the lexer, written in KSHANA.
+# Mirrors compiler.py Lexer token-for-token (kind, value, line, col).
+# Usage: lexer file.ksh   (or pipe source on stdin)
+# Output: KIND|value|line|col per line, value escaped (\, |, \n, \t, \r).
+%Tok{kind:s,val:s,line:i,col:i}
+toks:aTok:=[]
+kwN:as:=["kaam","wapas","agar","warna","jabtak","dohrao","in","bolo","sach","jhooth","true","false","aur","ya","nahi","roko","jaari","kadam","if","else","while","for","return","print","and","or","not","break","continue","fn","ret","exit"]
+kwK:as:=["KAAM","WAPAS","AGAR","WARNA","JABTAK","DOHRAO","IN","BOLO","SACH","JHOOTH","SACH","JHOOTH","AUR","YA","NAHI","ROKO","JAARI","KADAM","AGAR","WARNA","JABTAK","DOHRAO","WAPAS","BOLO","AUR","YA","NAHI","ROKO","JAARI","KAAM","WAPAS","EXIT"]
+syT:as:=["ƒ","→","?","↻","⟳","∈","↗","∧","∨","¬","≤","≥","≠","≡","⊤","⊥","✕","↪","⇥","≔","←","…"]
+syK:as:=["KAAM","ARROW","AGAR","DOHRAO","JABTAK","IN","KADAM","AUR","YA","NAHI","<=",">=","!=","==","SACH","JHOOTH","ROKO","JAARI","EXIT","=","=",".."]
+tyT:as:=["ℤ","ℝ","𝕋","𝔹","∅"]
+tyV:as:=["int","float","string","bool","void"]
+failed:b:=false
+
+$esc(s:s):s{^rep(rep(rep(rep(rep(s,"\\","\\\\"),"|","\\|"),"\n","\\n"),"\t","\\t"),"\r","\\r")}
+$emit(k:s,v:s,ln:i,cl:i){*toks;toks<<Tok{k,v,ln,cl}}
+$fail(msg:s,ln:i,cl:i){*failed;err("ERROR|"+msg+"|"+ts(ln)+"|"+ts(cl));failed:=true}
+$colof(line:s,idx:i):i{c:=1;@k:0..idx-1{b:=ord(line,k);?(b<128)||(b>=192){c+=1}}^c}
+$charlen(line:s):i{^colof(line,|line|)-1}
+$expand(line:s):s{r:="";col:=0;@k:0..|line|-1{c:=line[k];?c=="\t"{n:=4-(col%4);m:=0;~m<n{r+=" ";m+=1};col+=n}:{r+=c;col+=1}}^r}
+$strip(s:s):s{^tr(s)}
+$kwkind(w:s):s{@k:0..|kwN|-1{?kwN[k]==w{^kwK[k]}}^"NAME"}
+
+$lexline(line:s,ln:i){
+i:=0;n:=|line|
+~i<n&&!failed{
+c:=line[i];cl:=colof(line,i)
+?(c==" ")||(c=="\t"){i+=1;~~}
+?(c=="#")||pre(line[i:],"※")||pre(line[i:],"//"){^}
+two:=line[i:i+2]
+?two=="?="{emit("MATCH","?=",ln,cl);i+=2;~~}
+?(two=="!!")||(two=="~~")||(two=="^^"){
+k:="ROKO";?two=="~~"{k:="JAARI"};?two=="^^"{k:="EXIT"}
+emit(k,two,ln,cl);i+=2;~~}
+?(c=="&")&&(i+1<n)&&((line[i+1]=="\"")||(line[i+1]=="'")){emit("IMPORT","&",ln,cl);i+=1;~~}
+?(c=="$")||(c=="@")||(c=="~")||(c=="^"){
+k:="KAAM";?c=="@"{k:="DOHRAO"};?c=="~"{k:="JABTAK"};?c=="^"{k:="WAPAS"}
+emit(k,c,ln,cl);i+=1;~~}
+hit:=false
+@kk:0..|syT|-1{?!hit&&pre(line[i:],syT[kk]){emit(syK[kk],syT[kk],ln,cl);i+=|syT[kk]|;hit:=true}}
+?hit{~~}
+@kk:0..|tyT|-1{?!hit&&pre(line[i:],tyT[kk]){emit("NAME",tyV[kk],ln,cl);i+=|tyT[kk]|;hit:=true}}
+?hit{~~}
+?alp(c){
+j:=i;~j<n&&aln(line[j]){j+=1}
+w:=line[i:j];emit(kwkind(w),w,ln,cl);i:=j;~~}
+?dig(c){
+j:=i;~j<n&&(dig(line[j])||(line[j]=="_")){j+=1}
+isf:=false
+?(j<n)&&(line[j]==".")&&(j+1<n)&&dig(line[j+1]){isf:=true;j+=1;~j<n&&(dig(line[j])||(line[j]=="_")){j+=1}}
+?(j<n)&&((line[j]=="e")||(line[j]=="E")){
+m:=j+1;?(m<n)&&((line[m]=="+")||(line[m]=="-")){m+=1}
+?(m<n)&&dig(line[m]){isf:=true;j:=m;~j<n&&dig(line[j]){j+=1}}}
+txt:=rep(line[i:j],"_","")
+?isf{emit("NUMBER",ts(tf(txt)),ln,cl)}:{emit("NUMBER",ts(ti(txt)),ln,cl)}
+i:=j;~~}
+?(c=="\"")||(c=="'"){
+q:=c;j:=i+1;buf:="";closed:=false
+~j<n&&!closed{
+?(line[j]=="\\")&&(j+1<n){
+e:=line[j+1]
+?=e{"n"{buf+="\n"}"t"{buf+="\t"}"r"{buf+="\r"}"\\"{buf+="\\"}"\""{buf+="\""}"'" {buf+="'"}"0"{buf+=chr(0)}:{fail("unknown escape",ln,colof(line,j));^}}
+j+=2
+}:?line[j]==q{closed:=true;j+=1}:{buf+=line[j];j+=1}}
+?!closed{fail("unterminated string",ln,cl);^}
+emit("STRING",buf,ln,cl);i:=j;~~}
+ops:as:=["==","!=","<=",">=","&&","||","..","->","+=","-=","*=","/=","%=",":=",">>","<<","++","--"]
+@kk:0..|ops|-1{?!hit&&(two==ops[kk]){
+knd:=two;?two=="&&"{knd:="AUR"};?two=="||"{knd:="YA"};?two==":="{knd:="="};?two==">>"{knd:="BOLO"}
+emit(knd,two,ln,cl);i+=2;hit:=true}}
+?hit{~~}
+?has("+-*/%=<>()!,:.{};[]|",c){emit(c,c,ln,cl);i+=1;~~}
+fail("unknown character "+c,ln,cl);^
+}
+}
+
+$lexall(src:s):aTok{
+*failed,toks
+failed:=false
+toks:=[]
+src:=rep(rep(src,"\r\n","\n"),"\r","\n")
+lines:=sp(src,"\n")
+?has(src,"{"){
+@ln:1..|lines|{
+raw:=lines[ln-1]
+?strip(raw)!=""{lexline(expand(raw),ln);emit("NEWLINE","\n",ln,charlen(raw)+1)}
+}
+emit("EOF","",|lines|,1)
+}:{
+stack:ai:=[0]
+@ln:1..|lines|{
+raw:=expand(lines[ln-1]);st:=strip(raw)
+?(st!="")&&!pre(st,"#"){
+ind:=0;~ind<|raw|&&raw[ind]==" "{ind+=1}
+?ind>stack[|stack|-1]{stack<<ind;emit("INDENT",ts(ind),ln,1)}
+?ind<stack[|stack|-1]{
+~|stack|>0&&ind<stack[|stack|-1]{pop(stack);emit("DEDENT",ts(ind),ln,1)}
+?(|stack|==0)||(stack[|stack|-1]!=ind){fail("bad indent",ln,ind+1)}
+}
+?!failed{lexline(raw,ln);emit("NEWLINE","\n",ln,charlen(raw)+1)}
+}
+}
+~|stack|>1{pop(stack);emit("DEDENT","0",|lines|,1)}
+emit("EOF","",|lines|,1)
+}
+^toks
+}
