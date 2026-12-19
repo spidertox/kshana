@@ -1,0 +1,180 @@
+# KSHANA — Design for AI Coding Agents
+
+**KSHANA is a programming language designed exclusively for AI coding
+agents.** Humans are not the audience. The only metrics are: total tokens
+from intent to working code (spec loading + generation + error feedback +
+retries), generation accuracy from a short spec, and native execution speed.
+
+## Canonical syntax (ASCII sigils — this is the whole language)
+
+```kshana
+$fib(n){?n<2{^n}^fib(n-1)+fib(n-2)}t:=0;@i:1..10{t+=fib(i)}!t
+```
+
+| Construct | Canonical | Example | Why this sigil |
+|---|---|---|---|
+| Function | `$name(args){...}` | `$f(a,b){^a+b}` | `$` unused in expressions; statement-initial = unambiguous |
+| Return type | `$name(args):i{...}` | `$f(a:i):i{^a}` | `:` type ascription, 1-char types |
+| Return | `^expr` | `^a+b` | "up/out of function"; statement-initial only |
+| If / else-if / else | `?cond{...}:?cond{...}:{...}` | `?x>0{!x}:{!0}` | `?` = question; `:` after a block can only mean else |
+| For range (inclusive) | `@i:1..10{...}` step `@i:1..10;2{...}` | `@i:10..1{!i}` | `@` = iteration (ilo uses `@` too); `..` inclusive both ends |
+| While | `~cond{...}` | `~x<5{x++}` | `~` = repeat/again |
+| Print | `!expr[,expr]` | `!t` | `!` statement-initial = emit (KARN uses `!` emit); inside an expression `!` = NOT, so print-NOT is `!(!b)` |
+| Assign/declare | `x:=expr` | `t:=0` | `:=` can never be confused with `==` |
+| Augmented / inc | `+= -= *= /= %=` `x++ x--` | `t+=i` | familiar, single BPE tokens |
+| Logic | `&& \|\| !` | `a&&b` | ASCII, one token each |
+| Compare | `== != < <= > >=` | `n<2` | ASCII standard |
+| Break / continue | `!!` / `~~` | `?x==3{~~}` | doubled sigil of print/while family |
+| Exit with code | `^^code` | `^^7` | doubled return sigil = leave process |
+| Comment | `#...` | `# note` | standard |
+| Block | `{ ... }`, `;` separates | one-line programs | indentation carries **no** meaning |
+| Types | `i f s b v` | `x:f:=1.5` | int/float/string/bool/void, 1 char |
+| Array types | `ai af as ab` | `a:ai:=[1,2]` | array of int/float/string/bool, 2 chars |
+| Array literal / index | `[1,2,3]`, `a[i]`, `a[-1]` | `!a[0]` | negative index from end; bounds-checked (R101 JSON error) |
+| Slice | `a[lo:hi]`, `s[lo:hi]` | `!s[6:]` | Python-style, clamped, hi exclusive |
+| Length | `\|a\|`, `\|s\|` | `!\|a\|` | math notation; `len(a)` is a non-canonical alias |
+| Push / pop | `a<<v`, `pop(a)` | `a<<4` | `<<` = into the array; `push(a,v)` alias |
+| For-each | `@x:a{...}`, `@c:s{...}` | `@x:a{!x}` | same `@` family as for-range; length snapshot at start |
+| Index assign | `a[i]:=v`, `a[i]+=v`, `a[i]++` | `a[0]:=9` | bounds-checked like reads |
+| Array ops | `a+b` concat, `a==b` elementwise, `!a` prints `[1, 2]` | `sort(a)` in-place | reference semantics: assignment/params share the array |
+| Input | `rd()` line, `rdi()` int, `rdf()` float, `eof()` | `~!eof(){a<<rdf()}` | whole stdin buffered; EOF: `rd`→`""`, `rdi`→0, `rdf`→0.0 |
+| String ops | `s[i]`, `s[lo:hi]`, `sp(s,sep)` split→`as`, `jn(a,sep)` join, `<`/`>` compare | `w:=sp(s," ")` | index/slice are byte-based (UTF-8 bytes) |
+| Builtins | `abs min max sqrt pow floor ceil sort rev sum pop sp jn rd rdi rdf eof ti tf ts` | `!sqrt(16.0)` | reserved names; `ti/tf/ts` = to int/float/string |
+| Bool | `true false` | `b:=true` | common words = 1 BPE token each |
+| String | `"..."` with `+` concat, `==`/`!=` | `!"hi "+n` | plus index/slice/split above |
+
+Fixed arity: every `$` function takes exactly its declared argument count
+(verifier rejects otherwise, E202). No overloading, no implicit conversions
+except int→float promotion and int↔bool. Precedence is fixed and total:
+`||` < `&&` < `==/!=` < `</<=/>/>=` < `+-` < `*/%` < unary `!/-` < call.
+Canonical style: parenthesize when mixing `&&`/`||` with comparisons.
+
+## One construct = one spelling (canonical verifier)
+
+Aliases compile for backward compatibility (Hinglish `kaam/agar/bolo/...`,
+English `fn/if/print/...`, Unicode `ƒ→↻⟳∧∨¬≤≥≠∈≔…`), but they are **not**
+canonical. `kshana check --canonical file.ksh` (static verifier, runs before
+execution) rejects every non-canonical spelling with E104 + the canonical
+replacement. An agent generating canonical KSHANA faces exactly one valid
+spelling per construct — a smaller output distribution, fewer wrong choices,
+exact diffs/caches.
+
+## Why ASCII symbols, not Unicode glyphs (critical finding)
+
+Symbol-dense ≠ token-cheap. Byte-level BPE tokenizers learned merges from
+mostly-English/code corpora: common ASCII operators (`:=`, `==`, `&&`, `->`)
+are single tokens, but rare Unicode glyphs (APL `⍳⍴⌽`, BQN glyphs, and by
+the same mechanism `ƒ↻⟳`) have no learned merge and fragment into multiple
+byte-level tokens — APL's famous terseness measures *poorly* for LLMs for
+exactly this reason, while ASCII-based J (APL's sibling) measures best.
+Measured here (`bench/token_compare.py`, fib+loop program): Unicode alias
+form is 59 chars but **72 UTF-8 bytes** and ~62 approx-BPE tokens vs
+canonical ASCII **61 chars / 61 bytes / ~49 approx-BPE**. Fewer characters,
+more tokens. Therefore: **primary syntax is ASCII; Unicode is alias-only.**
+
+## Structured errors (repair loop)
+
+`kshana check --json-errors file.ksh` → one JSON object on stderr, exit 1:
+
+```json
+{"ok": false, "error": {"file": "x.ksh", "line": 1, "col": 4, "code": "E201",
+ "message": "variable 'y' is not defined",
+ "hint": "Define it before use: name := value, or $name(...) { ... } for a function.",
+ "expected": "", "got": ""}}
+```
+
+Stable codes: E100 lex, E101 indent, E102 string, E103 syntax, E104
+non-canonical, E201 undefined, E202 arg-count, E203 type, E204 control-flow,
+E205 duplicate, E900 backend, E901 file. Every error carries line:col,
+expected/got when the parser knows them, and a concrete hint — an agent can
+fix and retry without a human reading prose. `check` is the static verifier:
+syntax + types + canonical form are all verified before any execution.
+
+Structured run: `kshana run --json file.ksh` →
+`{"ok":true,"exit_code":0,"stdout":"...","stderr":""}` and the process exit
+code always equals the program's exit code (`^^code` sets it; normal
+completion = 0; compile error = 1; usage error = 2).
+
+## Research summary (what other agent languages taught us)
+
+- **ilo** (Daniel John Morris) — language for AI agents, metric = total
+  tokens intent→working code; prefix notation, single-character sigils
+  (`?` match, `!` error, `@` iteration), positional args, static verifier
+  before execution, learnable from a short spec (reported 0.33× Python
+  tokens, 10/10 generation accuracy on their benchmark).
+  https://danieljohnmorris.com/projects/ilo-lang/
+- **Terse** (bloriner) — canonical prefix HIR for agents: fixed-arity ops,
+  one spelling per construct enforced by parser, structured errors
+  (stable E100–E300 codes, phase/expected/got/hint), syntax shaped by
+  cl100k_base measurement (reported 0.60–1.00× Python tokens).
+  https://github.com/bloriner/terse
+- **KARN** — token-minimal agent language, no keywords, every operator one
+  intent (`!` emit, `?` propagate), compiles to C/JS/WASM; density figures
+  are author estimates, not measured benchmarks. https://karn-lang.dev/
+- **ll-lang / INTHON** — same direction: constrained vocabulary, one way to
+  do things, spec small enough to load whole into context.
+- **Token-efficiency studies** — APL glyphs split into multiple BPE tokens;
+  ASCII J is among the most token-efficient languages measured; rare/exotic
+  symbols severely hurt efficiency.
+  https://discourse.julialang.org/t/julia-is-one-of-the-most-token-efficient-programming-languages/134996/9
+
+KSHANA's position: ilo/Terse prove constrained + verified + sigils; KARN
+proves symbol-per-intent + C codegen; APL/J prove ASCII beats glyphs.
+KSHANA combines them with what they don't emphasize: **native speed**
+(C → gcc -O2 binary, fib(35) ~68× Python measured in v1) and a spec this
+file — short enough to load whole, every time.
+
+## Token comparison (measured, honest method)
+
+Same program (fib + loop + print), `bench/token_compare.py`. No tiktoken in
+this environment, so approx-BPE is a stated-assumption estimate (ASCII op =
+1, uncommon word = ceil(len/3), newline+indent run = 1, non-ASCII glyph =
+its UTF-8 byte length), **not** a measured BPE count:
+
+| Variant | Chars | Bytes | Lexical | Approx BPE | vs Python |
+|---|---:|---:|---:|---:|---:|
+| KSHANA ASCII (canonical) | 61 | 61 | 49 | 49 | 0.86× |
+| KSHANA Unicode (alias) | 59 | 72 | 49 | 62 | 1.09× |
+| KSHANA Hinglish (legacy) | 139 | 139 | 45 | 58 | 1.02× |
+| Python | 144 | 144 | 50 | 57 | 1.00× |
+
+Honest reading: on this tiny program the approx-token win over Python is
+modest (0.86×) because every operator is a token in any language; the big
+wins are chars/bytes (0.42×), zero indentation, one spelling, and error
+feedback that doesn't burn retries. Unicode loses despite fewer chars.
+
+v3 data demo (read numbers from stdin, sort, print count/avg/min/max/median;
+`examples/data.ksh` vs equivalent Python, same method): KSHANA canonical
+111 chars / ~87 approx-BPE vs Python 202 chars / ~111 approx-BPE = **0.78×**
+approx tokens, 0.55× chars. The win grows when the program uses arrays,
+input and builtins, because Python spends tokens on `import sys`,
+`len(a)` repeats and indentation that KSHANA does not have.
+
+## Canonical formatter
+
+`kshana fmt file.ksh` rewrites any valid KSHANA (Hinglish/English/Unicode
+aliases included) into canonical ASCII-sigil form; `-w` overwrites in place,
+`--json` returns `{"ok":true,"formatted":...}`. Comments are dropped.
+Output is idempotent (`fmt(fmt(x)) == fmt(x)`), passes `check --canonical`,
+and is verified to produce identical program output
+(`tests-symbol/run_fmt_tests.py`, 22/22). An agent can generate in whatever
+form is easiest, then canonicalize before diff/cache/store.
+
+Undefined-name errors carry a did-you-mean hint
+(`{"code":"E201",...,"hint":"Did you mean 'count'?"}`) computed over
+in-scope variables, globals, functions and builtins.
+
+## Limitations (v3)
+
+Structs/classes, file I/O, modules: not yet. Nested arrays not yet.
+Array/string memory is not freed (leak; fine for agent-sized programs,
+not for long-running servers). Arrays are reference types — assignment and
+function parameters share the same array, so `sort`/`a<<v` inside a function
+mutate the caller's array (documented, deliberate). String index/slice are
+byte-based, not Unicode-codepoint-based. `rd()` at EOF returns `""`
+(indistinguishable from an empty line; use `eof()`). Functions top-level
+only. No overflow/div-zero checks (C semantics). Prefix notation not adopted —
+infix with fixed precedence + canonical parens rule instead (agents already
+know infix from Python/C training data; ilo's prefix saves more tokens but
+costs generation accuracy for a language with no training data — revisit
+with measurement, not taste).

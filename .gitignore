@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+*.o
+*.out
+demo
+myapp
+*.c.orig
+.DS_Store
