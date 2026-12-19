@@ -34,6 +34,18 @@ a:af:=[];~!eof(){a<<rdf()}sort(a);!a,sum(a)/|a|,a[0],a[-1]
 The same Fibonacci program in the legacy keyword syntax is 139 characters;
 in canonical KSHANA it is 61 — less than half.
 
+Structs, modules, pattern matching and file I/O (v4) look like this
+(full program in `examples/app.ksh`):
+
+```kshana
+&"mod/store.ksh"
+$pending(t:Task):b{^!t.done}
+tasks:=[Task{"design",true,30},Task{"code",false,90}]
+!|flt(tasks,pending)|,"open tasks"
+?=|tasks|{2{!"plan ready"}:{!"plan changed"}}
+!fw("/tmp/plan.txt","ok"),fr("/tmp/plan.txt")
+```
+
 ## Why
 
 - **One spelling per construct, enforced by the parser.** `kshana check
@@ -72,6 +84,11 @@ in canonical KSHANA it is 61 — less than half.
 | `\|a\|` | length | `a<<v` push, `pop(a)` | append / pop |
 | `@x:a{}` | for-each | `rd() rdi() rdf() eof()` | stdin input |
 | `sort rev sum sp jn` | sort, reverse, sum, split, join | `abs min max sqrt pow floor ceil` | math builtins |
+| `%Name{f:i}` | struct definition | `Name{1}` `p.f` | construct / field access |
+| `aName` | array of struct | `&"mod.ksh"` | import module (include-once) |
+| `?=x{1{}:{}}` | pattern match (literal patterns) | `map flt red idx` | higher-order array ops |
+| `fr fw fa fx fe` | file read/write/append/exists/error | `up lo tr has rep pre suf` | string ops |
+| `pi tau eu` | math constants | `--strict` | warnings become errors |
 
 Legacy keyword syntax (Hinglish, English, and Unicode aliases) still
 compiles for backward compatibility, but it is non-canonical; `kshana fmt`
@@ -89,6 +106,8 @@ binary).
 ./kshana check --canonical --json-errors file.ksh   # verifier, JSON errors
 ./kshana run --json file.ksh          # structured output + exit code
 ./kshana fmt file.ksh                 # rewrite to canonical form (-w in place)
+./kshana check --strict file.ksh      # unused/unreachable/missing-return = error
+./kshana run examples/app.ksh         # structs + modules + file I/O demo
 ./demo                                # run the binary directly, no Python needed
 ```
 
@@ -148,38 +167,42 @@ C code generator AST -> C11 source
 gcc -O2          native machine-code binary
 ```
 
-The whole compiler is one file, `compiler.py` (~2,300 lines, Python standard
-library only).
+The whole compiler is one file, `compiler.py` (~3,250 lines, Python standard
+library only). Runtime allocations go through an arena allocator that is
+freed at process exit; out-of-memory is a structured `R102` error.
 
 ## Tests
 
 ```bash
 python3 tests/run_tests.py               # 8 legacy-syntax tests
-python3 tests-symbol/run_tests.py        # 14 canonical tests (arrays, input, demo)
-python3 tests-symbol/run_fmt_tests.py    # 22 formatter idempotence checks
+python3 tests-symbol/run_tests.py        # 19 canonical tests (structs, match, modules, ...)
+python3 tests-symbol/run_fmt_tests.py    # 27 formatter idempotence checks
+python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle checks
 ```
 
 Every test program is compiled to a native binary and verified against its
-expected output. Latest run: **8/8, 14/14, and 22/22 pass**.
+expected output. Latest run: **8/8, 19/19, 27/27, and 8/8 pass**.
 
 ## Limitations
 
 Stated plainly:
 
-- No nested arrays, structs, classes, file I/O, or modules yet.
-- Array/string memory is not freed (a leak — fine for agent-sized programs,
-  not for long-running servers).
-- String indexing is byte-based, not Unicode-codepoint-based.
+- No nested arrays or classes/methods yet (structs are plain records;
+  arrays of structs are supported).
+- Memory is arena-allocated and freed at process exit — no per-object
+  free during the run, so long-running servers would grow.
+- String indexing and case mapping are byte/ASCII-based, not
+  Unicode-codepoint-based.
 - Integer overflow and division by zero follow C semantics.
-- Single-file programs only.
+- `sort` works on primitive arrays only, not arrays of structs.
 
 ## Roadmap
 
-1. Structs/records and nested arrays
-2. Modules/imports and a standard library (math, string, file)
-3. LLVM backend (direct LLVM IR instead of C)
-4. MCP server so agents can call the compiler as a structured tool
-5. Package manager; KSHANA playground inside the Intelli AI app
+1. Nested arrays and struct methods
+2. LLVM backend (direct LLVM IR instead of C)
+3. MCP server so agents can call the compiler as a structured tool
+4. Package manager; KSHANA playground inside the Intelli AI app
+5. Self-hosting: the KSHANA compiler written in KSHANA
 
 ## Repository layout
 

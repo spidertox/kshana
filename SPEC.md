@@ -1,4 +1,4 @@
-# Kshana Language Specification v3
+# Kshana Language Specification v4
 
 **KSHANA is a programming language designed exclusively for AI coding agents.**
 Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):
@@ -167,3 +167,77 @@ Lexer, parser, and semantic errors are reported as
 Undefined variables/functions, wrong argument counts, type mismatches,
 `roko` outside a loop, `wapas` outside a function, and indentation errors
 are all caught at compile time.
+
+## 6. v4 additions
+
+### Structs (records)
+
+```kshana
+%Point{x:i,y:i}                 # definition, top level, Capital name
+%Rect{origin:Point,tags:as}     # fields: i/f/s/b, ai/af/as/ab, Struct, aStruct
+p:=Point{3,4}                   # construction, positional, fixed arity
+!p,p.x                          # print: Point{x=3, y=4}; field access
+p.x+=1                          # field assignment (also =, ++, --)
+$dist2(p:Point):i{^p.x*p.x+p.y*p.y}
+tasks:aTask:=[Task{"a",true,30}]  # aName = array of struct
+```
+
+Structs are value types (assignment/parameters copy), support `==`/`!=`
+(fieldwise), nested structs, and arrays of structs (`aName`: literal,
+index, slice, push, pop, concat, equality, for-each, `map`/`flt`/`red`).
+By-value struct cycles are rejected at compile time. `sort` is not
+available for struct arrays. No methods yet.
+
+### Modules
+
+```kshana
+&"mod/util.ksh"
+```
+
+Top-level only. Path resolves relative to the importing file. Modules are
+spliced into one program, include-once per resolved path; import cycles
+are error `E206`, missing files `E901`. `kshana fmt` inlines imports, so
+canonical form is a self-contained single file.
+
+### Pattern matching
+
+```kshana
+?=x{1{!"one"}2,3{!"two-three"}:{!"other"}}
+?=s{"go"{!"yes"}:{!"no"}}
+```
+
+Subject is evaluated once; patterns are literals (int/float/string/bool,
+negative numbers allowed) of the subject type; `:{}` is the default case.
+
+### File I/O (error-as-value)
+
+| Builtin | Meaning |
+|---|---|
+| `fr(path)` | read whole file -> string; `""` on error |
+| `fw(path,content)` / `fa(path,content)` | write / append -> bool |
+| `fx(path)` | file exists -> bool |
+| `fe()` | last file error message, `""` if last op succeeded |
+
+No exceptions: every failure is a value the agent can branch on.
+
+### Standard library additions
+
+`up lo tr` (upper/lower/trim, ASCII), `has pre suf` (contains/prefix/
+suffix -> bool), `rep(s,old,new)`, `idx(a,v)` (index or -1),
+`map(a,f)` / `flt(a,f)` / `red(a,init,f)` where `f` is a `$function`
+name (`map` may change the element type), constants `pi tau eu`
+(predefined floats, shadowable).
+
+### Memory
+
+All runtime allocations go through an arena allocator, tracked and freed
+at process exit (`atexit`). Out-of-memory is structured error `R102`.
+There is no per-object free during the run.
+
+### Warnings and --strict
+
+The analyzer reports warnings: `W201` unused variable/parameter, `W202`
+unused function, `W203` missing return on some path, `W204` unreachable
+statement, `W205` local shadows global. `kshana check --json` includes a
+`warnings` array; `--strict` (check/build/run) turns warnings into a
+failing exit code.

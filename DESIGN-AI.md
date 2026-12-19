@@ -164,17 +164,34 @@ Undefined-name errors carry a did-you-mean hint
 (`{"code":"E201",...,"hint":"Did you mean 'count'?"}`) computed over
 in-scope variables, globals, functions and builtins.
 
-## Limitations (v3)
+## v4 additions (structs, modules, match, file I/O, arena, strict)
 
-Structs/classes, file I/O, modules: not yet. Nested arrays not yet.
-Array/string memory is not freed (leak; fine for agent-sized programs,
-not for long-running servers). Arrays are reference types — assignment and
-function parameters share the same array, so `sort`/`a<<v` inside a function
-mutate the caller's array (documented, deliberate). String index/slice are
-byte-based, not Unicode-codepoint-based. `rd()` at EOF returns `""`
-(indistinguishable from an empty line; use `eof()`). Functions top-level
-only. No overflow/div-zero checks (C semantics). Prefix notation not adopted —
-infix with fixed precedence + canonical parens rule instead (agents already
-know infix from Python/C training data; ilo's prefix saves more tokens but
-costs generation accuracy for a language with no training data — revisit
-with measurement, not taste).
+- **Structs** `%Name{f:i}` / `Name{v}` / `p.f`: one sigil to define, the
+  Capital name to construct — fixed arity and field types are verified
+  statically, so an agent cannot build a malformed record. Arrays of
+  structs are `aName`, mirroring `ai/af/as/ab`.
+- **Modules** `&"path.ksh"`: include-once splicing, cycles rejected
+  (E206). `fmt` inlines imports — canonical form stays one file, which
+  keeps diff/cache/dedup exact for agents.
+- **Match** `?=x{1{}:{}}`: literal patterns only, subject evaluated once.
+  Deliberately no destructuring yet: one pattern form, no ambiguity.
+- **File I/O as values** (`fr/fw/fa/fx/fe`): no exceptions, no hidden
+  control flow; failure is a bool/string the agent branches on.
+- **Higher-order ops** `map/flt/red` take a `$function` name, not a
+  lambda: no closure syntax to invent, signatures checked statically.
+- **Arena allocator**: every allocation tracked, freed at exit, OOM is
+  structured R102. Removes the v3 leak limitation for agent-sized
+  programs without adding lifetime syntax agents would get wrong.
+- **`--strict` warnings** (W201-W205): unused/unreachable/missing-return/
+  shadowing, JSON-reported; strict mode fails the build so repair loops
+  catch dead code the same way they catch errors.
+
+## Limitations (v4)
+
+Nested arrays and classes/methods not yet. Memory is arena-freed at exit
+only (no per-object free during the run). Arrays are reference types —
+assignment and function parameters share the same array (documented,
+deliberate); structs are value types. String index/slice/case are
+byte/ASCII-based. `rd()` at EOF returns `""` (use `eof()`). `sort` does
+not work on struct arrays. Functions/structs/imports top-level only. No
+overflow/div-zero checks (C semantics).
