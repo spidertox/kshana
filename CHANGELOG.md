@@ -10,6 +10,22 @@ before that), so early entries summarize what those documents record
 rather than quoting per-commit history. Dates are given only where the
 project record states them.
 
+## [7.4.0] - 2026-12-20
+
+Websocket + arena safety + workspace tooling + real app.
+`stdlib/kws.ksh` RFC 6455 server/client over new raw-byte socket
+builtins `tcpsendb/tcprecvb` (ai 0-255, NUL-safe) and `sha1()`.
+Arena debug: `KSHANA_MEM_DEBUG=1` header magic + tail canary +
+registry, `memreset` poisons freed bytes, `memcheck()` JSON.
+LSP workspace-wide symbols/references/rename/definition.
+Formatter config `.kshana-fmt.json` + `--fmt-*` flags; lint
+W206-W209. `examples/todo_api.ksh` complete REST app (router +
+SQLite + bearer auth). `scripts/cross_release.py` cross-platform
+release artifacts + checksums + zip (binaries not committed).
+Self compiler now also accepts absolute-path imports (parity fix).
+Both compilers, fixpoint intact.
+Full notes: `docs/releases/v7.4.0.md`.
+
 ## [7.3.0] - 2026-12-20
 
 Server + memory + platforms. `kweb` router: thread pool

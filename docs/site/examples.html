@@ -185,6 +185,148 @@ tlssend(cli,&quot;namaste TLS&quot;)
 tlsclose(cli)
 !await(sf)&gt;0,tlsclose(srv)
 </code></pre>
+<h2>todo_api.ksh</h2>
+<p>todo_api.ksh — real-world app example (v7.4.0): REST todo API with</p>
+<pre><code># todo_api.ksh — real-world app example (v7.4.0): REST todo API with
+# the kweb router, SQLite storage (parameterized queries), bearer-token
+# auth middleware, JSON in/out, validation and proper status codes.
+#
+# Run:  TODO_TOKEN=secret kshana run examples/todo_api.ksh -- 8080
+#       kshana run examples/todo_api.ksh -- 0 5 todo.db   (ephemeral
+#       port, serve 5 requests, file-backed db; defaults: port 8080,
+#       forever, :memory:)
+# Try:  curl localhost:8080/health
+#       curl -H &quot;Authorization: Bearer secret&quot; localhost:8080/todos
+#       curl -X POST -H &quot;Authorization: Bearer secret&quot; \
+#            -d &#x27;{&quot;title&quot;:&quot;chai piyo&quot;}&#x27; localhost:8080/todos
+#       curl -X POST -H &quot;Authorization: Bearer secret&quot; \
+#            -d &#x27;{&quot;done&quot;:true}&#x27; localhost:8080/todos/1/done
+#       curl -X DELETE -H &quot;Authorization: Bearer secret&quot; \
+#            localhost:8080/todos/1
+# Routes: GET /health (public) · GET /todos · POST /todos {title}
+#         GET /todos/:id · POST /todos/:id/done {done:bool}
+#         DELETE /todos/:id        (all /todos* need the token;
+#         TODO_TOKEN unset = auth disabled, local dev only)
+# Concurrency: krservepool workers share one SQLite handle, so every
+# handler takes todo_lock around db access (SQLite handle is not
+# documented thread-safe through dlopen). Titles with tabs/newlines
+# are rejected (sqlquery rows are tab-joined).
+&amp;&quot;../stdlib/kweb.ksh&quot;
+
+todo_db:i:=-1
+todo_lock:i:=-1
+todo_token:s:=&quot;&quot;
+
+$todo_json(row:s):s{
+f:=sp(row,&quot;\t&quot;)
+done:=&quot;false&quot;
+?f[2]==&quot;1&quot;{done:=&quot;true&quot;}
+^&quot;{\&quot;id\&quot;:&quot;+f[0]+&quot;,\&quot;title\&quot;:\&quot;&quot;+jesc(f[1])+&quot;\&quot;,\&quot;done\&quot;:&quot;+done+&quot;}&quot;
+}
+$todo_err(code:i,msg:s):s{
+^krresp(code,&quot;application/json&quot;,&quot;{\&quot;error\&quot;:\&quot;&quot;+jesc(msg)+&quot;\&quot;}&quot;)
+}
+$todo_find(id:s):s{
+rows:=sqlqueryp(todo_db,&quot;select id,title,done from todos where id=?&quot;,[id])
+?|rows|==0{^&quot;&quot;}
+^rows[0]
+}
+
+%Health{tag:s}
+$Health.handle(req:ms):s{
+^krjson(&quot;{\&quot;ok\&quot;:true,\&quot;service\&quot;:\&quot;todo\&quot;}&quot;)
+}
+%ListTodos{tag:s}
+$ListTodos.handle(req:ms):s{
+lock(todo_lock)
+rows:=sqlquery(todo_db,&quot;select id,title,done from todos order by id&quot;)
+unlock(todo_lock)
+items:as:=[]
+@r:rows{items&lt;&lt;todo_json(r)}
+^krjson(&quot;{\&quot;todos\&quot;:[&quot;+jn(items,&quot;,&quot;)+&quot;]}&quot;)
+}
+%CreateTodo{tag:s}
+$CreateTodo.handle(req:ms):s{
+?!js(req[&quot;body&quot;]){^todo_err(400,&quot;body JSON nahi hai&quot;)}
+title:=tr(jget(req[&quot;body&quot;],&quot;title&quot;))
+?title==&quot;&quot;{^todo_err(400,&quot;title khaali hai&quot;)}
+?|title|&gt;200{^todo_err(400,&quot;title 200 chars se lamba hai&quot;)}
+?has(title,&quot;\t&quot;)||has(title,&quot;\n&quot;){^todo_err(400,&quot;title mein tab/newline nahi chalega&quot;)}
+lock(todo_lock)
+okv:=sqlexecp(todo_db,&quot;insert into todos(title,done) values(?,0)&quot;,[title])
+row:=&quot;&quot;
+?okv{
+ids:=sqlquery(todo_db,&quot;select last_insert_rowid()&quot;)
+row:=todo_find(ids[0])
+}
+unlock(todo_lock)
+?!okv{^todo_err(500,&quot;db error: &quot;+sqlerr())}
+^krresp(201,&quot;application/json&quot;,todo_json(row))
+}
+%GetTodo{tag:s}
+$GetTodo.handle(req:ms):s{
+lock(todo_lock)
+row:=todo_find(req[&quot;id&quot;])
+unlock(todo_lock)
+?row==&quot;&quot;{^todo_err(404,&quot;todo nahi mila&quot;)}
+^krjson(todo_json(row))
+}
+%DoneTodo{tag:s}
+$DoneTodo.handle(req:ms):s{
+done:=&quot;1&quot;
+?jget(req[&quot;body&quot;],&quot;done&quot;)==&quot;false&quot;{done:=&quot;0&quot;}
+lock(todo_lock)
+row:=todo_find(req[&quot;id&quot;])
+?row!=&quot;&quot;{sqlexecp(todo_db,&quot;update todos set done=? where id=?&quot;,[done,req[&quot;id&quot;]]);row:=todo_find(req[&quot;id&quot;])}
+unlock(todo_lock)
+?row==&quot;&quot;{^todo_err(404,&quot;todo nahi mila&quot;)}
+^krjson(todo_json(row))
+}
+%DeleteTodo{tag:s}
+$DeleteTodo.handle(req:ms):s{
+lock(todo_lock)
+row:=todo_find(req[&quot;id&quot;])
+?row!=&quot;&quot;{sqlexecp(todo_db,&quot;delete from todos where id=?&quot;,[req[&quot;id&quot;]])}
+unlock(todo_lock)
+?row==&quot;&quot;{^todo_err(404,&quot;todo nahi mila&quot;)}
+^krresp(200,&quot;application/json&quot;,&quot;{\&quot;deleted\&quot;:&quot;+req[&quot;id&quot;]+&quot;}&quot;)
+}
+%TodoAuth{tag:s}
+$TodoAuth.before(req:ms):s{
+?todo_token==&quot;&quot;{^&quot;&quot;}
+?!pre(req[&quot;path&quot;],&quot;/todos&quot;){^&quot;&quot;}
+?mget(req,&quot;header:authorization&quot;,&quot;&quot;)!=&quot;Bearer &quot;+todo_token{
+^todo_err(401,&quot;bearer token chahiye&quot;)
+}
+^&quot;&quot;
+}
+
+a:=args()
+port:=8080
+?|a|&gt;=1{port:=ti(a[0])}
+maxconn:=-1
+?|a|&gt;=2{maxconn:=ti(a[1])}
+dbpath:=&quot;:memory:&quot;
+?|a|&gt;=3{dbpath:=a[2]}
+todo_token:=env(&quot;TODO_TOKEN&quot;)
+todo_db:=sqlopen(dbpath)
+?todo_db&lt;0{err(&quot;sqlite open fail: &quot;+sqlerr());^^1}
+sqlexec(todo_db,&quot;create table if not exists todos(id integer primary key autoincrement,title text not null,done integer not null default 0)&quot;)
+todo_lock:=lnew()
+krget(&quot;/health&quot;,Health{&quot;h&quot;})
+krget(&quot;/todos&quot;,ListTodos{&quot;l&quot;})
+krpost(&quot;/todos&quot;,CreateTodo{&quot;c&quot;})
+krget(&quot;/todos/:id&quot;,GetTodo{&quot;g&quot;})
+krpost(&quot;/todos/:id/done&quot;,DoneTodo{&quot;d&quot;})
+krroute(&quot;DELETE&quot;,&quot;/todos/:id&quot;,DeleteTodo{&quot;x&quot;})
+kruse(TodoAuth{&quot;a&quot;})
+srv:=tcplisten(port)
+?srv&lt;0{err(&quot;listen fail: &quot;+tcperr());^^1}
+!&quot;listening &quot;+ts(tcpport(srv))
+out(&quot;&quot;)
+!&quot;served &quot;+ts(krservepoolfd(srv,maxconn,4))
+sqlclose(todo_db)
+</code></pre>
 <h2>v6.ksh</h2>
 <p>KSHANA v6/v6.1 demo: methods, try/catch, crypto, concurrency, nested arrays, maps, locks/channels</p>
 <pre><code># KSHANA v6/v6.1 demo: methods, try/catch, crypto, concurrency, nested arrays, maps, locks/channels
@@ -413,6 +555,21 @@ h1:=spn(worker,1)
 h2:=spn(worker,2)
 !&quot;workers ok&quot;,join(h1)+join(h2),&quot;main still&quot;,tlsget(&quot;who&quot;)
 </code></pre>
+<h2>v74.ksh</h2>
+<p>v7.4.0 demo: sha1, arena debug check, raw byte sockets (kws frames),</p>
+<pre><code># v7.4.0 demo: sha1, arena debug check, raw byte sockets (kws frames),
+# websocket accept key. Run: KSHANA_MEM_DEBUG=1 kshana run examples/v74.ksh
+&amp;&quot;../stdlib/kws.ksh&quot;
+!sha1(&quot;abc&quot;)
+!kwaccept(&quot;dGhlIHNhbXBsZSBub25jZQ==&quot;)
+m:=memmark()
+s:=rpt(&quot;x&quot;,5000)
+!memreset(m)&gt;0
+!memcheck()
+f:=kwframe(1,kwbytes(&quot;namaste&quot;))
+p:=kwparse(f,false)
+!p[0],p[2],kwstr(p[5:])
+</code></pre>
 <h2>webserver.ksh</h2>
 <p>KSHANA v6.7 web server: asal TCP socket par HTTP/1.1 jawab.</p>
 <pre><code># KSHANA v6.7 web server: asal TCP socket par HTTP/1.1 jawab.
@@ -445,4 +602,24 @@ served+=1
 }
 tcpclose(srv)
 !&quot;served &quot;+ts(served)
+</code></pre>
+<h2>websocket_echo.ksh</h2>
+<p>websocket_echo.ksh — RFC 6455 echo server (stdlib/kws.ksh, v7.4.0).</p>
+<pre><code># websocket_echo.ksh — RFC 6455 echo server (stdlib/kws.ksh, v7.4.0).
+# Run: kshana run examples/websocket_echo.ksh -- 9001
+#      kshana run examples/websocket_echo.ksh -- 0 1  (ephemeral, 1 conn)
+# Browser: new WebSocket(&quot;ws://localhost:9001&quot;) -&gt; send(&quot;namaste&quot;)
+&amp;&quot;../stdlib/kws.ksh&quot;
+%Echo{tag:s}
+$Echo.onmsg(msg:s):s{^&quot;echo: &quot;+msg}
+a:=args()
+port:=9001
+?|a|&gt;=1{port:=ti(a[0])}
+maxconn:=-1
+?|a|&gt;=2{maxconn:=ti(a[1])}
+srv:=tcplisten(port)
+?srv&lt;0{err(&quot;listen fail: &quot;+tcperr());^^1}
+!&quot;listening &quot;+ts(tcpport(srv))
+out(&quot;&quot;)
+!&quot;served &quot;+ts(kwservefd(srv,maxconn,Echo{&quot;e&quot;}))
 </code></pre></body></html>

@@ -424,4 +424,24 @@ krget(&quot;/slow&quot;,Slow{&quot;s&quot;})
 <p><code>-H &quot;Transfer-Encoding: chunked&quot;</code>), and `krchunked(200,&quot;text/plain&quot;,</p>
 <p>body)` sends a chunked response. Handlers run on worker threads, so</p>
 <p>shared handler state needs <code>lnew</code>/<code>lock</code>. Full example:</p>
-<p><code>examples/router_pool.ksh</code>; memory demo: <code>examples/v73.ksh</code>.</p></body></html>
+<p><code>examples/router_pool.ksh</code>; memory demo: <code>examples/v73.ksh</code>.</p>
+<h2>v7.4: websocket + todo API + arena debug</h2>
+<p>Websocket echo server (RFC 6455, <code>stdlib/kws.ksh</code>):</p>
+<pre><code class="language-kshana">&amp;&quot;stdlib/kws.ksh&quot;
+%Echo{tag:s}
+$Echo.onmsg(msg:s):s{^&quot;echo: &quot;+msg}
+!&quot;served&quot;,kwserve(9001,-1,Echo{&quot;e&quot;})</code></pre>
+<p>Browser: <code>new WebSocket(&quot;ws://localhost:9001&quot;)</code>, send text, get</p>
+<p><code>echo: ...</code> back. Ping/pong, fragmented messages and close are</p>
+<p>handled; unmasked client frames are rejected (close 1002). Client</p>
+<p>side: <code>fd:=kwconnect(&quot;127.0.0.1&quot;,9001,&quot;/chat&quot;)</code>, <code>kwcsend(fd,&quot;hi&quot;)</code>,</p>
+<p><code>kwcrecv(fd)</code>. Full example: <code>examples/websocket_echo.ksh</code>.</p>
+<p>A complete REST app lives in <code>examples/todo_api.ksh</code> (router +</p>
+<p>SQLite + bearer-token auth): `TODO_TOKEN=secret kshana run</p>
+<p>examples/todo_api.ksh -- 8080<code>, then curl </code>/health<code>, </code>POST /todos`</p>
+<p>with the token, <code>POST /todos/1/done</code>, <code>DELETE /todos/1</code>.</p>
+<p>Debug arena misuse in tests: `KSHANA_MEM_DEBUG=1 kshana run</p>
+<p>prog.ksh` turns on allocation canaries and poisons memory freed by</p>
+<p><code>memreset</code>; <code>!memcheck()</code> prints a JSON report (<code>violations</code></p>
+<p>should be 0). Formatter style per project: <code>.kshana-fmt.json</code> with</p>
+<p><code>{&quot;expand&quot;:true,&quot;indent&quot;:2}</code> (or <code>kshana fmt --fmt-expand</code>).</p></body></html>

@@ -132,6 +132,32 @@ Legacy keyword syntax (Hinglish, English, and Unicode aliases) still
 compiles for backward compatibility, but it is non-canonical; `kshana fmt`
 rewrites any alias form into the canonical symbol form.
 
+## What's new in v7.4.0
+
+Websocket + arena safety + workspace tooling + a real app. New
+`stdlib/kws.ksh` is an RFC 6455 websocket server/client
+(`kwserve/kwconnect`, masked/fragmented/ping-pong/close, protocol
+errors close 1002) over new NUL-safe raw-byte socket builtins
+`tcpsendb/tcprecvb` and a `sha1()` builtin for the accept key.
+Arena debug mode: `KSHANA_MEM_DEBUG=1` adds per-allocation header
+magic + tail canary + registry, `memreset` poisons freed bytes
+(0xDD), and `memcheck()` reports violations as JSON (off = zero
+cost). The language server is workspace-wide: `workspace/symbol`,
+multi-file references/rename, cross-file definition (disk scan of
+the initialize root, open docs override). Formatter config:
+`.kshana-fmt.json` (`indent/expand/max_line/final_newline`) plus
+`--fmt-expand/--fmt-indent/--fmt-max-line` flags; new lint rules
+W206-W209 (duplicate match case, constant condition,
+self-assignment, no-op arithmetic). `examples/todo_api.ksh` is a
+complete REST app: kweb router + SQLite (parameterized) +
+bearer-token auth + JSON + validation, pool-served with a db lock.
+Release artifacts: `scripts/cross_release.py` builds
+linux-x86_64/linux-arm64/windows-x86_64/macos-x86_64/macos-arm64
+binaries + SHA256SUMS + zip from `release/kshana.c` (binaries are
+not committed; cross builds compile-verified only). Both
+compilers, fixpoint intact.
+Full notes: `docs/releases/v7.4.0.md`.
+
 ## What's new in v7.3.0
 
 Server + memory + platforms. The `kweb` router gains a thread pool
@@ -730,8 +756,8 @@ freed at process exit; out-of-memory is a structured `R102` error.
 
 ```bash
 python3 tests/run_tests.py               # 8 legacy-syntax tests
-python3 tests-symbol/run_tests.py        # 42 canonical tests (structs, match, modules, v6, maps, stdlib, ...)
-python3 tests-symbol/run_fmt_tests.py    # 51 formatter idempotence checks
+python3 tests-symbol/run_tests.py        # 47 canonical tests (structs, match, modules, v6, maps, stdlib, ...)
+python3 tests-symbol/run_fmt_tests.py    # 55 formatter idempotence checks
 node playground/test_playground.js       # 47 playground subset checks (node)
 python3 scripts/check_version.py         # version strings consistent
 python3 tests-symbol/run_v6_tests.py     # 13 REPL/package/strict/debug/HTTP-header checks
@@ -743,6 +769,10 @@ KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v67_tests.py  # 41 socket
 KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v68_tests.py  # 42 generics/string-futures/assert/test-framework/TLS/SQLite/hreq/prof checks (both compilers)
 KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v69_tests.py  # 44 external-report fix checks (both compilers)
 KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v70_tests.py  # 18 multi-error/SQLite-bind/TLS-verify/sortcmp/bigint checks (both compilers)
+KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v71_tests.py  # 12 checks (both compilers)
+KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v72_tests.py  # 12 checks (both compilers)
+KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v73_tests.py  # 26 arena-scope/router-pool/chunked/termux/cross checks (both compilers)
+KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v74_tests.py  # 76 websocket/arena-debug/LSP-workspace/fmt-config/lint/todo checks (both compilers)
 python3 tests-symbol/fuzz_compiler.py --cases 5000  # seeded mutation fuzzing (add KSHANA_BIN + --self-cases for the self compiler)
 python3 self/compare_lexer.py            # KSHANA lexer vs Python lexer, token-for-token
 python3 self/compare_expr.py             # KSHANA expression parser vs Python parser
@@ -753,18 +783,18 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 ```
 
 Every test program is compiled to a native binary and verified against its
-expected output. Latest run (v7.3.0): **8/8 legacy, 46/46 canonical,
-54/54 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
+expected output. Latest run (v7.4.0): **8/8 legacy, 47/47 canonical,
+55/55 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
 50/50 v6.3 LSP/debugger/platform (both compilers), 70/70 v6.4
 fuzz-regression/security/memory (both compilers), 44/44 v6.6,
 41/41 v6.7, 42/42 v6.8, 44/44 v6.9, 18/18 v7.0, 12/12 v7.1,
-12/12 v7.2, 26/26 v7.3 arena-scope/router-pool/chunked/termux-
-simulate/cross-compile (both compilers, incl. real socket runs and
-zig-cc Windows/macOS/musl builds), lexer 117/117, expr 23/23,
-AST 117/117, fixpoint identical (Python/stage1/stage2 emit
-byte-identical C, 25,185 lines), 171/171 under the self-compiler
-with emit-c byte-identical 112/112, playground 47/47 under node,
-fuzz smoke 3,000 + 200x3 zero bugs, version check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through
+12/12 v7.2, 26/26 v7.3, 76/76 v7.4 websocket/arena-debug/LSP-
+workspace/fmt-config/lint/todo-API (both compilers, real socket
+runs), lexer 122/122, expr 23/23, AST 122/122, fixpoint identical
+(Python/stage1/stage2 emit byte-identical C, 26,011 lines),
+177/177 under the self-compiler with emit-c byte-identical
+117/117, playground 47/47 under node, fuzz smoke 3,000 zero bugs,
+version check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through
 the Python compiler, 2,400 through the self-hosted compiler under
 ASan/UBSan, zero crashes/hangs; v6.6.0 smoke re-run 3,000 + 200x3,
 zero bugs. fib(35) is ~73ms on the development machine with the

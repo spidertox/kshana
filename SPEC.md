@@ -1,4 +1,4 @@
-# Kshana Language Specification v7.3
+# Kshana Language Specification v7.4
 
 **KSHANA is a programming language designed exclusively for AI coding agents.**
 Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):
@@ -269,6 +269,21 @@ The runtime arena is a bump allocator over 1MB chunks; allocations are
 freed at process exit.
 
 v7.3 scoped reset: `memmark():i` records the arena position (handle, -1 if the 64-mark table is full); `memreset(mark):i` frees whole chunks allocated after the mark, rewinds the bump pointer, and returns freed bytes (-1 for an invalid/consumed mark; resetting a mark invalidates marks taken after it). Contract: no live arena pointer from after the mark may be used after reset, and no other thread may allocate or hold arena pointers across the reset. Array backing buffers (malloc/realloc growth) are not arena memory and are not reclaimed. `memstat():s` returns JSON `{allocs,live_bytes,chunks,peak_chunks,resets,freed_bytes}`; `KSHANA_MEM_REPORT=1` prints `{"kshana_mem":{...}}` to stderr at exit (leak report). `tlsset(key,value):b` / `tlsget(key):s` are 32 thread-local string slots per thread.
+
+v7.4: `sha1(s):s` hex digest (legacy; websocket accept key).
+`tcpsendb(fd,bytes:ai):i` / `tcprecvb(fd,max):ai` raw byte socket IO
+(0-255, NUL-safe; `[]` on close/error). Arena debug:
+`KSHANA_MEM_DEBUG=1` enables per-allocation header magic + tail
+canary + registry and `memreset` poisoning (0xDD) of freed bytes;
+`memcheck():s` returns JSON `{debug,checked,violations,
+poisoned_bytes,poisoned_allocs,registered}`. Websocket RFC 6455 in
+`stdlib/kws.ksh` (server+client, fragmentation, ping/pong, close
+1002 on protocol error; ws:// only). LSP: `workspace/symbol` and
+multi-file references/rename/definition over the initialize root
+(cap 500 .ksh files). Formatter config `.kshana-fmt.json`
+(`indent/expand/max_line/final_newline`) + `--fmt-*` flags; lint
+warnings W206 duplicate match case, W207 constant condition, W208
+self-assignment, W209 no-op arithmetic.
 
 ## 8. v5.1 additions — agent standard library
 

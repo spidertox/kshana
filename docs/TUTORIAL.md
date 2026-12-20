@@ -602,3 +602,31 @@ Chunked request bodies are decoded automatically (curl
 body)` sends a chunked response. Handlers run on worker threads, so
 shared handler state needs `lnew`/`lock`. Full example:
 `examples/router_pool.ksh`; memory demo: `examples/v73.ksh`.
+
+## v7.4: websocket + todo API + arena debug
+
+Websocket echo server (RFC 6455, `stdlib/kws.ksh`):
+
+```kshana
+&"stdlib/kws.ksh"
+%Echo{tag:s}
+$Echo.onmsg(msg:s):s{^"echo: "+msg}
+!"served",kwserve(9001,-1,Echo{"e"})
+```
+
+Browser: `new WebSocket("ws://localhost:9001")`, send text, get
+`echo: ...` back. Ping/pong, fragmented messages and close are
+handled; unmasked client frames are rejected (close 1002). Client
+side: `fd:=kwconnect("127.0.0.1",9001,"/chat")`, `kwcsend(fd,"hi")`,
+`kwcrecv(fd)`. Full example: `examples/websocket_echo.ksh`.
+
+A complete REST app lives in `examples/todo_api.ksh` (router +
+SQLite + bearer-token auth): `TODO_TOKEN=secret kshana run
+examples/todo_api.ksh -- 8080`, then curl `/health`, `POST /todos`
+with the token, `POST /todos/1/done`, `DELETE /todos/1`.
+
+Debug arena misuse in tests: `KSHANA_MEM_DEBUG=1 kshana run
+prog.ksh` turns on allocation canaries and poisons memory freed by
+`memreset`; `!memcheck()` prints a JSON report (`violations`
+should be 0). Formatter style per project: `.kshana-fmt.json` with
+`{"expand":true,"indent":2}` (or `kshana fmt --fmt-expand`).

@@ -8,7 +8,7 @@ overflow-x:auto} pre code{background:none;color:inherit;padding:0}
 table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
 nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
 h1,h2,h3{color:#16213e}
-</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Kshana Language Specification v7.3</h1>
+</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Kshana Language Specification v7.4</h1>
 <p><strong>KSHANA is a programming language designed exclusively for AI coding agents.</strong></p>
 <p>Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):</p>
 <p><code>$</code> function, <code>^</code> return, <code>?</code>/<code>:</code> if/else, <code>@i:a..b[;step]</code> for-range,</p>
@@ -262,6 +262,20 @@ tasks:aTask:=[Task{&quot;a&quot;,true,30}]  # aName = array of struct</code></pr
 <p>The runtime arena is a bump allocator over 1MB chunks; allocations are</p>
 <p>freed at process exit.</p>
 <p>v7.3 scoped reset: <code>memmark():i</code> records the arena position (handle, -1 if the 64-mark table is full); <code>memreset(mark):i</code> frees whole chunks allocated after the mark, rewinds the bump pointer, and returns freed bytes (-1 for an invalid/consumed mark; resetting a mark invalidates marks taken after it). Contract: no live arena pointer from after the mark may be used after reset, and no other thread may allocate or hold arena pointers across the reset. Array backing buffers (malloc/realloc growth) are not arena memory and are not reclaimed. <code>memstat():s</code> returns JSON <code>{allocs,live_bytes,chunks,peak_chunks,resets,freed_bytes}</code>; <code>KSHANA_MEM_REPORT=1</code> prints <code>{&quot;kshana_mem&quot;:{...}}</code> to stderr at exit (leak report). <code>tlsset(key,value):b</code> / <code>tlsget(key):s</code> are 32 thread-local string slots per thread.</p>
+<p>v7.4: <code>sha1(s):s</code> hex digest (legacy; websocket accept key).</p>
+<p><code>tcpsendb(fd,bytes:ai):i</code> / <code>tcprecvb(fd,max):ai</code> raw byte socket IO</p>
+<p>(0-255, NUL-safe; <code>[]</code> on close/error). Arena debug:</p>
+<p><code>KSHANA_MEM_DEBUG=1</code> enables per-allocation header magic + tail</p>
+<p>canary + registry and <code>memreset</code> poisoning (0xDD) of freed bytes;</p>
+<p><code>memcheck():s</code> returns JSON `{debug,checked,violations,</p>
+<p>poisoned_bytes,poisoned_allocs,registered}`. Websocket RFC 6455 in</p>
+<p><code>stdlib/kws.ksh</code> (server+client, fragmentation, ping/pong, close</p>
+<p>1002 on protocol error; ws:// only). LSP: <code>workspace/symbol</code> and</p>
+<p>multi-file references/rename/definition over the initialize root</p>
+<p>(cap 500 .ksh files). Formatter config <code>.kshana-fmt.json</code></p>
+<p>(<code>indent/expand/max_line/final_newline</code>) + <code>--fmt-*</code> flags; lint</p>
+<p>warnings W206 duplicate match case, W207 constant condition, W208</p>
+<p>self-assignment, W209 no-op arithmetic.</p>
 <h2>8. v5.1 additions — agent standard library</h2>
 <p>All of these are error-as-value, like file I/O: on failure they return</p>
 <p><code>&quot;&quot;</code> / <code>0</code> / <code>false</code> / empty array and set the message returned by <code>fe()</code></p>

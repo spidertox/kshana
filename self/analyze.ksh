@@ -91,9 +91,9 @@ a_callset:mi:={}
 a_calln:i:=0
 a_declmap:mi:={}
 a_declbuilt:b:=false
-bname:as:=["abs","min","max","sqrt","pow","floor","ceil","sort","rev","sum","pop","sp","jn","rd","rdi","rdf","eof","ti","tf","ts","len","push","fr","fw","fa","fx","fe","up","lo","tr","has","rep","pre","suf","map","flt","red","idx","args","err","ord","chr","alp","dig","aln","spc","sys","pid","cwd","env","js","jget","jnum","jarr","jkeys","jesc","jobj","hget","hpost","hcode","now","today","date","clock","rnd","rndi","seed","rxm","rxf","rxr","sh","shc","ls","mkd","rm","cp","mv","isd","base","dir","ext","sin","cos","tan","asin","acos","atan","atan2","log","log10","exp","sinh","cosh","tanh","hypot","sgn","clamp","padl","padr","rpt","rvs","cap","ttl","cnt","fsz","fmtm","apth","home","tmpd","exe","slp","hgeth","hposth","hhead","sha256","md5","b64e","b64d","hex","unhex","uuid","thr","ex","spn","join","nproc","rln","tty","out","mhas","mdel","mkeys","mget","lnew","lock","unlock","ltry","chnew","chsend","chrecv","chsendt","chrecvt","chclose","ok","bad","trace","rdb","chnews","chsends","chrecvs","chsendts","chrecvts","hush","tcplisten","tcpaccept","tcpacceptt","tcpconnect","tcpsend","tcprecv","tcpclose","tcpport","tcperr","ulen","uat","ucode","uchr","uslice","uvalid","fut","await","awaitt","futdone","futall","futrace","futs","awaits","awaitts","futsall","futsrace","assert","assertm","hreq","tlslisten","tlsaccept","tlsacceptt","tlsconnect","tlsconnectv","tlssend","tlsrecv","tlsclose","tlsport","tlserr","sqlopen","sqlexec","sqlquery","sqlclose","sqlerr","sorted","sortcmp","jparse","jgeth","jfree","tlsconnecti","sqlexecp","sqlqueryp","memmark","memreset","memstat","tlsset","tlsget"]
-bmin:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,1,1,1,1,1,1,1,0,0,1,1,2,2,2,1,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,1,1,2,1,3,3,3,2,1,1,1,2,1,1,1,0,0,0,1,2,3,1,1,1,1,1,1,1,0,1,0,2,1,0,0,0,1,2,2,1,3,0,1,1,1,1,2,1,3,2,1,1,1,0,1,1,2,1,3,2,1,1,1,2,2,2,2,1,1,0,1,2,2,1,3,1,2,1,2,1,1,1,2,1,2,1,1,1,2,4,3,1,2,2,2,2,2,1,1,0,1,2,2,1,0,1,2,1,2,1,2,3,3,0,1,0,2,1]
-bmax:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,2,1,1,1,1,1,1,0,0,1,1,2,2,2,2,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,1,1,2,1,3,3,3,2,1,1,1,2,1,1,1,0,0,0,1,2,3,1,1,1,1,1,1,1,0,1,0,2,1,0,0,0,1,2,2,1,3,0,1,1,1,1,2,1,3,2,1,1,1,0,1,1,2,1,3,2,1,1,1,2,2,2,2,1,1,0,1,2,2,1,3,1,2,1,2,1,1,1,2,1,2,1,1,1,2,4,3,1,2,2,2,2,2,1,1,0,1,2,2,1,0,1,2,1,2,1,2,3,3,0,1,0,2,1]
+bname:as:=["abs","min","max","sqrt","pow","floor","ceil","sort","rev","sum","pop","sp","jn","rd","rdi","rdf","eof","ti","tf","ts","len","push","fr","fw","fa","fx","fe","up","lo","tr","has","rep","pre","suf","map","flt","red","idx","args","err","ord","chr","alp","dig","aln","spc","sys","pid","cwd","env","js","jget","jnum","jarr","jkeys","jesc","jobj","hget","hpost","hcode","now","today","date","clock","rnd","rndi","seed","rxm","rxf","rxr","sh","shc","ls","mkd","rm","cp","mv","isd","base","dir","ext","sin","cos","tan","asin","acos","atan","atan2","log","log10","exp","sinh","cosh","tanh","hypot","sgn","clamp","padl","padr","rpt","rvs","cap","ttl","cnt","fsz","fmtm","apth","home","tmpd","exe","slp","hgeth","hposth","hhead","sha256","md5","b64e","b64d","hex","unhex","uuid","thr","ex","spn","join","nproc","rln","tty","out","mhas","mdel","mkeys","mget","lnew","lock","unlock","ltry","chnew","chsend","chrecv","chsendt","chrecvt","chclose","ok","bad","trace","rdb","chnews","chsends","chrecvs","chsendts","chrecvts","hush","tcplisten","tcpaccept","tcpacceptt","tcpconnect","tcpsend","tcprecv","tcpclose","tcpport","tcperr","ulen","uat","ucode","uchr","uslice","uvalid","fut","await","awaitt","futdone","futall","futrace","futs","awaits","awaitts","futsall","futsrace","assert","assertm","hreq","tlslisten","tlsaccept","tlsacceptt","tlsconnect","tlsconnectv","tlssend","tlsrecv","tlsclose","tlsport","tlserr","sqlopen","sqlexec","sqlquery","sqlclose","sqlerr","sorted","sortcmp","jparse","jgeth","jfree","tlsconnecti","sqlexecp","sqlqueryp","memmark","memreset","memstat","tlsset","tlsget","sha1","memcheck","tcpsendb","tcprecvb"]
+bmin:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,1,1,1,1,1,1,1,0,0,1,1,2,2,2,1,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,1,1,2,1,3,3,3,2,1,1,1,2,1,1,1,0,0,0,1,2,3,1,1,1,1,1,1,1,0,1,0,2,1,0,0,0,1,2,2,1,3,0,1,1,1,1,2,1,3,2,1,1,1,0,1,1,2,1,3,2,1,1,1,2,2,2,2,1,1,0,1,2,2,1,3,1,2,1,2,1,1,1,2,1,2,1,1,1,2,4,3,1,2,2,2,2,2,1,1,0,1,2,2,1,0,1,2,1,2,1,2,3,3,0,1,0,2,1,1,0,2,2]
+bmax:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,2,1,1,1,1,1,1,0,0,1,1,2,2,2,2,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,1,1,2,1,3,3,3,2,1,1,1,2,1,1,1,0,0,0,1,2,3,1,1,1,1,1,1,1,0,1,0,2,1,0,0,0,1,2,2,1,3,0,1,1,1,1,2,1,3,2,1,1,1,0,1,1,2,1,3,2,1,1,1,2,2,2,2,1,1,0,1,2,2,1,3,1,2,1,2,1,1,1,2,1,2,1,1,1,2,4,3,1,2,2,2,2,2,1,1,0,1,2,2,1,0,1,2,1,2,1,2,3,3,0,1,0,2,1,1,0,2,2]
 
 # ---- chhote helpers -------------------------------------------------------
 $a_fail(msg:s,node:i,hint:s){
@@ -478,6 +478,7 @@ k:=0;~k<na{at<<a_typeof(kidat(node,k),fi);k+=1}
 ?name=="mget"{?(na>=1){^a_elem(at[0])}^"unknown"}
 ?name=="mkeys"{?(na>=1)&&a_isimap(at[0]){^"ai"}^"as"}
 ?name=="chrecvt"{^"ai"}
+?name=="tcprecvb"{^"ai"}
 ?name=="chrecvts"{^"as"}
 ?name=="fut"{^"ui"}
 ?name=="futs"{^"us"}
@@ -492,8 +493,8 @@ k:=0;~k<na{at<<a_typeof(kidat(node,k),fi);k+=1}
 ^"unknown"
 }
 ?a_isin(name,"sp args jarr jkeys ls"){^"as"}
-?a_isin(name,"jn rd ts chr fr fe up lo tr rep cwd env jget jesc jobj hget hpost today date rxf rxr sh base dir ext rvs cap ttl apth home tmpd exe hhead sha256 md5 b64e b64d hex unhex uuid ex padl padr rpt hgeth hposth rln rdb chrecvs tcprecv tcperr uat uchr uslice awaits futsrace hreq tlsrecv tlserr sqlerr memstat tlsget"){^"string"}
-?a_isin(name,"rdi ti len ord sys pid hcode now rndi shc cnt fsz fmtm sgn join nproc spn lnew chnew chrecv chnews tcplisten tcpaccept tcpacceptt tcpconnect tcpsend tcpport ulen ucode await futrace tlslisten tlsaccept tlsacceptt tlsconnect tlsconnectv tlsconnecti tlssend tlsport sqlopen memmark memreset"){^"int"}
+?a_isin(name,"jn rd ts chr fr fe up lo tr rep cwd env jget jesc jobj hget hpost today date rxf rxr sh base dir ext rvs cap ttl apth home tmpd exe hhead sha256 md5 b64e b64d hex unhex uuid ex padl padr rpt hgeth hposth rln rdb chrecvs tcprecv tcperr uat uchr uslice awaits futsrace hreq tlsrecv tlserr sqlerr memstat tlsget sha1 memcheck"){^"string"}
+?a_isin(name,"rdi ti len ord sys pid hcode now rndi shc cnt fsz fmtm sgn join nproc spn lnew chnew chrecv chnews tcplisten tcpaccept tcpacceptt tcpconnect tcpsend tcpsendb tcpport ulen ucode await futrace tlslisten tlsaccept tlsacceptt tlsconnect tlsconnectv tlsconnecti tlssend tlsport sqlopen memmark memreset"){^"int"}
 ?a_isin(name,"eof fw fa fx has pre suf alp dig aln spc js rxm mkd rm cp mv isd tty mhas mdel ltry chsendt chsendts hush tcpclose uvalid futdone assert assertm tlsclose sqlexec sqlexecp sqlclose tlsset"){^"bool"}
 ?name=="flt"{
 ?(na>=1)&&(a_isarray(at[0])){^at[0]}
@@ -1461,6 +1462,12 @@ a_need((at[0]=="string")&&(a_isin(at[1],"int bool")),name,"tcpconnect(host:strin
 ?name=="tcpsend"{
 a_need((a_isin(at[0],"int bool"))&&(at[1]=="string"),name,"tcpsend(fd:int, data:string) chahiye",node);^
 }
+?name=="tcpsendb"{
+a_need((a_isin(at[0],"int bool"))&&(at[1]=="ai"),name,"tcpsendb(fd:int, bytes:ai) chahiye",node);^
+}
+?name=="tcprecvb"{
+a_need((a_isin(at[0],"int bool"))&&(at[1]=="int"),name,"tcprecvb(fd:int, max:int) chahiye",node);^
+}
 ?a_isin(name,"ulen uvalid"){
 a_need(at[0]=="string",name,name+"(string) chahiye",node);^
 }
@@ -2220,8 +2227,47 @@ $a_find_decl(node:i,name:s):i{
 ?!a_declbuilt{a_declmap:mi:={};a_decl_walk(node);a_declbuilt:=true}
 ^mget(a_declmap,name,-1)
 }
+# v7.4 lint: W206 duplicate match case, W207 constant condition, W208
+# self-assignment, W209 no-op arithmetic (mirrors compiler.py).
+$a_warn_lint(node:i){
+?node<0{^}
+kind:=nk[node]
+?kind=="If"{
+cond:=kidat(node,0)
+?(nk[cond]=="Literal")&&(naux[cond]=="bool"){a_warn("W207","condition hamesha "+nv[cond]+" hai (constant condition)",node,"")}
+}
+?kind=="While"{
+cond2:=kidat(node,0)
+?(nk[cond2]=="Literal")&&(naux[cond2]=="bool")&&(nv[cond2]=="false"||nv[cond2]=="jhooth"||nv[cond2]=="0"){a_warn("W207","condition hamesha false hai (constant condition)",node,"")}
+}
+?kind=="Assign"{
+v:=kidat(node,0)
+?(naux[node]==":="||naux[node]=="=")&&(nk[v]=="Name")&&(nv[v]==nv[node]){a_warn("W208","'"+nv[node]+"' ko khud se assign kiya (self-assignment)",node,"")}
+?(nk[v]=="Literal")&&(naux[v]=="int")&&(((naux[node]=="+="||naux[node]=="-=")&&nv[v]=="0")||(naux[node]=="*="&&nv[v]=="1")){a_warn("W209","'"+nv[node]+naux[node]+nv[v]+"' no-op hai",node,"")}
+}
+?kind=="Match"{
+seen:as:=[]
+ci:=1;~ci<nkids(node){
+csn:=kidat(node,ci)
+?naux[csn]!="default"{
+pi:=0;~pi<nkids(csn)-1{
+pat:=kidat(csn,pi)
+?nk[pat]=="Literal"{
+key:=naux[pat]+":"+nv[pat]
+?idx(seen,key)>=0{a_warn("W206","match case "+nv[pat]+" do baar hai (duplicate case)",node,"")}
+seen<<key
+}
+pi+=1
+}
+}
+ci+=1
+}
+}
+c:=nkid[node];~c!=-1{nx:=nnext[c];a_warn_lint(c);c:=nx}
+}
 $a_warnings(root:i){
 *a_toploop
+a_warn_lint(root)
 a_toploop:=[]
 k0:=0;~k0<nkids(root){
 stmt0:=kidat(root,k0);k0+=1

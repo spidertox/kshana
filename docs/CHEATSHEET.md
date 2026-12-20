@@ -1,6 +1,6 @@
 # KSHANA Cheatsheet (one page)
 
-Canonical syntax, v7.3.0 — for AI agents generating KSHANA.
+Canonical syntax, v7.4.0 — for AI agents generating KSHANA.
 Symbols in depth: [SYMBOLS.md](SYMBOLS.md) · Learn it: [TUTORIAL.md](TUTORIAL.md) ·
 Full spec: `SPEC.md` in the repo (github.com/spidertox/kshana).
 
@@ -17,7 +17,8 @@ kshana check --canonical file.ksh    # static verifier, one spelling enforced
 kshana check --json-errors file.ksh  # machine-readable error {code,line,col,hint,...}
 kshana run --json file.ksh           # {"ok":true,"exit_code":0,"stdout":...}
 kshana fmt file.ksh [-w]             # rewrite any alias form to canonical
-kshana check --strict file.ksh       # warnings W201-W205 become errors
+kshana check --strict file.ksh       # warnings W201-W209 become errors
+kshana fmt --fmt-expand f.ksh        # + .kshana-fmt.json {indent,expand,max_line,final_newline}
 kshana check --strict-canonical f.ksh # + 'str', ++/--, ->, 1_000 rejected
 kshana repl                          # stateful session, :q quit, :reset clear
 kshana install user/repo@^1.2.0      # semver package -> ~/.kshana/packages/repo
@@ -156,7 +157,9 @@ tasks:aTask:=[Task{"a",true}]   # array of structs
 | Sort/JSON handle | `sorted(a)` copy (ai/af/as/ab) `sortcmp(a,cmp)` in-place stable merge sort `$cmp(x,y):i` returns a; `jparse(json):i` handle `jgeth(h,path):s` `jfree(h):b` |
 | UTF-8 | `ulen(s):i` codepoints (not bytes) `uat(s,i):s` `ucode(s,i):i` (-1 OOB) `uchr(cp):s` `uslice(s,lo,hi):s` `uvalid(s):b` — Hindi text counts correctly |
 | Dry-run | `hush(b):b` suppress `!`/`out`/`err` + side-effect builtins no-op; returns previous (REPL replay uses it) |
-| Memory | `memmark():i` arena mark · `memreset(mark):i` free chunks after mark, freed bytes/-1 (no live pointers from after the mark, no concurrent allocators) · `memstat():s` JSON stats; `KSHANA_MEM_REPORT=1` prints leak report JSON to stderr at exit |
+| Crypto | `sha1(s):s` hex digest (legacy, websocket accept) · `sha256/md5` |
+| Raw bytes | `tcpsendb(fd,bytes:ai):i` `tcprecvb(fd,max):ai` — 0-255 byte arrays, NUL-safe (websocket frames) |
+| Memory | `memmark():i` arena mark · `memreset(mark):i` free chunks after mark, freed bytes/-1 (no live pointers from after the mark, no concurrent allocators) · `memstat():s` JSON stats; `KSHANA_MEM_REPORT=1` prints leak report JSON to stderr at exit · `memcheck():s` arena debug JSON; `KSHANA_MEM_DEBUG=1` = header magic + tail canary + registry, `memreset` poisons freed bytes 0xDD |
 | Thread-local | `tlsset(key,value):b` `tlsget(key):s` — 32 string slots per thread, `""` if unset |
 
 **Error-as-value:** file/JSON/HTTP/regex/path builtins never throw — failure
@@ -225,9 +228,10 @@ zero · `R104` map key not found · `R105` invalid lock/channel handle ·
 `R109` nil interface method call · `R199` `thr()`. Runtime errors are
 catchable with `??{ }:{ }` and always carry a `"stack"` in JSON.
 Warnings: `W201` unused var · `W202` unused function · `W203` missing return ·
-`W204` unreachable · `W205` shadows global.
+`W204` unreachable · `W205` shadows global · `W206` duplicate match case ·
+`W207` constant condition · `W208` self-assignment · `W209` no-op `+=0`/`*=1`.
 
-## Honest limitations (v7.3.0)
+## Honest limitations (v7.4.0)
 
 No classes/class inheritance (embedding + interfaces instead) or
 lambdas. Sockets are TCP/text only (POSIX; Windows stubs return -1 +
@@ -253,7 +257,9 @@ XML has no DTD validation (declared entities are not expanded) and
 its parser is not reentrant; the router pool runs handlers
 concurrently (shared handler state needs your locks), keep-alive
 capped at 100 requests/connection, no HTTP/2 or streaming response
-API; ORM tab/newline in values cannot round-trip. Coverage is
+API; websocket (`stdlib/kws.ksh`, RFC 6455) is ws:// only (no wss),
+no permessage-deflate/subprotocol negotiation, sequential server,
+handler payloads are strings (binary NUL truncates at handler); ORM tab/newline in values cannot round-trip. Coverage is
 statement-line, not branch; profiling is inclusive time (recursion
 accumulates, `exit()` may omit main total). Interface signature match
 is exact types; no conversion between different interfaces. Maps have

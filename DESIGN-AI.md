@@ -319,3 +319,17 @@ Full semantics: SPEC.md section 18.
   100-continue, chunked+Content-Length rejected (400).
 - Platforms: `release/kshana.c` cross-compiles via zig cc to Windows
   PE and macOS Mach-O (compile-verified only, not run on target OS).
+
+## v7.4 additions (websocket, arena debug, workspace LSP)
+
+Websocket chose RFC 6455 over HTTP/2: implementable correctly in
+stdlib KSHANA on raw-byte socket builtins (`tcpsendb/tcprecvb`,
+ai 0-255) without a C dependency; frames stay byte-exact end to
+end, handler payloads are strings. Arena safety is debug-mode
+canary+poison+registry (`KSHANA_MEM_DEBUG=1`, `memcheck()`)
+rather than GC/RC: zero production cost, catches use-after-reset
+and heap overwrite in tests. LSP workspace scan is capped
+(500 files) and re-read per request; open documents override
+disk. Formatter expand only breaks statement blocks (brace pairs
+with a direct `;`), so literals stay compact and output always
+re-parses.

@@ -312,4 +312,16 @@ h1,h2,h3{color:#16213e}
 <ul>
 <li>Platforms: <code>release/kshana.c</code> cross-compiles via zig cc to Windows</li>
 </ul>
-<p>  PE and macOS Mach-O (compile-verified only, not run on target OS).</p></body></html>
+<p>  PE and macOS Mach-O (compile-verified only, not run on target OS).</p>
+<h2>v7.4 additions (websocket, arena debug, workspace LSP)</h2>
+<p>Websocket chose RFC 6455 over HTTP/2: implementable correctly in</p>
+<p>stdlib KSHANA on raw-byte socket builtins (<code>tcpsendb/tcprecvb</code>,</p>
+<p>ai 0-255) without a C dependency; frames stay byte-exact end to</p>
+<p>end, handler payloads are strings. Arena safety is debug-mode</p>
+<p>canary+poison+registry (<code>KSHANA_MEM_DEBUG=1</code>, <code>memcheck()</code>)</p>
+<p>rather than GC/RC: zero production cost, catches use-after-reset</p>
+<p>and heap overwrite in tests. LSP workspace scan is capped</p>
+<p>(500 files) and re-read per request; open documents override</p>
+<p>disk. Formatter expand only breaks statement blocks (brace pairs</p>
+<p>with a direct <code>;</code>), so literals stay compact and output always</p>
+<p>re-parses.</p></body></html>

@@ -128,6 +128,30 @@ out:=jobj([&quot;status&quot;,&quot;date&quot;],[&quot;ok&quot;,today()]);!hpost
 <p>Legacy keyword syntax (Hinglish, English, and Unicode aliases) still</p>
 <p>compiles for backward compatibility, but it is non-canonical; <code>kshana fmt</code></p>
 <p>rewrites any alias form into the canonical symbol form.</p>
+<h2>What&#x27;s new in v7.4.0</h2>
+<p>Websocket + arena safety + workspace tooling + a real app. New</p>
+<p><code>stdlib/kws.ksh</code> is an RFC 6455 websocket server/client</p>
+<p>(<code>kwserve/kwconnect</code>, masked/fragmented/ping-pong/close, protocol</p>
+<p>errors close 1002) over new NUL-safe raw-byte socket builtins</p>
+<p><code>tcpsendb/tcprecvb</code> and a <code>sha1()</code> builtin for the accept key.</p>
+<p>Arena debug mode: <code>KSHANA_MEM_DEBUG=1</code> adds per-allocation header</p>
+<p>magic + tail canary + registry, <code>memreset</code> poisons freed bytes</p>
+<p>(0xDD), and <code>memcheck()</code> reports violations as JSON (off = zero</p>
+<p>cost). The language server is workspace-wide: <code>workspace/symbol</code>,</p>
+<p>multi-file references/rename, cross-file definition (disk scan of</p>
+<p>the initialize root, open docs override). Formatter config:</p>
+<p><code>.kshana-fmt.json</code> (<code>indent/expand/max_line/final_newline</code>) plus</p>
+<p><code>--fmt-expand/--fmt-indent/--fmt-max-line</code> flags; new lint rules</p>
+<p>W206-W209 (duplicate match case, constant condition,</p>
+<p>self-assignment, no-op arithmetic). <code>examples/todo_api.ksh</code> is a</p>
+<p>complete REST app: kweb router + SQLite (parameterized) +</p>
+<p>bearer-token auth + JSON + validation, pool-served with a db lock.</p>
+<p>Release artifacts: <code>scripts/cross_release.py</code> builds</p>
+<p>linux-x86_64/linux-arm64/windows-x86_64/macos-x86_64/macos-arm64</p>
+<p>binaries + SHA256SUMS + zip from <code>release/kshana.c</code> (binaries are</p>
+<p>not committed; cross builds compile-verified only). Both</p>
+<p>compilers, fixpoint intact.</p>
+<p>Full notes: <code>docs/releases/v7.4.0.md</code>.</p>
 <h2>What&#x27;s new in v7.3.0</h2>
 <p>Server + memory + platforms. The <code>kweb</code> router gains a thread pool</p>
 <p>(<code>krservepool(port,maxconn,workers)</code>, bounded channel queue,</p>
@@ -774,8 +798,8 @@ gcc -O2          native machine-code binary</code></pre>
 <p>freed at process exit; out-of-memory is a structured <code>R102</code> error.</p>
 <h2>Tests</h2>
 <pre><code class="language-bash">python3 tests/run_tests.py               # 8 legacy-syntax tests
-python3 tests-symbol/run_tests.py        # 42 canonical tests (structs, match, modules, v6, maps, stdlib, ...)
-python3 tests-symbol/run_fmt_tests.py    # 51 formatter idempotence checks
+python3 tests-symbol/run_tests.py        # 47 canonical tests (structs, match, modules, v6, maps, stdlib, ...)
+python3 tests-symbol/run_fmt_tests.py    # 55 formatter idempotence checks
 node playground/test_playground.js       # 47 playground subset checks (node)
 python3 scripts/check_version.py         # version strings consistent
 python3 tests-symbol/run_v6_tests.py     # 13 REPL/package/strict/debug/HTTP-header checks
@@ -787,6 +811,10 @@ KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v67_tests.py  # 41 socket
 KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v68_tests.py  # 42 generics/string-futures/assert/test-framework/TLS/SQLite/hreq/prof checks (both compilers)
 KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v69_tests.py  # 44 external-report fix checks (both compilers)
 KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v70_tests.py  # 18 multi-error/SQLite-bind/TLS-verify/sortcmp/bigint checks (both compilers)
+KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v71_tests.py  # 12 checks (both compilers)
+KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v72_tests.py  # 12 checks (both compilers)
+KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v73_tests.py  # 26 arena-scope/router-pool/chunked/termux/cross checks (both compilers)
+KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v74_tests.py  # 76 websocket/arena-debug/LSP-workspace/fmt-config/lint/todo checks (both compilers)
 python3 tests-symbol/fuzz_compiler.py --cases 5000  # seeded mutation fuzzing (add KSHANA_BIN + --self-cases for the self compiler)
 python3 self/compare_lexer.py            # KSHANA lexer vs Python lexer, token-for-token
 python3 self/compare_expr.py             # KSHANA expression parser vs Python parser
@@ -795,18 +823,18 @@ self/bootstrap.sh                        # fixpoint: KSHANA compiler compiles it
 python3 self/run_self_tests.py /tmp/kshana-stage1  # all suites under the self-compiler
 python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle checks</code></pre>
 <p>Every test program is compiled to a native binary and verified against its</p>
-<p>expected output. Latest run (v7.3.0): **8/8 legacy, 46/46 canonical,</p>
-<p>54/54 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),</p>
+<p>expected output. Latest run (v7.4.0): **8/8 legacy, 47/47 canonical,</p>
+<p>55/55 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),</p>
 <p>50/50 v6.3 LSP/debugger/platform (both compilers), 70/70 v6.4</p>
 <p>fuzz-regression/security/memory (both compilers), 44/44 v6.6,</p>
 <p>41/41 v6.7, 42/42 v6.8, 44/44 v6.9, 18/18 v7.0, 12/12 v7.1,</p>
-<p>12/12 v7.2, 26/26 v7.3 arena-scope/router-pool/chunked/termux-</p>
-<p>simulate/cross-compile (both compilers, incl. real socket runs and</p>
-<p>zig-cc Windows/macOS/musl builds), lexer 117/117, expr 23/23,</p>
-<p>AST 117/117, fixpoint identical (Python/stage1/stage2 emit</p>
-<p>byte-identical C, 25,185 lines), 171/171 under the self-compiler</p>
-<p>with emit-c byte-identical 112/112, playground 47/47 under node,</p>
-<p>fuzz smoke 3,000 + 200x3 zero bugs, version check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through</p>
+<p>12/12 v7.2, 26/26 v7.3, 76/76 v7.4 websocket/arena-debug/LSP-</p>
+<p>workspace/fmt-config/lint/todo-API (both compilers, real socket</p>
+<p>runs), lexer 122/122, expr 23/23, AST 122/122, fixpoint identical</p>
+<p>(Python/stage1/stage2 emit byte-identical C, 26,011 lines),</p>
+<p>177/177 under the self-compiler with emit-c byte-identical</p>
+<p>117/117, playground 47/47 under node, fuzz smoke 3,000 zero bugs,</p>
+<p>version check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through</p>
 <p>the Python compiler, 2,400 through the self-hosted compiler under</p>
 <p>ASan/UBSan, zero crashes/hangs; v6.6.0 smoke re-run 3,000 + 200x3,</p>
 <p>zero bugs. fib(35) is ~73ms on the development machine with the</p>

@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-VERSION = "7.3.0"
+VERSION = "7.4.0"
 # Deeply nested (but valid) programs recurse in parser/analyzer/codegen;
 # CPython frames are heap-allocated, so a generous limit is safe and
 # matches the self-hosted compiler, which handles thousands of levels.
@@ -142,7 +142,10 @@ BUILTINS = {"abs": (1, 1), "min": (2, 2), "max": (2, 2), "sqrt": (1, 1),
             "sqlclose": (1, 1), "sqlerr": (0, 0),
             # v7.3: arena scope/stats + thread-local slots
             "memmark": (0, 0), "memreset": (1, 1), "memstat": (0, 0),
-            "tlsset": (2, 2), "tlsget": (1, 1)}
+            "tlsset": (2, 2), "tlsget": (1, 1),
+            # v7.4: sha1 (websocket handshake), arena debug check
+            "sha1": (1, 1), "memcheck": (0, 0),
+            "tcpsendb": (2, 2), "tcprecvb": (2, 2)}
 # Math constants (predefined float names, shadowable): pi, tau, eu.
 CONSTANTS = {"pi": "3.141592653589793", "tau": "6.283185307179586",
              "eu": "2.718281828459045"}
@@ -2142,6 +2145,8 @@ class Analyzer:
             return self.elem_of(arg_t[0]) if arg_t else "unknown"
         if name == "mkeys":
             return "ai" if arg_t and self.is_imap(arg_t[0]) else "as"
+        if name == "tcprecvb":
+            return "ai"
         if name == "chrecvt":
             return "ai"
         if name == "chrecvts":
@@ -2172,14 +2177,14 @@ class Analyzer:
                     "home", "tmpd", "exe", "hhead", "sha256", "md5", "b64e",
                     "b64d", "hex", "unhex", "uuid", "ex", "padl", "padr",
                     "rpt", "hgeth", "hposth", "rln", "rdb", "chrecvs",
-                    "tcprecv", "tcperr", "uat", "uchr", "uslice", "awaits", "memstat", "tlsget",
+                    "tcprecv", "tcperr", "uat", "uchr", "uslice", "awaits", "memstat", "tlsget", "sha1", "memcheck",
                     "futsrace", "hreq", "tlsrecv", "tlserr", "sqlerr"):
             return "string"
         if name in ("rdi", "ti", "len", "ord", "sys", "pid", "hcode", "now",
                     "rndi", "shc", "cnt", "fsz", "fmtm", "sgn", "join",
                     "nproc", "spn", "lnew", "chnew", "chrecv", "chnews",
                     "tcplisten", "tcpaccept", "tcpacceptt", "tcpconnect",
-                    "tcpsend", "tcpport", "ulen", "ucode", "await",
+                    "tcpsend", "tcpsendb", "tcpport", "ulen", "ucode", "await",
                     "futrace", "tlslisten", "tlsaccept", "tlsacceptt",
                     "tlsconnect", "tlsconnectv", "tlsconnecti", "tlssend", "tlsport",
                     "sqlopen", "memmark", "memreset"):
@@ -2692,6 +2697,12 @@ class Analyzer:
         elif name == "tcpsend":
             need(arg_t[0] in ("int", "bool") and arg_t[1] == "string",
                  "tcpsend(fd:int, data:string) chahiye")
+        elif name == "tcpsendb":
+            need(arg_t[0] in ("int", "bool") and arg_t[1] == "ai",
+                 "tcpsendb(fd:int, bytes:ai) chahiye")
+        elif name == "tcprecvb":
+            need(arg_t[0] in ("int", "bool") and arg_t[1] == "int",
+                 "tcprecvb(fd:int, max:int) chahiye")
         elif name in ("ulen", "uvalid"):
             need(arg_t[0] == "string", f"{name}(string) chahiye")
         elif name == "uslice":
@@ -2805,6 +2816,7 @@ class Analyzer:
     def compute_warnings(self):
         """Warnings for --strict: unused vars/functions, unreachable code,
         missing return path, shadowing globals."""
+        self._warn_lint(self.program.body)
         used_names, called = set(), set()
         def walk(node, in_fn):
             if isinstance(node, Name):
@@ -2911,6 +2923,55 @@ class Analyzer:
                     return None
                 self.warn("W201", f"variable '{vname}' use nahi hua",
                           find_decl(self.program.body) or self.program)
+
+    def _warn_lint(self, body):
+        """v7.4 lint rules: W206 duplicate match case, W207 constant condition
+        (if true/false, while false; while true is idiomatic), W208
+        self-assignment, W209 no-op arithmetic (+=0/-=0/*=1)."""
+        for stmt in body:
+            if isinstance(stmt, If):
+                if isinstance(stmt.cond, Literal) \
+                        and stmt.cond.type_name == "bool":
+                    self.warn("W207", "condition hamesha "
+                              + ("true" if stmt.cond.value else "false")
+                              + " hai (constant condition)", stmt)
+            if isinstance(stmt, While):
+                if isinstance(stmt.cond, Literal) \
+                        and stmt.cond.type_name == "bool" \
+                        and not stmt.cond.value:
+                    self.warn("W207", "condition hamesha false hai "
+                              "(constant condition)", stmt)
+            if isinstance(stmt, Assign):
+                if stmt.op in (":=", "=") and isinstance(stmt.value, Name) \
+                        and stmt.value.id == stmt.name:
+                    self.warn("W208", f"'{stmt.name}' ko khud se assign "
+                              "kiya (self-assignment)", stmt)
+                if isinstance(stmt.value, Literal) \
+                        and stmt.value.type_name == "int" and (
+                            (stmt.op in ("+=", "-=") and stmt.value.value == 0)
+                            or (stmt.op == "*=" and stmt.value.value == 1)):
+                    self.warn("W209", f"'{stmt.name}{stmt.op}"
+                              f"{stmt.value.value}' no-op hai", stmt)
+            for attr in ("then_body", "else_body", "body", "handler"):
+                if hasattr(stmt, attr):
+                    sub = getattr(stmt, attr)
+                    if sub:
+                        self._warn_lint(sub)
+            if isinstance(stmt, Match):
+                seen = set()
+                for patterns, _b in stmt.cases:
+                    for pat in patterns:
+                        if isinstance(pat, Literal):
+                            key = (pat.type_name, str(pat.value))
+                            if key in seen:
+                                self.warn("W206", "match case "
+                                          f"{pat.value!r} do baar hai "
+                                          "(duplicate case)", stmt)
+                            seen.add(key)
+                for _, b in stmt.cases:
+                    self._warn_lint(b)
+                if stmt.default_body:
+                    self._warn_lint(stmt.default_body)
 
     def _always_returns(self, body) -> bool:
         if not body:
@@ -3463,6 +3524,22 @@ class CodeGen:
         e('static long long kshana_rt_peak_chunks = 0;')
         e('static long long kshana_rt_resets = 0;')
         e('static long long kshana_rt_freed_bytes = 0;')
+        e('static size_t *kshana_rt_chunk_sizes = NULL;')
+        e('/* Arena debug (v7.4): KSHANA_MEM_DEBUG=1 enables per-allocation')
+        e('   header magic + tail canary + registry, and memreset() poisons')
+        e('   freed arena bytes with 0xDD so use-after-reset reads garbage')
+        e('   instead of stale data. memcheck() verifies live canaries.')
+        e('   Off by default: zero registry/canary cost in production. */')
+        e('static int kshana_mem_debug = -1;')
+        e('static long long kshana_mem_poisoned_bytes = 0;')
+        e('static long long kshana_mem_poisoned_allocs = 0;')
+        e('typedef struct { char *ptr; size_t n; } kshana_memreg;')
+        e('static kshana_memreg *kshana_memregs = NULL;')
+        e('static size_t kshana_memregs_n = 0; static size_t kshana_memregs_cap = 0;')
+        e('static int kshana_memdbg(void) {')
+        e('if (kshana_mem_debug < 0) { const char *v = getenv("KSHANA_MEM_DEBUG"); kshana_mem_debug = (v && v[0] && v[0] != \'0\') ? 1 : 0; }', 1)
+        e('return kshana_mem_debug;', 1)
+        e('}')
         e('static void kshana_oom(void) {')
         e('fprintf(stderr, "{\\"ok\\":false,\\"error\\":{\\"code\\":\\"R102\\",\\"message\\":\\"out of memory\\"}}\\n");', 1)
         e('exit(1);', 1)
@@ -3470,17 +3547,25 @@ class CodeGen:
         e('static void *kshana_alloc2(size_t n, int zero) {')
         e('if (n > (size_t)-1 / 2) kshana_oom();', 1)
         e('pthread_mutex_lock(&kshana_rt_alloc_mu);', 1)
-        e('size_t need = ((n ? n : 1) + 31) & ~(size_t)15;', 1)
+        e('size_t need = ((n ? n : 1) + 31) & ~(size_t)15; if (kshana_memdbg()) need += 16;', 1)
         e('kshana_rt_allocs++; kshana_rt_live_bytes += (long long)need;', 1)
         e('if (need > kshana_rt_chunk_left) {', 1)
         e('size_t cs = need > 1048576 ? need : 1048576;', 2)
         e('kshana_rt_chunk = (char *)malloc(cs); if (!kshana_rt_chunk) kshana_oom();', 2)
         e('if (kshana_rt_nchunks == kshana_rt_chunks_cap) { kshana_rt_chunks_cap = kshana_rt_chunks_cap ? kshana_rt_chunks_cap * 2 : 64; kshana_rt_chunks = (void **)realloc(kshana_rt_chunks, sizeof(void *) * kshana_rt_chunks_cap); if (!kshana_rt_chunks) kshana_oom(); }', 2)
-        e('kshana_rt_chunks[kshana_rt_nchunks++] = kshana_rt_chunk; kshana_rt_chunk_left = cs;', 2)
+        e('kshana_rt_chunks[kshana_rt_nchunks] = kshana_rt_chunk; kshana_rt_chunk_sizes = (size_t *)realloc(kshana_rt_chunk_sizes, sizeof(size_t) * kshana_rt_chunks_cap); if (!kshana_rt_chunk_sizes) kshana_oom(); kshana_rt_chunk_sizes[kshana_rt_nchunks++] = cs; kshana_rt_chunk_left = cs;', 2)
         e('if ((long long)kshana_rt_nchunks > kshana_rt_peak_chunks) kshana_rt_peak_chunks = (long long)kshana_rt_nchunks;', 2)
         e('}', 1)
         e('char *raw = kshana_rt_chunk; kshana_rt_chunk += need; kshana_rt_chunk_left -= need;', 1)
         e('*(size_t *)raw = n; if (zero) memset(raw + 16, 0, n);', 1)
+        e('if (kshana_mem_debug == 1) {', 1)
+        e('unsigned long long magic = 0x4B5348414E414D47ULL;', 2)
+        e('memcpy(raw + 8, &magic, 8);', 2)
+        e('unsigned long long canary = magic ^ (unsigned long long)n;', 2)
+        e('memcpy(raw + 16 + n, &canary, 8);', 2)
+        e('if (kshana_memregs_n == kshana_memregs_cap) { kshana_memregs_cap = kshana_memregs_cap ? kshana_memregs_cap * 2 : 1024; kshana_memregs = (kshana_memreg *)realloc(kshana_memregs, sizeof(kshana_memreg) * kshana_memregs_cap); if (!kshana_memregs) kshana_oom(); }', 2)
+        e('kshana_memregs[kshana_memregs_n].ptr = raw + 16; kshana_memregs[kshana_memregs_n].n = n; kshana_memregs_n++;', 2)
+        e('}', 1)
         e('pthread_mutex_unlock(&kshana_rt_alloc_mu); return raw + 16;', 1)
         e('}')
         e('static void *kshana_realloc(void *old, size_t n) {')
@@ -3540,6 +3625,26 @@ class CodeGen:
         e('    if (!m->used) { pthread_mutex_unlock(&kshana_rt_alloc_mu); return -1; }')
         e('    long long freed = kshana_rt_live_bytes - m->live;')
         e('    if (freed < 0) freed = 0;')
+        e('    if (kshana_mem_debug == 1) {')
+        e('        /* poison [mark, chunk-end) of the mark chunk + whole later chunks */')
+        e('        if (m->chunk) { memset(m->chunk, 0xDD, m->left); kshana_mem_poisoned_bytes += (long long)m->left; }')
+        e('        for (size_t k = m->nchunks; k < kshana_rt_nchunks; k++) {')
+        e('            /* the mark chunk itself is chunks[m->nchunks-1] when nchunks>0 and')
+        e('               m->chunk points inside it; later chunks start at m->nchunks,')
+        e('               except when the mark was taken before any chunk existed. */')
+        e('            memset(kshana_rt_chunks[k], 0xDD, kshana_rt_chunk_sizes[k]);')
+        e('            kshana_mem_poisoned_bytes += (long long)kshana_rt_chunk_sizes[k];')
+        e('        }')
+        e('        for (size_t k = 0; k < kshana_memregs_n; k++) {')
+        e('            char *p = kshana_memregs[k].ptr;')
+        e('            if (!p) continue;')
+        e('            int dead = 0;')
+        e('            if (m->chunk && p - 16 >= m->chunk && p - 16 < m->chunk + (long long)m->left) dead = 1;')
+        e('            for (size_t c = m->nchunks; c < kshana_rt_nchunks && !dead; c++)')
+        e('                if (p - 16 >= (char *)kshana_rt_chunks[c] && p - 16 < (char *)kshana_rt_chunks[c] + (long long)kshana_rt_chunk_sizes[c]) dead = 1;')
+        e('            if (dead) { kshana_memregs[k].ptr = NULL; kshana_mem_poisoned_allocs++; }')
+        e('        }')
+        e('    }')
         e('    for (size_t k = m->nchunks; k < kshana_rt_nchunks; k++) free(kshana_rt_chunks[k]);')
         e('    kshana_rt_nchunks = m->nchunks;')
         e('    kshana_rt_chunk = m->chunk;')
@@ -3560,6 +3665,30 @@ class CodeGen:
         e('    pthread_mutex_unlock(&kshana_rt_alloc_mu);')
         e('    char *r = (char *)kshana_alloc_raw(256);')
         e('    snprintf(r, 256, "{\\"allocs\\":%lld,\\"live_bytes\\":%lld,\\"chunks\\":%lld,\\"peak_chunks\\":%lld,\\"resets\\":%lld,\\"freed_bytes\\":%lld}", allocs, live, chunks, peak, resets, freed);')
+        e('    return r;')
+        e('}')
+        e('static const char *kshana_memcheck(void) {')
+        e('    long long checked = 0, violations = 0, registered = 0;')
+        e('    int dbg = kshana_memdbg();')
+        e('    pthread_mutex_lock(&kshana_rt_alloc_mu);')
+        e('    registered = (long long)kshana_memregs_n;')
+        e('    if (dbg) {')
+        e('        for (size_t k = 0; k < kshana_memregs_n; k++) {')
+        e('            char *p = kshana_memregs[k].ptr;')
+        e('            if (!p) continue;')
+        e('            checked++;')
+        e('            unsigned long long magic = 0, canary = 0;')
+        e('            memcpy(&magic, p - 8, 8);')
+        e('            memcpy(&canary, p + kshana_memregs[k].n, 8);')
+        e('            if (magic != 0x4B5348414E414D47ULL) violations++;')
+        e('            else if (canary != (magic ^ (unsigned long long)kshana_memregs[k].n)) violations++;')
+        e('            else if (*(size_t *)(p - 16) != kshana_memregs[k].n) violations++;')
+        e('        }')
+        e('    }')
+        e('    long long pb = kshana_mem_poisoned_bytes, pa = kshana_mem_poisoned_allocs;')
+        e('    pthread_mutex_unlock(&kshana_rt_alloc_mu);')
+        e('    char *r = (char *)kshana_alloc_raw(256);')
+        e('    snprintf(r, 256, "{\\"debug\\":%d,\\"checked\\":%lld,\\"violations\\":%lld,\\"poisoned_bytes\\":%lld,\\"poisoned_allocs\\":%lld,\\"registered\\":%lld}", dbg, checked, violations, pb, pa, registered);')
         e('    return r;')
         e('}')
         e('static void kshana_mem_report(void) {')
@@ -5087,6 +5216,38 @@ class CodeGen:
         e('    for (int k = 0; k < 8; k++) snprintf(r + 8*k, 9, "%08x", h[k]);')
         e('    return r;')
         e('}')
+        e('/* SHA-1 (v7.4): websocket Sec-WebSocket-Accept + general digest.')
+        e('   Legacy hash -- collision-broken, do not use for security. */')
+        e('static const char *kshana_sha1(const char *s) {')
+        e('    unsigned int h[5] = {0x67452301,0xEFCDAB89,0x98BADCFE,0x10325476,0xC3D2E1F0};')
+        e('    size_t len = strlen(s);')
+        e('    size_t total = ((len + 9 + 63) / 64) * 64;')
+        e('    unsigned char *msg = (unsigned char *)kshana_alloc(total);')
+        e('    memcpy(msg, s, len); msg[len] = 0x80;')
+        e('    memset(msg + len + 1, 0, total - len - 1);')
+        e('    unsigned long long bits = (unsigned long long)len * 8;')
+        e('    for (int k = 0; k < 8; k++) msg[total - 1 - k] = (unsigned char)(bits >> (8 * k));')
+        e('    for (size_t off = 0; off < total; off += 64) {')
+        e('        unsigned int w[80];')
+        e('        for (int k = 0; k < 16; k++)')
+        e('            w[k] = ((unsigned int)msg[off + 4*k] << 24) | ((unsigned int)msg[off + 4*k + 1] << 16) | ((unsigned int)msg[off + 4*k + 2] << 8) | (unsigned int)msg[off + 4*k + 3];')
+        e('        for (int k = 16; k < 80; k++) { unsigned int x = w[k-3] ^ w[k-8] ^ w[k-14] ^ w[k-16]; w[k] = (x << 1) | (x >> 31); }')
+        e('        unsigned int a=h[0],b=h[1],c=h[2],d=h[3],e=h[4];')
+        e('        for (int k = 0; k < 80; k++) {')
+        e('            unsigned int f, kk;')
+        e('            if (k < 20) { f = (b & c) | (~b & d); kk = 0x5A827999; }')
+        e('            else if (k < 40) { f = b ^ c ^ d; kk = 0x6ED9EBA1; }')
+        e('            else if (k < 60) { f = (b & c) | (b & d) | (c & d); kk = 0x8F1BBCDC; }')
+        e('            else { f = b ^ c ^ d; kk = 0xCA62C1D6; }')
+        e('            unsigned int tmp = ((a << 5) | (a >> 27)) + f + e + kk + w[k];')
+        e('            e = d; d = c; c = (b << 30) | (b >> 2); b = a; a = tmp;')
+        e('        }')
+        e('        h[0]+=a; h[1]+=b; h[2]+=c; h[3]+=d; h[4]+=e;')
+        e('    }')
+        e('    char *r = (char *)kshana_alloc(41);')
+        e('    for (int k = 0; k < 5; k++) snprintf(r + 8*k, 9, "%08x", h[k]);')
+        e('    return r;')
+        e('}')
         e('static const unsigned int kshana_md5_k[64] = {0xd76aa478,0xe8c7b756,0x242070db,0xc1bdceee,0xf57c0faf,0x4787c62a,0xa8304613,0xfd469501,0x698098d8,0x8b44f7af,0xffff5bb1,0x895cd7be,0x6b901122,0xfd987193,0xa679438e,0x49b40821,0xf61e2562,0xc040b340,0x265e5a51,0xe9b6c7aa,0xd62f105d,0x02441453,0xd8a1e681,0xe7d3fbc8,0x21e1cde6,0xc33707d6,0xf4d50d87,0x455a14ed,0xa9e3e905,0xfcefa3f8,0x676f02d9,0x8d2a4c8a,0xfffa3942,0x8771f681,0x6d9d6122,0xfde5380c,0xa4beea44,0x4bdecfa9,0xf6bb4b60,0xbebfbc70,0x289b7ec6,0xeaa127fa,0xd4ef3085,0x04881d05,0xd9d4d039,0xe6db99e5,0x1fa27cf8,0xc4ac5665,0xf4292244,0x432aff97,0xab9423a7,0xfc93a039,0x655b59c3,0x8f0ccc92,0xffeff47d,0x85845dd1,0x6fa87e4f,0xfe2ce6e0,0xa3014314,0x4e0811a1,0xf7537e82,0xbd3af235,0x2ad7d2bb,0xeb86d391};')
         e('static const int kshana_md5_s[64] = {7,12,17,22,7,12,17,22,7,12,17,22,7,12,17,22,5,9,14,20,5,9,14,20,5,9,14,20,5,9,14,20,4,11,16,23,4,11,16,23,4,11,16,23,4,11,16,23,6,10,15,21,6,10,15,21,6,10,15,21,6,10,15,21};')
         e('static const char *kshana_md5(const char *s) {')
@@ -5778,6 +5939,32 @@ class CodeGen:
         e('    kshana_rt_tcp_err = "";')
         e('    return kshana_strdup_n(buf, (size_t)r);')
         e('}')
+        e('/* Raw byte socket IO (v7.4): ai of 0-255, NUL-safe (websocket frames). */')
+        e('static long long kshana_tcpsendb(long long fd, kshana_arr_i *bytes) {')
+        e('    if (!bytes) return 0;')
+        e('    if (kshana_hush_flag) return bytes->len;')
+        e('    unsigned char *buf = (unsigned char *)kshana_alloc_raw((size_t)(bytes->len ? bytes->len : 1));')
+        e('    for (long long k = 0; k < bytes->len; k++) buf[k] = (unsigned char)(bytes->data[k] & 255);')
+        e('    size_t sent = 0;')
+        e('    while (sent < (size_t)bytes->len) {')
+        e('        ssize_t r = send((int)fd, buf + sent, (size_t)bytes->len - sent, 0);')
+        e('        if (r <= 0) return kshana_tcp_fail();')
+        e('        sent += (size_t)r;')
+        e('    }')
+        e('    kshana_rt_tcp_err = "";')
+        e('    return (long long)sent;')
+        e('}')
+        e('static kshana_arr_i *kshana_tcprecvb(long long fd, long long max) {')
+        e('    if (max <= 0) max = 65536;')
+        e('    unsigned char *buf = (unsigned char *)kshana_alloc_raw((size_t)max);')
+        e('    ssize_t r = recv((int)fd, buf, (size_t)max, 0);')
+        e('    kshana_arr_i *out = kshana_arr_i_new();')
+        e('    if (r < 0) { kshana_tcp_fail(); return out; }')
+        e('    if (r == 0) { kshana_rt_tcp_err = "closed"; kshana_rt_file_err = "closed"; return out; }')
+        e('    for (ssize_t k = 0; k < r; k++) kshana_push_i(out, (long long)buf[k]);')
+        e('    kshana_rt_tcp_err = "";')
+        e('    return out;')
+        e('}')
         e('static int kshana_tcpclose(long long fd) {')
         e('    if (fd < 0) return 0;')
         e('    if (close((int)fd) != 0) { kshana_tcp_fail(); return 0; }')
@@ -5797,6 +5984,8 @@ class CodeGen:
         e('static long long kshana_tcpconnect(const char *host, long long port) { (void)host; (void)port; return kshana_tcp_stub(); }')
         e('static long long kshana_tcpsend(long long fd, const char *data) { (void)fd; (void)data; return kshana_tcp_stub(); }')
         e('static const char *kshana_tcprecv(long long fd, long long max) { (void)fd; (void)max; kshana_tcp_stub(); return ""; }')
+        e('static long long kshana_tcpsendb(long long fd, kshana_arr_i *bytes) { (void)fd; (void)bytes; return kshana_tcp_stub(); }')
+        e('static kshana_arr_i *kshana_tcprecvb(long long fd, long long max) { (void)fd; (void)max; kshana_tcp_stub(); return kshana_arr_i_new(); }')
         e('static int kshana_tcpclose(long long fd) { (void)fd; kshana_tcp_stub(); return 0; }')
         e('#endif')
         e('/* ---- v6.8: assert, string futures (us), generic HTTP request, TLS via')
@@ -8353,9 +8542,9 @@ class CodeGen:
             return f"kshana_sethush({args[0]})"
         if name in ("tcplisten", "tcpaccept", "tcpclose", "tcpport",
                     "tcperr", "ulen", "uvalid", "uchr", "await", "futdone",
-                    "memmark", "memreset", "memstat", "tlsget"):
+                    "memmark", "memreset", "memstat", "tlsget", "memcheck"):
             return f"kshana_{name}({', '.join(args)})"
-        if name in ("tcpacceptt", "tcpconnect", "tcpsend", "tcprecv",
+        if name in ("tcpacceptt", "tcpconnect", "tcpsend", "tcprecv", "tcpsendb", "tcprecvb",
                     "uat", "ucode", "awaitt", "tlsset"):
             return f"kshana_{name}({args[0]}, {args[1]})"
         if name == "uslice":
@@ -8396,7 +8585,7 @@ class CodeGen:
             path = args[1] if len(args) > 1 else '""'
             return f"kshana_jkeys({args[0]}, {path})"
         if name in ("fr", "fw", "fa", "fx", "up", "lo", "tr", "has",
-                    "pre", "suf", "rep", "js", "jget", "jnum", "jarr", "jesc", "jobj", "hget", "hpost", "hcode", "now", "today", "date", "clock", "rnd", "rndi", "seed", "rxm", "rxf", "rxr", "sh", "shc", "ls", "mkd", "rm", "cp", "mv", "isd", "base", "dir", "ext", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "log", "log10", "exp", "sinh", "cosh", "tanh", "hypot", "sgn", "padl", "padr", "rpt", "rvs", "cap", "ttl", "cnt", "fsz", "fmtm", "apth", "home", "tmpd", "exe", "slp", "hgeth", "hposth", "hhead", "sha256", "md5", "b64e", "b64d", "hex", "unhex", "uuid", "thr", "ex", "nproc", "rln", "tty", "out", "rdb"):
+                    "pre", "suf", "rep", "js", "jget", "jnum", "jarr", "jesc", "jobj", "hget", "hpost", "hcode", "now", "today", "date", "clock", "rnd", "rndi", "seed", "rxm", "rxf", "rxr", "sh", "shc", "ls", "mkd", "rm", "cp", "mv", "isd", "base", "dir", "ext", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "log", "log10", "exp", "sinh", "cosh", "tanh", "hypot", "sgn", "padl", "padr", "rpt", "rvs", "cap", "ttl", "cnt", "fsz", "fmtm", "apth", "home", "tmpd", "exe", "slp", "hgeth", "hposth", "hhead", "sha256", "md5", "sha1", "b64e", "b64d", "hex", "unhex", "uuid", "thr", "ex", "nproc", "rln", "tty", "out", "rdb"):
             return f"kshana_{name}({', '.join(args)})"
         if name == "clamp":
             suffix = "f" if "float" in arg_t else "i"
@@ -8749,7 +8938,7 @@ def load_program(source: str, filename: str) -> Program:
 # The self-hosted compiler mirrors this exactly (analyze.ksh).
 # --------------------------------------------------------------------------
 _GENERIC_BUILTIN_RET = {
-    "tcprecv": "string", "tcperr": "string", "uat": "string",
+    "tcprecv": "string", "tcprecvb": "ai", "tcpsendb": "int", "tcperr": "string", "uat": "string",
     "uchr": "string", "uslice": "string", "ulen": "int", "ucode": "int",
     "await": "int", "futrace": "int", "fut": "ui", "awaitt": "ai",
     "futall": "ai", "ts": "string", "ti": "int", "tf": "float",
@@ -9390,7 +9579,134 @@ def analyze(source: str, filename: str):
     return program, analyzer
 
 
-def format_source(source: str, filename: str) -> str:
+def _fmt_config(filename: str) -> dict:
+    """Formatter config (v7.4): .kshana-fmt.json searched upward from
+    the file's directory. Keys: indent (0-8, default 2 when expanding),
+    expand (bool: break statement blocks onto lines), max_line (int:
+    expand only top-level lines longer than this), final_newline
+    (bool, default true). Unknown/invalid keys ignored. No config =
+    canonical compact form, unchanged from before."""
+    cfg = {}
+    try:
+        d = Path(filename).resolve().parent
+    except Exception:  # noqa: BLE001
+        return cfg
+    for _ in range(32):
+        cand = d / ".kshana-fmt.json"
+        if cand.is_file():
+            try:
+                data = json.loads(cand.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    cfg = data
+            except (ValueError, OSError):
+                cfg = {}
+            break
+        if d.parent == d:
+            break
+        d = d.parent
+    return cfg
+
+
+def _fmt_expand_line(line: str, indent: int) -> str:
+    """Break statement blocks in one canonical line onto indented
+    lines. A brace pair is a statement block iff it contains a direct
+    ';' (map/struct/interface literals and match headers do not), so
+    literals stay compact and the output always re-parses."""
+    # classify braces (string/comment aware)
+    stack = []          # (pos, has_direct_semi)
+    expand_open = set()
+    expand_close = set()
+    semi = set()
+    i, n = 0, len(line)
+    while i < n:
+        c = line[i]
+        if c == '"':
+            i += 1
+            while i < n and line[i] != '"':
+                i += 2 if line[i] == "\\" else 1
+        elif c == "#":
+            break
+        elif c == "{":
+            stack.append([i, False])
+        elif c == ";":
+            if stack:
+                stack[-1][1] = True
+                semi.add(i)
+        elif c == "}":
+            if stack:
+                pos, has = stack.pop()
+                if has:
+                    expand_open.add(pos)
+                    expand_close.add(i)
+        i += 1
+    if not expand_open:
+        return line
+    # semis directly inside an expanded block: recompute with depth
+    out = []
+    depth = 0
+    i = 0
+    # stack of bool: is this brace expanded?
+    bstack = []
+    while i < n:
+        c = line[i]
+        if c == '"':
+            j = i + 1
+            while j < n and line[j] != '"':
+                j += 2 if line[j] == "\\" else 1
+            out.append(line[i:j + 1])
+            i = j + 1
+            continue
+        if c == "#":
+            out.append(line[i:])
+            break
+        if c == "{":
+            exp = i in expand_open
+            bstack.append(exp)
+            out.append("{")
+            if exp:
+                depth += 1
+                out.append("\n" + " " * (indent * depth))
+        elif c == "}":
+            exp = bstack.pop() if bstack else False
+            if exp:
+                depth -= 1
+                out.append("\n" + " " * (indent * depth) + "}")
+            else:
+                out.append("}")
+        elif c == ";" and bstack and bstack[-1]:
+            out.append("\n" + " " * (indent * depth))
+        else:
+            out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def _fmt_apply_config(text: str, cfg: dict) -> str:
+    expand = bool(cfg.get("expand"))
+    max_line = cfg.get("max_line")
+    max_line = int(max_line) if isinstance(max_line, (int, float)) \
+        and max_line > 0 else 0
+    if not expand and not max_line:
+        if cfg.get("final_newline") is False:
+            return text.rstrip("\n")
+        return text
+    indent = cfg.get("indent", 2)
+    indent = int(indent) if isinstance(indent, (int, float)) else 2
+    indent = max(0, min(8, indent))
+    lines = text.rstrip("\n").split("\n")
+    out = []
+    for line in lines:
+        if expand or (max_line and len(line) > max_line):
+            out.append(_fmt_expand_line(line, indent))
+        else:
+            out.append(line)
+    result = "\n".join(out)
+    if cfg.get("final_newline") is not False:
+        result += "\n"
+    return result
+
+
+def format_source(source: str, filename: str, cfg: dict = None) -> str:
     """Parse (any alias syntax) and emit canonical form, one top-level
     statement per line.  Imports are inlined, so the canonical form is a
     self-contained single file.  Semantic check runs too, so fmt never
@@ -9409,7 +9725,10 @@ def format_source(source: str, filename: str) -> str:
     while ci < len(comments):
         parts.append(comments[ci][1])
         ci += 1
-    return "\n".join(parts) + "\n"
+    text = "\n".join(parts) + "\n"
+    if cfg is None:
+        cfg = _fmt_config(filename)
+    return _fmt_apply_config(text, cfg)
 
 
 # --------------------------------------------------------------------------
@@ -9858,6 +10177,8 @@ LSP_BUILTIN_DOCS = [
     ('tcpacceptt', 'tcpacceptt(srv,ms):i — accept with timeout, -1 + tcperr()=="timeout"'),
     ('tcpconnect', 'tcpconnect(host,port):i — connect to host:port, fd or -1+tcperr()'),
     ('tcpsend', 'tcpsend(fd,data):i — send all bytes, count or -1'),
+    ('tcpsendb', 'tcpsendb(fd,bytes:ai):i — send raw bytes 0-255 (NUL-safe), count or -1'),
+    ('tcprecvb', 'tcprecvb(fd,max):ai — receive raw bytes 0-255, [] on close/error'),
     ('tcprecv', 'tcprecv(fd,max):s — receive up to max bytes, "" on close/error'),
     ('tcpclose', 'tcpclose(fd):b — close socket'),
     ('tcpport', 'tcpport(fd):i — bound local port (after tcplisten(0))'),
@@ -9902,6 +10223,8 @@ LSP_BUILTIN_DOCS = [
     ('sqlerr', 'sqlerr():s — last SQLite error, "" when ok'),
     ('memmark', 'memmark():i — arena mark handle for scoped reset, -1 if table full'),
     ('memreset', 'memreset(mark):i — free arena chunks after mark, freed bytes or -1 (no live pointers from after mark!)'),
+    ('sha1', 'sha1(s):s — hex digest (websocket Sec-WebSocket-Accept ke liye)'),
+    ('memcheck', 'memcheck():s — arena debug JSON {debug,checked,violations,poisoned_bytes,poisoned_allocs,registered}; KSHANA_MEM_DEBUG=1 par canary+poison'),
     ('memstat', 'memstat():s — arena stats JSON (allocs/live_bytes/chunks/peak_chunks/resets/freed_bytes)'),
     ('tlsset', 'tlsset(key,value):b — thread-local string slot (32 keys/thread)'),
     ('tlsget', 'tlsget(key):s — thread-local string slot, "" if unset'),
@@ -10234,8 +10557,52 @@ def _lsp_format(text: str) -> list:
              "newText": formatted}]
 
 
+def _lsp_workspace_docs(docs: dict, root: str) -> dict:
+    """All workspace .ksh documents (v7.4): disk scan under the
+    initialize root (cap 500 files, .git/node_modules skipped),
+    open documents override disk content."""
+    out = {}
+    if root and Path(root).is_dir():
+        count = 0
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = sorted(d for d in dirnames
+                                 if d not in (".git", "node_modules"))
+            for fn in sorted(filenames):
+                if not fn.endswith(".ksh") or count >= 500:
+                    continue
+                p = Path(dirpath) / fn
+                try:
+                    out[p.as_uri()] = p.read_text(encoding="utf-8")
+                    count += 1
+                except (OSError, UnicodeDecodeError):
+                    continue
+    out.update(docs)
+    return out
+
+
+def _lsp_workspace_symbols(docs: dict, root: str, query: str) -> list:
+    q = (query or "").lower()
+    out = []
+    for uri, text in sorted(_lsp_workspace_docs(docs, root).items()):
+        for name, kind, line, col, detail in _lsp_symbols(text):
+            if q and q not in name.lower():
+                continue
+            sl, sc = max(line - 1, 0), max(col - 1, 0)
+            out.append({
+                "name": name, "kind": kind,
+                "location": {"uri": uri, "range": {
+                    "start": {"line": sl, "character": sc},
+                    "end": {"line": sl,
+                            "character": sc + len(name)}}},
+                "containerName": detail})
+            if len(out) >= 1000:
+                return out
+    return out
+
+
 def run_lsp() -> int:
     docs: dict[str, str] = {}
+    ws_root = ""
     shutdown = False
     stream_in, stream_out = sys.stdin.buffer, sys.stdout.buffer
 
@@ -10278,6 +10645,11 @@ def run_lsp() -> int:
         if method == "exit":
             return 0 if shutdown else 1
         elif method == "initialize":
+            ws_root = _lsp_uripath(params.get("rootUri") or "") or \
+                params.get("rootPath") or ""
+            folders = params.get("workspaceFolders") or []
+            if not ws_root and folders and isinstance(folders[0], dict):
+                ws_root = _lsp_uripath(folders[0].get("uri") or "")
             send({"jsonrpc": "2.0", "id": msg_id, "result": {
                 "capabilities": {
                     "positionEncoding": "utf-8",
@@ -10289,7 +10661,8 @@ def run_lsp() -> int:
                     "definitionProvider": True,
                     "referencesProvider": True,
                     "renameProvider": {"prepareProvider": True},
-                    "documentFormattingProvider": True},
+                    "documentFormattingProvider": True,
+                    "workspaceSymbolProvider": True},
                 "serverInfo": {"name": "kshana-lsp", "version": VERSION}}})
         elif method == "shutdown":
             shutdown = True
@@ -10312,6 +10685,10 @@ def run_lsp() -> int:
             send({"jsonrpc": "2.0",
                   "method": "textDocument/publishDiagnostics",
                   "params": {"uri": uri, "diagnostics": []}})
+        elif method == "workspace/symbol":
+            send({"jsonrpc": "2.0", "id": msg_id,
+                  "result": _lsp_workspace_symbols(
+                      docs, ws_root, params.get("query", ""))})
         elif method in ("textDocument/hover", "textDocument/completion",
                         "textDocument/documentSymbol",
                         "textDocument/definition",
@@ -10332,19 +10709,64 @@ def run_lsp() -> int:
                 pos = params.get("position") or {}
                 result = _lsp_definition(uri, text, pos.get("line", 0),
                                          pos.get("character", 0))
+                if result is None:
+                    word = _lsp_word(text, pos.get("line", 0),
+                                     pos.get("character", 0))
+                    for ouri, otext in sorted(
+                            _lsp_workspace_docs(docs, ws_root).items()):
+                        if ouri == uri:
+                            continue
+                        for name, _k, sline, scol, _d in \
+                                _lsp_symbols(otext):
+                            if name == word or name.endswith("." + word):
+                                sl = max(sline - 1, 0)
+                                sc = max(scol - 1, 0)
+                                result = {"uri": ouri, "range": {
+                                    "start": {"line": sl,
+                                              "character": sc},
+                                    "end": {"line": sl,
+                                            "character": sc + len(name)}}}
+                                break
+                        if result is not None:
+                            break
             elif method == "textDocument/references":
                 pos = params.get("position") or {}
-                result = _lsp_references(uri, text, pos.get("line", 0),
-                                         pos.get("character", 0))
+                word = _lsp_word(text, pos.get("line", 0),
+                                 pos.get("character", 0))
+                word = word.split(".")[-1] if word else ""
+                result = []
+                for ouri, otext in sorted(
+                        _lsp_workspace_docs(docs, ws_root).items()):
+                    for l, a, b in _lsp_occurrences(otext, word):
+                        result.append({"uri": ouri, "range": {
+                            "start": {"line": l, "character": a},
+                            "end": {"line": l, "character": b}}})
             elif method == "textDocument/prepareRename":
                 pos = params.get("position") or {}
                 result = _lsp_prepare_rename(text, pos.get("line", 0),
                                              pos.get("character", 0))
             elif method == "textDocument/rename":
                 pos = params.get("position") or {}
-                result = _lsp_rename(uri, text, pos.get("line", 0),
+                single = _lsp_rename(uri, text, pos.get("line", 0),
                                      pos.get("character", 0),
                                      params.get("newName", ""))
+                if single is None:
+                    result = None
+                else:
+                    word = _lsp_word(text, pos.get("line", 0),
+                                     pos.get("character", 0))
+                    word = word.split(".")[-1] if word else ""
+                    changes = {}
+                    for ouri, otext in sorted(
+                            _lsp_workspace_docs(docs, ws_root).items()):
+                        edits = [{"range": {
+                            "start": {"line": l, "character": a},
+                            "end": {"line": l, "character": b}},
+                            "newText": params.get("newName", "")}
+                            for l, a, b in _lsp_occurrences(otext, word)]
+                        if edits:
+                            changes[ouri] = edits
+                    result = {"changes": changes}
             elif method == "textDocument/completion":
                 result = _lsp_completion(text)
             elif method == "textDocument/documentSymbol":
@@ -11397,6 +11819,12 @@ def main(argv=None) -> int:
                         help="coverage: statement-line hit report (stderr)")
     parser.add_argument("--check-overflow", action="store_true",
                         help="int overflow par R113 error (default: wrap)")
+    parser.add_argument("--fmt-expand", action="store_true",
+                        help="fmt: statement blocks ko indented lines par todo")
+    parser.add_argument("--fmt-indent", type=int, default=None,
+                        help="fmt: indent spaces (0-8)")
+    parser.add_argument("--fmt-max-line", type=int, default=None,
+                        help="fmt: isse lambi lines expand karo")
     parser.add_argument("--release", action="store_true",
                         help="release: --fast + unchecked indexing")
     parser.add_argument("--break", dest="breaks", action="append",
@@ -11446,6 +11874,9 @@ def main(argv=None) -> int:
         p.add_argument("--release", action="store_true",
                        default=argparse.SUPPRESS,
                        help="release: --fast + unchecked indexing")
+        p.add_argument("--fmt-expand", action="store_true", default=argparse.SUPPRESS, help="fmt expand")
+        p.add_argument("--fmt-indent", type=int, default=argparse.SUPPRESS, help="fmt indent")
+        p.add_argument("--fmt-max-line", type=int, default=argparse.SUPPRESS, help="fmt max line")
         p.add_argument("--break", dest="breaks", action="append",
                        default=argparse.SUPPRESS, metavar="LINE|FN",
                        help="debugger breakpoint line/function")
@@ -11587,7 +12018,14 @@ def main(argv=None) -> int:
                           f"warning[{w['code']}]: {w['message']}", file=sys.stderr)
                 print(f"{source_path}: OK")
         elif args.command == "fmt":
-            formatted = format_source(source, str(source_path))
+            fmt_cfg = _fmt_config(str(source_path))
+            if getattr(args, "fmt_expand", False):
+                fmt_cfg["expand"] = True
+            if getattr(args, "fmt_indent", None) is not None:
+                fmt_cfg["indent"] = args.fmt_indent
+            if getattr(args, "fmt_max_line", None) is not None:
+                fmt_cfg["max_line"] = args.fmt_max_line
+            formatted = format_source(source, str(source_path), fmt_cfg)
             if args.write:
                 source_path.write_text(formatted, encoding="utf-8")
             if getattr(args, "json", False):
