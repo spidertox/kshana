@@ -570,6 +570,28 @@ f:=kwframe(1,kwbytes(&quot;namaste&quot;))
 p:=kwparse(f,false)
 !p[0],p[2],kwstr(p[5:])
 </code></pre>
+<h2>v75.ksh</h2>
+<p>v75.ksh — v7.5 demo: property-based + snapshot testing, raw TLS bytes.</p>
+<pre><code># v75.ksh — v7.5 demo: property-based + snapshot testing, raw TLS bytes.
+# Run: kshana run examples/v75.ksh
+&amp;&quot;../stdlib/kprop.ksh&quot;
+&amp;&quot;../stdlib/ksnap.ksh&quot;
+%Sq{tag:s}
+$Sq.check(n:i):b{^n*n&gt;=0}
+%Rev{tag:s}
+$Rev.check(s:s):b{^|rvs(s)|==|s|}
+kpseed(42)
+!kprun(&quot;square-nonneg&quot;,Sq{&quot;x&quot;},500,-10000,10000)
+!kp_last
+!kpruns(&quot;reverse-length&quot;,Rev{&quot;x&quot;},200,30)
+!kp_last
+!ksnap(&quot;v75-greet&quot;,&quot;namaste\nkshana 7.5&quot;,&quot;/tmp/kshana-snaps&quot;)
+!ks_last
+# tlssendb/tlsrecvb on an invalid handle: error-as-value, no crash
+!tlssendb(-1,[1,0,255]),|tlsrecvb(-1,16)|
+# migrate/deprecation: legacy code still compiles, check warns W210,
+# `kshana migrate --write old.ksh` rewrites it to canonical form.
+</code></pre>
 <h2>webserver.ksh</h2>
 <p>KSHANA v6.7 web server: asal TCP socket par HTTP/1.1 jawab.</p>
 <pre><code># KSHANA v6.7 web server: asal TCP socket par HTTP/1.1 jawab.
@@ -622,4 +644,53 @@ srv:=tcplisten(port)
 !&quot;listening &quot;+ts(tcpport(srv))
 out(&quot;&quot;)
 !&quot;served &quot;+ts(kwservefd(srv,maxconn,Echo{&quot;e&quot;}))
+</code></pre>
+<h2>websocket_pool.ksh</h2>
+<p>websocket_pool.ksh — thread-pool websocket echo (stdlib/kws.ksh, v7.5).</p>
+<pre><code># websocket_pool.ksh — thread-pool websocket echo (stdlib/kws.ksh, v7.5).
+# Run: kshana run examples/websocket_pool.ksh -- 9001 4
+#      kshana run examples/websocket_pool.ksh -- 0 3 4 (ephemeral,
+#      3 connections, 4 workers; handler sleeps 200ms per message so
+#      concurrent clients overlap instead of queueing serially)
+&amp;&quot;../stdlib/kws.ksh&quot;
+%Echo{tag:s}
+$Echo.onmsg(msg:s):s{slp(200);^&quot;echo: &quot;+msg}
+a:=args()
+port:=9001
+?|a|&gt;=1{port:=ti(a[0])}
+maxconn:=-1
+?|a|&gt;=2{maxconn:=ti(a[1])}
+workers:=4
+?|a|&gt;=3{workers:=ti(a[2])}
+srv:=tcplisten(port)
+?srv&lt;0{err(&quot;listen fail: &quot;+tcperr());^^1}
+!&quot;listening &quot;+ts(tcpport(srv))
+out(&quot;&quot;)
+!&quot;handled &quot;+ts(kwservepoolfd(srv,maxconn,workers,Echo{&quot;e&quot;}))
+</code></pre>
+<h2>websocket_wss.ksh</h2>
+<p>websocket_wss.ksh — wss (TLS websocket) echo server (v7.5).</p>
+<pre><code># websocket_wss.ksh — wss (TLS websocket) echo server (v7.5).
+# Cert: openssl req -x509 -newkey rsa:2048 -keyout key.pem \
+#         -out cert.pem -days 1 -nodes -subj /CN=localhost
+# Run: kshana run examples/websocket_wss.ksh -- 9443 cert.pem key.pem
+#      kshana run examples/websocket_wss.ksh -- 0 cert.pem key.pem 1
+# Browser (accept the self-signed cert first): new WebSocket(&quot;wss://localhost:9443&quot;)
+&amp;&quot;../stdlib/kws.ksh&quot;
+%Echo{tag:s}
+$Echo.onmsg(msg:s):s{^&quot;echo: &quot;+msg}
+a:=args()
+port:=9443
+?|a|&gt;=1{port:=ti(a[0])}
+cert:=&quot;cert.pem&quot;
+?|a|&gt;=2{cert:=a[1]}
+key:=&quot;key.pem&quot;
+?|a|&gt;=3{key:=a[2]}
+maxconn:=-1
+?|a|&gt;=4{maxconn:=ti(a[3])}
+srv:=tlslisten(port,cert,key)
+?srv&lt;0{err(&quot;tls listen fail: &quot;+tlserr());^^1}
+!&quot;listening &quot;+ts(tlsport(srv))
+out(&quot;&quot;)
+!&quot;served &quot;+ts(kwservetlsfd(srv,maxconn,Echo{&quot;e&quot;}))
 </code></pre></body></html>

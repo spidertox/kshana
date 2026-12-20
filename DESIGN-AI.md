@@ -333,3 +333,21 @@ and heap overwrite in tests. LSP workspace scan is capped
 disk. Formatter expand only breaks statement blocks (brace pairs
 with a direct `;`), so literals stay compact and output always
 re-parses.
+
+## v7.5 additions (wss, Windows sockets, migrate, testing stdlib)
+
+Wss reuses the TLS handle layer through raw-byte builtins
+(`tlssendb/tlsrecvb`) instead of a second frame stack: kws transport
+is one `tls:b` flag through read-head/serve/client, and leftover
+bytes after the handshake live in thread-local hex slots so pool
+workers never share a rest buffer. Windows sockets are a parallel
+Winsock2 branch (SOCKET handles in `long long`, lazy WSAStartup,
+FormatMessageA errors) rather than an abstraction over POSIX, so the
+POSIX path is untouched; TLS/SQLite unify via `ks_dlopen/ks_dlsym`
+macros (LoadLibraryA on Windows). Migration is the formatter with a
+verification gate: canonical violations are counted/reported, the
+rewritten source must analyze with zero violations before `--write`
+touches the file (`.bak` kept), and W210 makes the deprecated
+spellings visible in `check`/`--strict` first. Property testing is
+stdlib-only with its own seeded LCG (global `rnd()` untouched, so a
+reported seed reproduces the failure) and verified shrinking.

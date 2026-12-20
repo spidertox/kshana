@@ -10,6 +10,25 @@ before that), so early entries summarize what those documents record
 rather than quoting per-commit history. Dates are given only where the
 project record states them.
 
+## [7.5.0] - 2026-12-20
+
+Wss + Windows sockets + migration + testing stdlib.
+`stdlib/kws.ksh` gains wss server/client (`kwservetls/kwconnects/
+kwconnectsi`) over new raw-byte TLS builtins `tlssendb/tlsrecvb`
+and a websocket thread pool (`kwservepool/kwservetlspool`).
+Windows: real Winsock2 sockets (lazy WSAStartup, `-lws2_32` added
+by the compiler), TLS/SQLite via LoadLibraryA/GetProcAddress;
+zig cc x86_64-windows-gnu compile-verified, real-Windows run
+pending. `kshana migrate [--check] [--write] [--json]` rewrites
+legacy/non-canonical source to canonical form (verified, `.bak`
+backup); W210 deprecation warnings for legacy Hinglish +
+`sach/jhooth` in `check`/`--strict`. New stdlib `kprop.ksh`
+(property-based testing with shrinking) and `ksnap.ksh` (snapshot
+testing). Benchmark regression gate `bench/regression.py` +
+`bench/baseline.json`, wired into CI. Docs/tutorial/Termux/
+Intelli plugin synced to v7.5.0. Both compilers, fixpoint intact.
+Full notes: `docs/releases/v7.5.0.md`.
+
 ## [7.4.0] - 2026-12-20
 
 Websocket + arena safety + workspace tooling + real app.

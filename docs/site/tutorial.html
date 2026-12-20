@@ -444,4 +444,39 @@ $Echo.onmsg(msg:s):s{^&quot;echo: &quot;+msg}
 <p>prog.ksh` turns on allocation canaries and poisons memory freed by</p>
 <p><code>memreset</code>; <code>!memcheck()</code> prints a JSON report (<code>violations</code></p>
 <p>should be 0). Formatter style per project: <code>.kshana-fmt.json</code> with</p>
-<p><code>{&quot;expand&quot;:true,&quot;indent&quot;:2}</code> (or <code>kshana fmt --fmt-expand</code>).</p></body></html>
+<p><code>{&quot;expand&quot;:true,&quot;indent&quot;:2}</code> (or <code>kshana fmt --fmt-expand</code>).</p>
+<h2>v7.5: wss, websocket pool, migrate, property/snapshot tests</h2>
+<p>Wss echo server (TLS websocket, <code>stdlib/kws.ksh</code>):</p>
+<pre><code class="language-kshana">&amp;&quot;stdlib/kws.ksh&quot;
+%Echo{tag:s}
+$Echo.onmsg(msg:s):s{^&quot;echo: &quot;+msg}
+!&quot;served&quot;,kwservetls(9443,&quot;cert.pem&quot;,&quot;key.pem&quot;,-1,Echo{&quot;e&quot;})</code></pre>
+<p>Generate a dev cert with `openssl req -x509 -newkey rsa:2048</p>
+<p>-keyout key.pem -out cert.pem -days 1 -nodes -subj /CN=localhost`.</p>
+<p>Client: <code>fd:=kwconnects(&quot;localhost&quot;,9443,&quot;/chat&quot;)</code> verifies the</p>
+<p>certificate; <code>kwconnectsi(...)</code> is the explicit insecure variant for</p>
+<p>self-signed dev servers. Then <code>kwcsends(fd,&quot;hi&quot;)</code> / <code>kwcrecvs(fd)</code>.</p>
+<p>For concurrent clients use the pool: <code>kwservepool(9001,-1,4,Echo{&quot;e&quot;})</code></p>
+<p>or <code>kwservetlspool(9443,&quot;cert.pem&quot;,&quot;key.pem&quot;,-1,4,Echo{&quot;e&quot;})</code></p>
+<p>(workers 1..64; handler state must be thread-safe). Examples:</p>
+<p><code>examples/websocket_wss.ksh</code>, <code>examples/websocket_pool.ksh</code>.</p>
+<p>Old code? <code>kshana check old.ksh</code> warns <code>W210</code> on every deprecated</p>
+<p>spelling (<code>kaam</code>, <code>agar</code>, <code>sach</code>, ...), and the migration tool</p>
+<p>rewrites the file to canonical form (verified first, <code>.bak</code> backup):</p>
+<pre><code class="language-sh">kshana migrate --check old.ksh   # report only, exit 1 if changes needed
+kshana migrate --write old.ksh   # rewrite + old.ksh.bak</code></pre>
+<p>Property-based testing (<code>stdlib/kprop.ksh</code>): state an invariant,</p>
+<p>the runner feeds edge cases + seeded random inputs and shrinks any</p>
+<p>failure to a minimal counterexample:</p>
+<pre><code class="language-kshana">&amp;&quot;stdlib/kprop.ksh&quot;
+%Sq{tag:s}
+$Sq.check(n:i):b{^n*n&gt;=0}
+kpseed(42)
+!kprun(&quot;square-nonneg&quot;,Sq{&quot;x&quot;},500,-10000,10000)
+!kp_last</code></pre>
+<p>Snapshot testing (<code>stdlib/ksnap.ksh</code>): <code>ksnap(&quot;greet&quot;,output,&quot;snaps&quot;)</code></p>
+<p>creates <code>snaps/greet.snap</code> on first run and diffs against it after;</p>
+<p><code>KSHANA_SNAP_UPDATE=1</code> rewrites snapshots deliberately. Demo:</p>
+<p><code>examples/v75.ksh</code>. Windows: sockets are real Winsock2 now (TLS and</p>
+<p>SQLite load their DLLs at runtime); cross-compiled with zig and</p>
+<p>compile-verified, real-Windows run still pending.</p></body></html>

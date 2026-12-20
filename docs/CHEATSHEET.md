@@ -1,6 +1,6 @@
 # KSHANA Cheatsheet (one page)
 
-Canonical syntax, v7.4.0 — for AI agents generating KSHANA.
+Canonical syntax, v7.5.0 — for AI agents generating KSHANA.
 Symbols in depth: [SYMBOLS.md](SYMBOLS.md) · Learn it: [TUTORIAL.md](TUTORIAL.md) ·
 Full spec: `SPEC.md` in the repo (github.com/spidertox/kshana).
 
@@ -229,13 +229,13 @@ zero · `R104` map key not found · `R105` invalid lock/channel handle ·
 catchable with `??{ }:{ }` and always carry a `"stack"` in JSON.
 Warnings: `W201` unused var · `W202` unused function · `W203` missing return ·
 `W204` unreachable · `W205` shadows global · `W206` duplicate match case ·
-`W207` constant condition · `W208` self-assignment · `W209` no-op `+=0`/`*=1`.
+`W207` constant condition · `W208` self-assignment · `W209` no-op `+=0`/`*=1` · `W210` deprecated spelling (legacy Hinglish/`sach`/`jhooth`; `kshana migrate --write` auto-fix).
 
-## Honest limitations (v7.4.0)
+## Honest limitations (v7.5.0)
 
 No classes/class inheritance (embedding + interfaces instead) or
-lambdas. Sockets are TCP/text only (POSIX; Windows stubs return -1 +
-`tcperr()`), bool prints `true`/`false` (`sach`/`jhooth` input still accepted);
+lambdas. Sockets are TCP (POSIX + Winsock2 on Windows since v7.5,
+compile-verified via zig, not yet run on real Windows), bool prints `true`/`false` (`sach`/`jhooth` input still accepted);
 variables may shadow builtin names (call position stays builtin);
 string `+=` is O(N) only for provably non-aliasing vars (others copy);
 integer overflow wraps unless `--check-overflow`; `--release`
@@ -244,8 +244,8 @@ string (`us`) results, single-await;
 generics infer type arguments syntactically + expected-type context
 (annotate to help), uninstantiated templates are not type-checked,
 bare `Box` without `<...>` is not a complete type. TLS/SQLite load
-libssl/libsqlite3 via dlopen at runtime (missing lib = error-as-value;
-Windows stubs unsupported); `tlsconnect` verifies certs by default
+libssl/libsqlite3 at runtime via dlopen/LoadLibraryA (missing lib =
+error-as-value; Windows needs the OpenSSL/SQLite DLLs present); `tlsconnect` verifies certs by default
 (`tlsconnecti` is the explicit insecure opt-out); SQLite param
 binding binds TEXT only (`?` placeholders), query rows are tab-joined
 text. Multi-error reporting caps at 20 errors; parse/collect-phase
@@ -257,8 +257,9 @@ XML has no DTD validation (declared entities are not expanded) and
 its parser is not reentrant; the router pool runs handlers
 concurrently (shared handler state needs your locks), keep-alive
 capped at 100 requests/connection, no HTTP/2 or streaming response
-API; websocket (`stdlib/kws.ksh`, RFC 6455) is ws:// only (no wss),
-no permessage-deflate/subprotocol negotiation, sequential server,
+API; websocket (`stdlib/kws.ksh`, RFC 6455) is ws+wss with a thread pool
+(v7.5; one pool per process, handler state thread-safety is yours),
+no permessage-deflate/subprotocol negotiation,
 handler payloads are strings (binary NUL truncates at handler); ORM tab/newline in values cannot round-trip. Coverage is
 statement-line, not branch; profiling is inclusive time (recursion
 accumulates, `exit()` may omit main total). Interface signature match

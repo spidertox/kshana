@@ -8,7 +8,7 @@ overflow-x:auto} pre code{background:none;color:inherit;padding:0}
 table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
 nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
 h1,h2,h3{color:#16213e}
-</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Kshana Language Specification v7.4</h1>
+</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Kshana Language Specification v7.5</h1>
 <p><strong>KSHANA is a programming language designed exclusively for AI coding agents.</strong></p>
 <p>Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):</p>
 <p><code>$</code> function, <code>^</code> return, <code>?</code>/<code>:</code> if/else, <code>@i:a..b[;step]</code> for-range,</p>
@@ -276,6 +276,24 @@ tasks:aTask:=[Task{&quot;a&quot;,true,30}]  # aName = array of struct</code></pr
 <p>(<code>indent/expand/max_line/final_newline</code>) + <code>--fmt-*</code> flags; lint</p>
 <p>warnings W206 duplicate match case, W207 constant condition, W208</p>
 <p>self-assignment, W209 no-op arithmetic.</p>
+<p>v7.5: <code>tlssendb(h,bytes:ai):i</code> / <code>tlsrecvb(h,max):ai</code> raw TLS byte IO</p>
+<p>(NUL-safe, wss frames). Websocket gains wss (<code>kwservetls/kwconnects</code></p>
+<p>verify-by-default, <code>kwconnectsi</code> explicit insecure) and a thread pool</p>
+<p>(<code>kwservepool/kwservetlspool</code>, workers 1..64, maxconn = connections).</p>
+<p>Windows sockets are a real Winsock2 implementation (lazy WSAStartup,</p>
+<p><code>-lws2_32</code> added by the compiler on Windows); TLS/SQLite load via</p>
+<p>LoadLibraryA/GetProcAddress there (libssl/sqlite3 DLL names), still</p>
+<p>error-as-value when absent. Compile-verified with zig cc</p>
+<p>x86_64-windows-gnu; not yet run on a real Windows machine.</p>
+<p>Deprecation: legacy Hinglish spellings + <code>sach/jhooth</code> warn W210 in</p>
+<p><code>check</code> (rejected by <code>--strict</code>); `kshana migrate [--check] [--write]</p>
+<p>[--json] file.ksh` rewrites legacy/non-canonical source to canonical</p>
+<p>form (verified before writing, <code>.bak</code> backup, imports inlined like</p>
+<p>fmt). Stdlib: <code>kprop.ksh</code> property-based testing (seeded generators,</p>
+<p>edge cases, shrinking, <code>kp_last</code> report) and <code>ksnap.ksh</code> snapshot</p>
+<p>testing (<code>ksnap/ksnapcheck/ksdiff</code>, <code>KSHANA_SNAP_UPDATE=1</code>).</p>
+<p>Benchmark regression gate: <code>bench/regression.py</code> + <code>bench/baseline.json</code></p>
+<p>thresholds (ratio + slack), wired into <code>ci/github-actions.yml</code>.</p>
 <h2>8. v5.1 additions — agent standard library</h2>
 <p>All of these are error-as-value, like file I/O: on failure they return</p>
 <p><code>&quot;&quot;</code> / <code>0</code> / <code>false</code> / empty array and set the message returned by <code>fe()</code></p>

@@ -1,0 +1,25 @@
+# v7.5: property-based testing (kprop), snapshot diff (ksnap), raw TLS bytes
+&"../stdlib/kprop.ksh"
+&"../stdlib/ksnap.ksh"
+%Sq{tag:s}
+$Sq.check(n:i):b{^n*n>=0}
+%Small{tag:s}
+$Small.check(n:i):b{^n<10}
+%Rev{tag:s}
+$Rev.check(s:s):b{^|rvs(s)|==|s|}
+%NoZ{tag:s}
+$NoZ.check(s:s):b{^!has(s,"Z")}
+kpseed(7)
+!kprun("sq",Sq{"x"},200,-1000,1000)
+!kp_last
+!kprun("small",Small{"x"},200,0,100)
+!kp_last
+kpseed(7)
+!kpruns("rev",Rev{"x"},100,20)
+!kp_last
+!kpruns("noz",NoZ{"x"},100,20)
+!kp_last
+!kpint(5,5),|kparr(0,0,9)|,|kpstr(0)|
+!ksdiff("a\nb","a\nc")
+!ksdiff("same","same")==""
+!tlssendb(-1,[1,0,255]),|tlsrecvb(-1,16)|

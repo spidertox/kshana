@@ -324,4 +324,20 @@ h1,h2,h3{color:#16213e}
 <p>(500 files) and re-read per request; open documents override</p>
 <p>disk. Formatter expand only breaks statement blocks (brace pairs</p>
 <p>with a direct <code>;</code>), so literals stay compact and output always</p>
-<p>re-parses.</p></body></html>
+<p>re-parses.</p>
+<h2>v7.5 additions (wss, Windows sockets, migrate, testing stdlib)</h2>
+<p>Wss reuses the TLS handle layer through raw-byte builtins</p>
+<p>(<code>tlssendb/tlsrecvb</code>) instead of a second frame stack: kws transport</p>
+<p>is one <code>tls:b</code> flag through read-head/serve/client, and leftover</p>
+<p>bytes after the handshake live in thread-local hex slots so pool</p>
+<p>workers never share a rest buffer. Windows sockets are a parallel</p>
+<p>Winsock2 branch (SOCKET handles in <code>long long</code>, lazy WSAStartup,</p>
+<p>FormatMessageA errors) rather than an abstraction over POSIX, so the</p>
+<p>POSIX path is untouched; TLS/SQLite unify via <code>ks_dlopen/ks_dlsym</code></p>
+<p>macros (LoadLibraryA on Windows). Migration is the formatter with a</p>
+<p>verification gate: canonical violations are counted/reported, the</p>
+<p>rewritten source must analyze with zero violations before <code>--write</code></p>
+<p>touches the file (<code>.bak</code> kept), and W210 makes the deprecated</p>
+<p>spellings visible in <code>check</code>/<code>--strict</code> first. Property testing is</p>
+<p>stdlib-only with its own seeded LCG (global <code>rnd()</code> untouched, so a</p>
+<p>reported seed reproduces the failure) and verified shrinking.</p></body></html>

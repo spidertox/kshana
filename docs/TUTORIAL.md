@@ -630,3 +630,53 @@ prog.ksh` turns on allocation canaries and poisons memory freed by
 `memreset`; `!memcheck()` prints a JSON report (`violations`
 should be 0). Formatter style per project: `.kshana-fmt.json` with
 `{"expand":true,"indent":2}` (or `kshana fmt --fmt-expand`).
+
+## v7.5: wss, websocket pool, migrate, property/snapshot tests
+
+Wss echo server (TLS websocket, `stdlib/kws.ksh`):
+
+```kshana
+&"stdlib/kws.ksh"
+%Echo{tag:s}
+$Echo.onmsg(msg:s):s{^"echo: "+msg}
+!"served",kwservetls(9443,"cert.pem","key.pem",-1,Echo{"e"})
+```
+
+Generate a dev cert with `openssl req -x509 -newkey rsa:2048
+-keyout key.pem -out cert.pem -days 1 -nodes -subj /CN=localhost`.
+Client: `fd:=kwconnects("localhost",9443,"/chat")` verifies the
+certificate; `kwconnectsi(...)` is the explicit insecure variant for
+self-signed dev servers. Then `kwcsends(fd,"hi")` / `kwcrecvs(fd)`.
+For concurrent clients use the pool: `kwservepool(9001,-1,4,Echo{"e"})`
+or `kwservetlspool(9443,"cert.pem","key.pem",-1,4,Echo{"e"})`
+(workers 1..64; handler state must be thread-safe). Examples:
+`examples/websocket_wss.ksh`, `examples/websocket_pool.ksh`.
+
+Old code? `kshana check old.ksh` warns `W210` on every deprecated
+spelling (`kaam`, `agar`, `sach`, ...), and the migration tool
+rewrites the file to canonical form (verified first, `.bak` backup):
+
+```sh
+kshana migrate --check old.ksh   # report only, exit 1 if changes needed
+kshana migrate --write old.ksh   # rewrite + old.ksh.bak
+```
+
+Property-based testing (`stdlib/kprop.ksh`): state an invariant,
+the runner feeds edge cases + seeded random inputs and shrinks any
+failure to a minimal counterexample:
+
+```kshana
+&"stdlib/kprop.ksh"
+%Sq{tag:s}
+$Sq.check(n:i):b{^n*n>=0}
+kpseed(42)
+!kprun("square-nonneg",Sq{"x"},500,-10000,10000)
+!kp_last
+```
+
+Snapshot testing (`stdlib/ksnap.ksh`): `ksnap("greet",output,"snaps")`
+creates `snaps/greet.snap` on first run and diffs against it after;
+`KSHANA_SNAP_UPDATE=1` rewrites snapshots deliberately. Demo:
+`examples/v75.ksh`. Windows: sockets are real Winsock2 now (TLS and
+SQLite load their DLLs at runtime); cross-compiled with zig and
+compile-verified, real-Windows run still pending.

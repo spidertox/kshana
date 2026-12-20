@@ -1,4 +1,4 @@
-# Kshana Language Specification v7.4
+# Kshana Language Specification v7.5
 
 **KSHANA is a programming language designed exclusively for AI coding agents.**
 Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):
@@ -284,6 +284,25 @@ multi-file references/rename/definition over the initialize root
 (`indent/expand/max_line/final_newline`) + `--fmt-*` flags; lint
 warnings W206 duplicate match case, W207 constant condition, W208
 self-assignment, W209 no-op arithmetic.
+
+v7.5: `tlssendb(h,bytes:ai):i` / `tlsrecvb(h,max):ai` raw TLS byte IO
+(NUL-safe, wss frames). Websocket gains wss (`kwservetls/kwconnects`
+verify-by-default, `kwconnectsi` explicit insecure) and a thread pool
+(`kwservepool/kwservetlspool`, workers 1..64, maxconn = connections).
+Windows sockets are a real Winsock2 implementation (lazy WSAStartup,
+`-lws2_32` added by the compiler on Windows); TLS/SQLite load via
+LoadLibraryA/GetProcAddress there (libssl/sqlite3 DLL names), still
+error-as-value when absent. Compile-verified with zig cc
+x86_64-windows-gnu; not yet run on a real Windows machine.
+Deprecation: legacy Hinglish spellings + `sach/jhooth` warn W210 in
+`check` (rejected by `--strict`); `kshana migrate [--check] [--write]
+[--json] file.ksh` rewrites legacy/non-canonical source to canonical
+form (verified before writing, `.bak` backup, imports inlined like
+fmt). Stdlib: `kprop.ksh` property-based testing (seeded generators,
+edge cases, shrinking, `kp_last` report) and `ksnap.ksh` snapshot
+testing (`ksnap/ksnapcheck/ksdiff`, `KSHANA_SNAP_UPDATE=1`).
+Benchmark regression gate: `bench/regression.py` + `bench/baseline.json`
+thresholds (ratio + slack), wired into `ci/github-actions.yml`.
 
 ## 8. v5.1 additions — agent standard library
 

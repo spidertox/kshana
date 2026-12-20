@@ -1,0 +1,14 @@
+true
+ok sq 207 cases seed=7
+false
+FAIL small case 2 input=100 shrunk=10 seed=7
+true
+ok rev 105 cases seed=7
+false
+FAIL noz case 8 input="-Ya.-b0c-ZZ.0X0-X@-" shrunk="Z" seed=7
+5 0 0
+- b
++ c
+
+true
+-1 0

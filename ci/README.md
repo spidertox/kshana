@@ -2,7 +2,9 @@
 
 `github-actions.yml` in this directory is a complete, ready-to-use
 GitHub Actions workflow: all test suites (legacy, canonical, formatter,
-v4, v6, v6.2, v6.3, v6.4) on gcc **and** clang, the self-hosted
+v4, v6, v6.2, v6.3, v6.4, v7.5) on gcc **and** clang, the benchmark
+regression gate (`bench/regression.py`, thresholds in
+`bench/baseline.json`), the self-hosted
 compiler suites with emit-c parity, the bootstrap fixpoint check, a
 seeded fuzz smoke run, and a separate ASan/UBSan job (canonical + v6.4
 suites and self-compiler fuzzing under sanitizers).

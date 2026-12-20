@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cross-platform release artifacts (v7.4).
+"""Cross-platform release artifacts (v7.5).
 
 Builds the KSHANA compiler binary for every target from the single
 release/kshana.c (no Python needed), writes SHA256SUMS, and zips the
@@ -14,8 +14,9 @@ Targets:
   macos-arm64     zig cc -target aarch64-macos-none
 
 Cross binaries are COMPILE-VERIFIED ONLY (magic bytes + size); they
-have not been run on Windows/macOS/arm64 hardware. Windows runtime
-limits: sockets/TLS/SQLite/regex are stubs there (see README).
+have not been run on Windows/macOS/arm64 hardware. Windows sockets
+are real Winsock2 since v7.5 (linked -lws2_32 below); TLS/SQLite
+load their DLLs at runtime there; regex is still a stub.
 
 Usage:
   python3 scripts/cross_release.py [--out DIR] [--zip PATH]
@@ -105,6 +106,8 @@ def main() -> int:
             cmd = [zig, "cc", "-target", triple, "-O2", "-std=c11",
                    "-w", "-fno-omit-frame-pointer", str(src),
                    "-o", str(dest), "-lm"]
+            if name.startswith("windows"):
+                cmd.append("-lws2_32")
         r = subprocess.run(cmd, capture_output=True, text=True,
                            env=env, timeout=1800)
         if r.returncode != 0 or not dest.is_file():
@@ -136,8 +139,9 @@ def main() -> int:
                "",
                "Cross binaries (windows/macos/linux-arm64) are "
                "compile-verified only; they have not been run on "
-               "the target OS. Windows: sockets/TLS/SQLite/regex "
-               "are runtime stubs. Compiling KSHANA programs still "
+               "the target OS. Windows: sockets are real Winsock2 "
+               "(v7.5); TLS/SQLite load DLLs at runtime; regex is "
+               "a stub. Compiling KSHANA programs still "
                "needs a C compiler on the target machine.",
                "stdlib/*.ksh from the repo is needed for kweb/kws/"
                "korm etc. imports.", ""]

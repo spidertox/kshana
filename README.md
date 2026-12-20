@@ -132,6 +132,30 @@ Legacy keyword syntax (Hinglish, English, and Unicode aliases) still
 compiles for backward compatibility, but it is non-canonical; `kshana fmt`
 rewrites any alias form into the canonical symbol form.
 
+## What's new in v7.5.0
+
+Wss + Windows sockets + migration + testing stdlib. Websocket gains
+TLS: `kwservetls/kwservetlsfd` wss server, `kwconnects` (verify) /
+`kwconnectsi` (explicit insecure) wss client over new raw-byte TLS
+builtins `tlssendb/tlsrecvb`, plus a thread pool
+(`kwservepool/kwservetlspool`, workers 1..64, bounded queue; handler
+concurrency with thread-local handshake leftovers). Windows sockets
+are a real Winsock2 implementation (lazy WSAStartup, compiler adds
+`-lws2_32` on Windows) and TLS/SQLite load via
+LoadLibraryA/GetProcAddress there — zig cc x86_64-windows-gnu
+compile-verified, not yet run on a real Windows machine.
+`kshana migrate [--check] [--write] [--json]` rewrites legacy/
+non-canonical code to canonical form (verified before writing,
+`.bak` backup); deprecated spellings (legacy Hinglish, `sach/jhooth`)
+now warn W210 in `check` and fail `--strict`. New stdlib:
+`kprop.ksh` property-based testing (seeded generators, edge cases,
+shrinking to minimal counterexamples) and `ksnap.ksh` snapshot
+testing with line diffs. Benchmark regression gate
+`bench/regression.py` + `bench/baseline.json` thresholds, wired into
+CI. Docs/tutorial/Termux/Intelli plugin synced to v7.5.0. Both
+compilers, fixpoint intact.
+Full notes: `docs/releases/v7.5.0.md`.
+
 ## What's new in v7.4.0
 
 Websocket + arena safety + workspace tooling + a real app. New
@@ -756,7 +780,7 @@ freed at process exit; out-of-memory is a structured `R102` error.
 
 ```bash
 python3 tests/run_tests.py               # 8 legacy-syntax tests
-python3 tests-symbol/run_tests.py        # 47 canonical tests (structs, match, modules, v6, maps, stdlib, ...)
+python3 tests-symbol/run_tests.py        # 48 canonical tests (structs, match, modules, v6, maps, stdlib, ...)
 python3 tests-symbol/run_fmt_tests.py    # 55 formatter idempotence checks
 node playground/test_playground.js       # 47 playground subset checks (node)
 python3 scripts/check_version.py         # version strings consistent
@@ -773,6 +797,7 @@ KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v71_tests.py  # 12 checks
 KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v72_tests.py  # 12 checks (both compilers)
 KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v73_tests.py  # 26 arena-scope/router-pool/chunked/termux/cross checks (both compilers)
 KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v74_tests.py  # 76 websocket/arena-debug/LSP-workspace/fmt-config/lint/todo checks (both compilers)
+KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v75_tests.py  # 40 wss/ws-pool/windows/migrate/kprop/ksnap/bench-gate checks (both compilers)
 python3 tests-symbol/fuzz_compiler.py --cases 5000  # seeded mutation fuzzing (add KSHANA_BIN + --self-cases for the self compiler)
 python3 self/compare_lexer.py            # KSHANA lexer vs Python lexer, token-for-token
 python3 self/compare_expr.py             # KSHANA expression parser vs Python parser
@@ -783,18 +808,19 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 ```
 
 Every test program is compiled to a native binary and verified against its
-expected output. Latest run (v7.4.0): **8/8 legacy, 47/47 canonical,
-55/55 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
+expected output. Latest run (v7.5.0): **8/8 legacy, 48/48 canonical,
+56/56 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
 50/50 v6.3 LSP/debugger/platform (both compilers), 70/70 v6.4
 fuzz-regression/security/memory (both compilers), 44/44 v6.6,
 41/41 v6.7, 42/42 v6.8, 44/44 v6.9, 18/18 v7.0, 12/12 v7.1,
-12/12 v7.2, 26/26 v7.3, 76/76 v7.4 websocket/arena-debug/LSP-
-workspace/fmt-config/lint/todo-API (both compilers, real socket
-runs), lexer 122/122, expr 23/23, AST 122/122, fixpoint identical
-(Python/stage1/stage2 emit byte-identical C, 26,011 lines),
-177/177 under the self-compiler with emit-c byte-identical
-117/117, playground 47/47 under node, fuzz smoke 3,000 zero bugs,
-version check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through
+12/12 v7.2, 26/26 v7.3, 76/76 v7.4, 40/40 v7.5 wss/ws-pool/
+windows-sockets/migrate/kprop/ksnap/bench-gate (both compilers,
+real TLS socket runs + zig Windows cross-compile), lexer 128/128,
+expr 23/23, AST 128/128, fixpoint identical
+(Python/stage1/stage2 emit byte-identical C, 26,554 lines),
+184/184 under the self-compiler with emit-c byte-identical
+123/123, playground 47/47 under node, fuzz smoke 3,000 zero bugs,
+bench regression gate ok, version check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through
 the Python compiler, 2,400 through the self-hosted compiler under
 ASan/UBSan, zero crashes/hangs; v6.6.0 smoke re-run 3,000 + 200x3,
 zero bugs. fib(35) is ~73ms on the development machine with the

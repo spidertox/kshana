@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-VERSION = "7.4.0"
+VERSION = "7.5.0"
 # Deeply nested (but valid) programs recurse in parser/analyzer/codegen;
 # CPython frames are heap-allocated, so a generous limit is safe and
 # matches the self-hosted compiler, which handles thousands of levels.
@@ -145,7 +145,9 @@ BUILTINS = {"abs": (1, 1), "min": (2, 2), "max": (2, 2), "sqrt": (1, 1),
             "tlsset": (2, 2), "tlsget": (1, 1),
             # v7.4: sha1 (websocket handshake), arena debug check
             "sha1": (1, 1), "memcheck": (0, 0),
-            "tcpsendb": (2, 2), "tcprecvb": (2, 2)}
+            "tcpsendb": (2, 2), "tcprecvb": (2, 2),
+            # v7.5: raw TLS bytes (wss websocket frames)
+            "tlssendb": (2, 2), "tlsrecvb": (2, 2)}
 # Math constants (predefined float names, shadowable): pi, tau, eu.
 CONSTANTS = {"pi": "3.141592653589793", "tau": "6.283185307179586",
              "eu": "2.718281828459045"}
@@ -2169,6 +2171,8 @@ class Analyzer:
             return "float" if arg_t and arg_t[0] == "af" else "int"
         if name == "pop":
             return self.elem_of(arg_t[0]) if arg_t else "unknown"
+        if name in ("tcprecvb", "tlsrecvb"):
+            return "ai"
         if name in ("sp", "args", "jarr", "jkeys", "ls"):
             return "as"
         if name in ("jn", "rd", "ts", "chr", "cwd", "env", "jget", "jesc",
@@ -2186,7 +2190,7 @@ class Analyzer:
                     "tcplisten", "tcpaccept", "tcpacceptt", "tcpconnect",
                     "tcpsend", "tcpsendb", "tcpport", "ulen", "ucode", "await",
                     "futrace", "tlslisten", "tlsaccept", "tlsacceptt",
-                    "tlsconnect", "tlsconnectv", "tlsconnecti", "tlssend", "tlsport",
+                    "tlsconnect", "tlsconnectv", "tlsconnecti", "tlssend", "tlssendb", "tlsport",
                     "sqlopen", "memmark", "memreset"):
             return "int"
         if name in ("tf", "jnum", "clock", "rnd"):
@@ -2772,6 +2776,12 @@ class Analyzer:
         elif name == "tlssend":
             need(arg_t[0] in ("int", "bool") and arg_t[1] == "string",
                  "tlssend(handle:int, data:string) chahiye")
+        elif name == "tlssendb":
+            need(arg_t[0] in ("int", "bool") and arg_t[1] == "ai",
+                 "tlssendb(handle:int, bytes:ai) chahiye")
+        elif name == "tlsrecvb":
+            need(arg_t[0] in ("int", "bool") and arg_t[1] in ("int", "bool"),
+                 "tlsrecvb(handle:int, max:int) chahiye")
         elif name == "sqlopen":
             need(arg_t == ["string"], "sqlopen(path) chahiye")
         elif name in ("sqlexec", "sqlquery"):
@@ -5832,7 +5842,7 @@ class CodeGen:
         e('    }')
         e('    return kshana_strdup_n((const char *)start, (size_t)(end - start));')
         e('}')
-        e('/* ---- v6.7 TCP sockets (POSIX; Windows stubs return -1). Error-as-value:')
+        e('/* ---- v6.7 TCP sockets (POSIX + Winsock2 since v7.5). Error-as-value:')
         e('   tcplisten/tcpaccept/tcpconnect return fd >= 0 or -1, tcpsend returns')
         e('   bytes sent or -1, tcprecv returns "" on close/error, tcperr() gives')
         e('   the last socket error ("" when ok), tcpport(fd) reads the bound port')
@@ -5972,21 +5982,166 @@ class CodeGen:
         e('    return 1;')
         e('}')
         e('#else')
-        e('static long long kshana_tcp_stub(void) {')
-        e('    kshana_rt_tcp_err = "sockets are not supported on Windows yet";')
-        e('    kshana_rt_file_err = kshana_rt_tcp_err;')
-        e('    return -1;')
+        e('/* Windows sockets (v7.5): real Winsock2 implementation. Handles are')
+        e('   SOCKET values carried in long long; WSAStartup is lazy + once.')
+        e('   Link: -lws2_32 (compiler adds it on Windows; pragma above for')
+        e('   MSVC/clang-cl). Compile-verified with zig cc x86_64-windows-gnu;')
+        e('   not yet run on a real Windows machine. */')
+        e('static int kshana_wsa_started = 0;')
+        e('static int kshana_wsa_init(void) {')
+        e('if (kshana_wsa_started) return 1;', 1)
+        e('WSADATA wsa;', 1)
+        e('if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {', 1)
+        e('kshana_rt_tcp_err = "WSAStartup failed";', 2)
+        e('kshana_rt_file_err = kshana_rt_tcp_err;', 2)
+        e('return 0;', 2)
+        e('}', 1)
+        e('kshana_wsa_started = 1;', 1)
+        e('return 1;', 1)
         e('}')
-        e('static long long kshana_tcplisten(long long port) { (void)port; return kshana_tcp_stub(); }')
-        e('static long long kshana_tcpport(long long fd) { (void)fd; return kshana_tcp_stub(); }')
-        e('static long long kshana_tcpaccept(long long srv) { (void)srv; return kshana_tcp_stub(); }')
-        e('static long long kshana_tcpacceptt(long long srv, long long ms) { (void)srv; (void)ms; return kshana_tcp_stub(); }')
-        e('static long long kshana_tcpconnect(const char *host, long long port) { (void)host; (void)port; return kshana_tcp_stub(); }')
-        e('static long long kshana_tcpsend(long long fd, const char *data) { (void)fd; (void)data; return kshana_tcp_stub(); }')
-        e('static const char *kshana_tcprecv(long long fd, long long max) { (void)fd; (void)max; kshana_tcp_stub(); return ""; }')
-        e('static long long kshana_tcpsendb(long long fd, kshana_arr_i *bytes) { (void)fd; (void)bytes; return kshana_tcp_stub(); }')
-        e('static kshana_arr_i *kshana_tcprecvb(long long fd, long long max) { (void)fd; (void)max; kshana_tcp_stub(); return kshana_arr_i_new(); }')
-        e('static int kshana_tcpclose(long long fd) { (void)fd; kshana_tcp_stub(); return 0; }')
+        e('static long long kshana_tcp_fail(void) {')
+        e('int code = WSAGetLastError();', 1)
+        e('char buf[256];', 1)
+        e('DWORD n = FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,', 1)
+        e('NULL, (DWORD)code, 0, buf, sizeof(buf), NULL);', 2)
+        e('if (n == 0) snprintf(buf, sizeof(buf), "winsock error %d", code);', 1)
+        e('while (n > 0 && (buf[n-1] == 13 || buf[n-1] == 10)) buf[--n] = 0;', 1)
+        e('kshana_rt_tcp_err = kshana_strdup_n(buf, strlen(buf));', 1)
+        e('kshana_rt_file_err = kshana_rt_tcp_err;', 1)
+        e('return -1;', 1)
+        e('}')
+        e('static long long kshana_tcplisten(long long port) {')
+        e('if (kshana_hush_flag) { kshana_rt_tcp_err = "hush: socket not opened"; return -1; }', 1)
+        e('if (!kshana_wsa_init()) return -1;', 1)
+        e('SOCKET fd = socket(AF_INET, SOCK_STREAM, 0);', 1)
+        e('if (fd == INVALID_SOCKET) return kshana_tcp_fail();', 1)
+        e('int one = 1;', 1)
+        e('setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof(one));', 1)
+        e('struct sockaddr_in addr;', 1)
+        e('memset(&addr, 0, sizeof(addr));', 1)
+        e('addr.sin_family = AF_INET;', 1)
+        e('addr.sin_addr.s_addr = htonl(INADDR_ANY);', 1)
+        e('addr.sin_port = htons((unsigned short)port);', 1)
+        e('if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(fd, 128) != 0) {', 1)
+        e('long long r = kshana_tcp_fail();', 2)
+        e('closesocket(fd);', 2)
+        e('return r;', 2)
+        e('}', 1)
+        e('kshana_rt_tcp_err = "";', 1)
+        e('return (long long)(uintptr_t)fd;', 1)
+        e('}')
+        e('static long long kshana_tcpport(long long fd) {')
+        e('if (!kshana_wsa_init()) return -1;', 1)
+        e('struct sockaddr_in addr;', 1)
+        e('int len = sizeof(addr);', 1)
+        e('if (fd < 0 || getsockname((SOCKET)(uintptr_t)fd, (struct sockaddr *)&addr, &len) != 0)', 1)
+        e('return kshana_tcp_fail();', 2)
+        e('kshana_rt_tcp_err = "";', 1)
+        e('return ntohs(addr.sin_port);', 1)
+        e('}')
+        e('static long long kshana_tcpaccept(long long srv) {')
+        e('if (kshana_hush_flag) { kshana_rt_tcp_err = "hush: socket not opened"; return -1; }', 1)
+        e('if (!kshana_wsa_init()) return -1;', 1)
+        e('SOCKET fd = accept((SOCKET)(uintptr_t)srv, NULL, NULL);', 1)
+        e('if (fd == INVALID_SOCKET) return kshana_tcp_fail();', 1)
+        e('kshana_rt_tcp_err = "";', 1)
+        e('return (long long)(uintptr_t)fd;', 1)
+        e('}')
+        e('static long long kshana_tcpacceptt(long long srv, long long ms) {')
+        e('if (kshana_hush_flag) { kshana_rt_tcp_err = "hush: socket not opened"; return -1; }', 1)
+        e('if (!kshana_wsa_init()) return -1;', 1)
+        e('fd_set rfds;', 1)
+        e('FD_ZERO(&rfds);', 1)
+        e('FD_SET((SOCKET)(uintptr_t)srv, &rfds);', 1)
+        e('struct timeval tv;', 1)
+        e('tv.tv_sec = (long)(ms / 1000);', 1)
+        e('tv.tv_usec = (long)((ms % 1000) * 1000);', 1)
+        e('int r = select(0, &rfds, NULL, NULL, ms < 0 ? NULL : &tv);', 1)
+        e('if (r == 0) { kshana_rt_tcp_err = "timeout"; kshana_rt_file_err = "timeout"; return -1; }', 1)
+        e('if (r < 0) return kshana_tcp_fail();', 1)
+        e('return kshana_tcpaccept(srv);', 1)
+        e('}')
+        e('static long long kshana_tcpconnect(const char *host, long long port) {')
+        e('if (kshana_hush_flag) { kshana_rt_tcp_err = "hush: socket not opened"; return -1; }', 1)
+        e('if (!kshana_wsa_init()) return -1;', 1)
+        e('char portbuf[16];', 1)
+        e('snprintf(portbuf, sizeof(portbuf), "%lld", port);', 1)
+        e('struct addrinfo hints;', 1)
+        e('memset(&hints, 0, sizeof(hints));', 1)
+        e('hints.ai_family = AF_UNSPEC;', 1)
+        e('hints.ai_socktype = SOCK_STREAM;', 1)
+        e('struct addrinfo *res = NULL;', 1)
+        e('if (getaddrinfo(host, portbuf, &hints, &res) != 0) {', 1)
+        e('kshana_rt_tcp_err = "cannot resolve host";', 2)
+        e('kshana_rt_file_err = kshana_rt_tcp_err;', 2)
+        e('return -1;', 2)
+        e('}', 1)
+        e('SOCKET fd = INVALID_SOCKET;', 1)
+        e('for (struct addrinfo *ai = res; ai; ai = ai->ai_next) {', 1)
+        e('fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);', 2)
+        e('if (fd == INVALID_SOCKET) continue;', 2)
+        e('if (connect(fd, ai->ai_addr, (int)ai->ai_addrlen) == 0) break;', 2)
+        e('closesocket(fd);', 2)
+        e('fd = INVALID_SOCKET;', 2)
+        e('}', 1)
+        e('freeaddrinfo(res);', 1)
+        e('if (fd == INVALID_SOCKET) return kshana_tcp_fail();', 1)
+        e('kshana_rt_tcp_err = "";', 1)
+        e('return (long long)(uintptr_t)fd;', 1)
+        e('}')
+        e('static long long kshana_tcpsend(long long fd, const char *data) {')
+        e('if (kshana_hush_flag) return (long long)strlen(data);', 1)
+        e('size_t n = strlen(data);', 1)
+        e('size_t sent = 0;', 1)
+        e('while (sent < n) {', 1)
+        e('int r = send((SOCKET)(uintptr_t)fd, data + sent, (int)(n - sent), 0);', 2)
+        e('if (r <= 0) return kshana_tcp_fail();', 2)
+        e('sent += (size_t)r;', 2)
+        e('}', 1)
+        e('kshana_rt_tcp_err = "";', 1)
+        e('return (long long)sent;', 1)
+        e('}')
+        e('static const char *kshana_tcprecv(long long fd, long long max) {')
+        e('if (max <= 0) max = 65536;', 1)
+        e('char *buf = (char *)kshana_alloc_raw((size_t)max + 1);', 1)
+        e('int r = recv((SOCKET)(uintptr_t)fd, buf, (int)max, 0);', 1)
+        e('if (r < 0) { kshana_tcp_fail(); return ""; }', 1)
+        e('if (r == 0) { kshana_rt_tcp_err = "closed"; kshana_rt_file_err = "closed"; return ""; }', 1)
+        e('buf[r] = 0;', 1)
+        e('kshana_rt_tcp_err = "";', 1)
+        e('return kshana_strdup_n(buf, (size_t)r);', 1)
+        e('}')
+        e('static long long kshana_tcpsendb(long long fd, kshana_arr_i *bytes) {')
+        e('if (!bytes) return 0;', 1)
+        e('if (kshana_hush_flag) return bytes->len;', 1)
+        e('unsigned char *buf = (unsigned char *)kshana_alloc_raw((size_t)(bytes->len ? bytes->len : 1));', 1)
+        e('for (long long k = 0; k < bytes->len; k++) buf[k] = (unsigned char)(bytes->data[k] & 255);', 1)
+        e('size_t sent = 0;', 1)
+        e('while (sent < (size_t)bytes->len) {', 1)
+        e('int r = send((SOCKET)(uintptr_t)fd, (const char *)buf + sent, (int)((size_t)bytes->len - sent), 0);', 2)
+        e('if (r <= 0) return kshana_tcp_fail();', 2)
+        e('sent += (size_t)r;', 2)
+        e('}', 1)
+        e('kshana_rt_tcp_err = "";', 1)
+        e('return (long long)sent;', 1)
+        e('}')
+        e('static kshana_arr_i *kshana_tcprecvb(long long fd, long long max) {')
+        e('if (max <= 0) max = 65536;', 1)
+        e('unsigned char *buf = (unsigned char *)kshana_alloc_raw((size_t)max);', 1)
+        e('int r = recv((SOCKET)(uintptr_t)fd, (char *)buf, (int)max, 0);', 1)
+        e('kshana_arr_i *out = kshana_arr_i_new();', 1)
+        e('if (r < 0) { kshana_tcp_fail(); return out; }', 1)
+        e('if (r == 0) { kshana_rt_tcp_err = "closed"; kshana_rt_file_err = "closed"; return out; }', 1)
+        e('for (int k = 0; k < r; k++) kshana_push_i(out, (long long)buf[k]);', 1)
+        e('kshana_rt_tcp_err = "";', 1)
+        e('return out;', 1)
+        e('}')
+        e('static int kshana_tcpclose(long long fd) {')
+        e('if (fd < 0) return 0;', 1)
+        e('if (closesocket((SOCKET)(uintptr_t)fd) != 0) { kshana_tcp_fail(); return 0; }', 1)
+        e('kshana_rt_tcp_err = "";', 1)
+        e('return 1;', 1)
+        e('}')
         e('#endif')
         e('/* ---- v6.8: assert, string futures (us), generic HTTP request, TLS via')
         e('   dlopen(libssl), SQLite via dlopen(libsqlite3), profiling + coverage.')
@@ -6213,7 +6368,17 @@ class CodeGen:
         e('static _Thread_local const char *kshana_rt_sql_err = "";')
         e('static const char *kshana_tlserr(void) { return kshana_rt_tls_err; }')
         e('static const char *kshana_sqlerr(void) { return kshana_rt_sql_err; }')
-        e('#ifndef _WIN32')
+        e('/* Dynamic loading (v7.5 Windows too): dlopen/dlsym on POSIX,')
+        e('   LoadLibraryA/GetProcAddress on Windows. libssl/sqlite3 DLLs are')
+        e('   loaded only when a tls/sql builtin is first used; missing DLL =')
+        e('   error-as-value, never a link failure. */')
+        e('#ifdef _WIN32')
+        e('#define ks_dlopen(n) ((void *)LoadLibraryA(n))')
+        e('#define ks_dlsym(h, n) ((void *)GetProcAddress((HMODULE)(h), n))')
+        e('#else')
+        e('#define ks_dlopen(n) dlopen(n, RTLD_NOW)')
+        e('#define ks_dlsym(h, n) dlsym(h, n)')
+        e('#endif')
         e('typedef void *(*kshana_ssl_method_fn)(void);')
         e('typedef void *(*kshana_ssl_ctx_new_fn)(void *);')
         e('typedef int (*kshana_ssl_ctx_file_fn)(void *, const char *, int);')
@@ -6259,36 +6424,40 @@ class CodeGen:
         e('    if (kshana_ssl_lib) return 1;')
         e('    if (kshana_ssl_tried) return 0;')
         e('    kshana_ssl_tried = 1;')
-        e('    const char *names[4] = {"libssl.so.3", "libssl.so", "libssl.so.1.1", "libssl.dylib"};')
+        e('#ifdef _WIN32')
+        e('const char *names[4] = {"libssl-3-x64.dll", "libssl-3.dll", "libssl-1_1-x64.dll", "libssl.dll"};', 1)
+        e('#else')
+        e('const char *names[4] = {"libssl.so.3", "libssl.so", "libssl.so.1.1", "libssl.dylib"};', 1)
+        e('#endif')
         e('    for (int k = 0; k < 4 && !kshana_ssl_lib; k++)')
-        e('        kshana_ssl_lib = dlopen(names[k], RTLD_NOW);')
+        e('        kshana_ssl_lib = ks_dlopen(names[k]);')
         e('    if (!kshana_ssl_lib) {')
         e('        kshana_rt_tls_err = "libssl not found (install OpenSSL runtime)";')
         e('        kshana_rt_file_err = kshana_rt_tls_err;')
         e('        return 0;')
         e('    }')
-        e('    ks_TLS_server_method = (kshana_ssl_method_fn)dlsym(kshana_ssl_lib, "TLS_server_method");')
-        e('    ks_TLS_client_method = (kshana_ssl_method_fn)dlsym(kshana_ssl_lib, "TLS_client_method");')
-        e('    ks_SSL_CTX_new = (kshana_ssl_ctx_new_fn)dlsym(kshana_ssl_lib, "SSL_CTX_new");')
-        e('    ks_SSL_CTX_use_certificate_file = (kshana_ssl_ctx_file_fn)dlsym(kshana_ssl_lib, "SSL_CTX_use_certificate_file");')
-        e('    ks_SSL_CTX_use_PrivateKey_file = (kshana_ssl_ctx_file_fn)dlsym(kshana_ssl_lib, "SSL_CTX_use_PrivateKey_file");')
-        e('    ks_SSL_CTX_check_private_key = (kshana_ssl_ctx_check_fn)dlsym(kshana_ssl_lib, "SSL_CTX_check_private_key");')
-        e('    ks_SSL_new = (kshana_ssl_new_fn)dlsym(kshana_ssl_lib, "SSL_new");')
-        e('    ks_SSL_set_fd = (kshana_ssl_setfd_fn)dlsym(kshana_ssl_lib, "SSL_set_fd");')
-        e('    ks_SSL_accept = (kshana_ssl_io_fn)dlsym(kshana_ssl_lib, "SSL_accept");')
-        e('    ks_SSL_connect = (kshana_ssl_io_fn)dlsym(kshana_ssl_lib, "SSL_connect");')
-        e('    ks_SSL_shutdown = (kshana_ssl_io_fn)dlsym(kshana_ssl_lib, "SSL_shutdown");')
-        e('    ks_SSL_write = (kshana_ssl_write_fn)dlsym(kshana_ssl_lib, "SSL_write");')
-        e('    ks_SSL_read = (kshana_ssl_read_fn)dlsym(kshana_ssl_lib, "SSL_read");')
-        e('    ks_SSL_free = (kshana_ssl_free_fn)dlsym(kshana_ssl_lib, "SSL_free");')
-        e('    ks_SSL_CTX_free = (kshana_ssl_free_fn)dlsym(kshana_ssl_lib, "SSL_CTX_free");')
-        e('    ks_SSL_ctrl = (kshana_ssl_ctrl_fn)dlsym(kshana_ssl_lib, "SSL_ctrl");')
-        e('    ks_SSL_set1_host = (kshana_ssl_host_fn)dlsym(kshana_ssl_lib, "SSL_set1_host");')
-        e('    ks_SSL_get_verify_result = (kshana_ssl_verify_fn)dlsym(kshana_ssl_lib, "SSL_get_verify_result");')
-        e('    ks_SSL_CTX_set_default_verify_paths = (kshana_ssl_ctx_paths_fn)dlsym(kshana_ssl_lib, "SSL_CTX_set_default_verify_paths");')
-        e('    ks_SSL_CTX_set_verify = (kshana_ssl_ctx_verify_fn)dlsym(kshana_ssl_lib, "SSL_CTX_set_verify");')
-        e('    ks_ERR_get_error = (kshana_err_get_fn)dlsym(kshana_ssl_lib, "ERR_get_error");')
-        e('    ks_ERR_error_string_n = (kshana_err_str_fn)dlsym(kshana_ssl_lib, "ERR_error_string_n");')
+        e('    ks_TLS_server_method = (kshana_ssl_method_fn)ks_dlsym(kshana_ssl_lib, "TLS_server_method");')
+        e('    ks_TLS_client_method = (kshana_ssl_method_fn)ks_dlsym(kshana_ssl_lib, "TLS_client_method");')
+        e('    ks_SSL_CTX_new = (kshana_ssl_ctx_new_fn)ks_dlsym(kshana_ssl_lib, "SSL_CTX_new");')
+        e('    ks_SSL_CTX_use_certificate_file = (kshana_ssl_ctx_file_fn)ks_dlsym(kshana_ssl_lib, "SSL_CTX_use_certificate_file");')
+        e('    ks_SSL_CTX_use_PrivateKey_file = (kshana_ssl_ctx_file_fn)ks_dlsym(kshana_ssl_lib, "SSL_CTX_use_PrivateKey_file");')
+        e('    ks_SSL_CTX_check_private_key = (kshana_ssl_ctx_check_fn)ks_dlsym(kshana_ssl_lib, "SSL_CTX_check_private_key");')
+        e('    ks_SSL_new = (kshana_ssl_new_fn)ks_dlsym(kshana_ssl_lib, "SSL_new");')
+        e('    ks_SSL_set_fd = (kshana_ssl_setfd_fn)ks_dlsym(kshana_ssl_lib, "SSL_set_fd");')
+        e('    ks_SSL_accept = (kshana_ssl_io_fn)ks_dlsym(kshana_ssl_lib, "SSL_accept");')
+        e('    ks_SSL_connect = (kshana_ssl_io_fn)ks_dlsym(kshana_ssl_lib, "SSL_connect");')
+        e('    ks_SSL_shutdown = (kshana_ssl_io_fn)ks_dlsym(kshana_ssl_lib, "SSL_shutdown");')
+        e('    ks_SSL_write = (kshana_ssl_write_fn)ks_dlsym(kshana_ssl_lib, "SSL_write");')
+        e('    ks_SSL_read = (kshana_ssl_read_fn)ks_dlsym(kshana_ssl_lib, "SSL_read");')
+        e('    ks_SSL_free = (kshana_ssl_free_fn)ks_dlsym(kshana_ssl_lib, "SSL_free");')
+        e('    ks_SSL_CTX_free = (kshana_ssl_free_fn)ks_dlsym(kshana_ssl_lib, "SSL_CTX_free");')
+        e('    ks_SSL_ctrl = (kshana_ssl_ctrl_fn)ks_dlsym(kshana_ssl_lib, "SSL_ctrl");')
+        e('    ks_SSL_set1_host = (kshana_ssl_host_fn)ks_dlsym(kshana_ssl_lib, "SSL_set1_host");')
+        e('    ks_SSL_get_verify_result = (kshana_ssl_verify_fn)ks_dlsym(kshana_ssl_lib, "SSL_get_verify_result");')
+        e('    ks_SSL_CTX_set_default_verify_paths = (kshana_ssl_ctx_paths_fn)ks_dlsym(kshana_ssl_lib, "SSL_CTX_set_default_verify_paths");')
+        e('    ks_SSL_CTX_set_verify = (kshana_ssl_ctx_verify_fn)ks_dlsym(kshana_ssl_lib, "SSL_CTX_set_verify");')
+        e('    ks_ERR_get_error = (kshana_err_get_fn)ks_dlsym(kshana_ssl_lib, "ERR_get_error");')
+        e('    ks_ERR_error_string_n = (kshana_err_str_fn)ks_dlsym(kshana_ssl_lib, "ERR_error_string_n");')
         e('    if (!ks_TLS_server_method || !ks_TLS_client_method || !ks_SSL_CTX_new || !ks_SSL_new || !ks_SSL_accept || !ks_SSL_connect) {')
         e('        kshana_rt_tls_err = "libssl symbols missing (OpenSSL 1.1+ chahiye)";')
         e('        kshana_rt_file_err = kshana_rt_tls_err;')
@@ -6308,9 +6477,9 @@ class CodeGen:
         e('    kshana_rt_file_err = kshana_rt_tls_err;')
         e('    return -1;')
         e('}')
-        e('typedef struct { void *ssl; void *ctx; int fd; int used; } kshana_tls_slot;')
+        e('typedef struct { void *ssl; void *ctx; long long fd; int used; } kshana_tls_slot;')
         e('static kshana_tls_slot kshana_tls_slots[64];')
-        e('static long long kshana_tls_slot_new(void *ssl, void *ctx, int fd) {')
+        e('static long long kshana_tls_slot_new(void *ssl, void *ctx, long long fd) {')
         e('    for (long long k = 0; k < 64; k++) {')
         e('        if (!kshana_tls_slots[k].used) {')
         e('            kshana_tls_slots[k].ssl = ssl;')
@@ -6346,8 +6515,8 @@ class CodeGen:
         e('        ks_SSL_CTX_free(ctx);')
         e('        return -1;')
         e('    }')
-        e('    long long h = kshana_tls_slot_new(NULL, ctx, (int)fd);')
-        e('    if (h < 0) { close((int)fd); ks_SSL_CTX_free(ctx); return -1; }')
+        e('    long long h = kshana_tls_slot_new(NULL, ctx, fd);')
+        e('    if (h < 0) { kshana_tcpclose(fd); ks_SSL_CTX_free(ctx); return -1; }')
         e('    kshana_rt_tls_err = "";')
         e('    return h;')
         e('}')
@@ -6365,16 +6534,16 @@ class CodeGen:
         e('    long long fd = ms < 0 ? kshana_tcpaccept(srv->fd) : kshana_tcpacceptt(srv->fd, ms);')
         e('    if (fd < 0) { kshana_rt_tls_err = kshana_rt_tcp_err; return -1; }')
         e('    void *ssl = ks_SSL_new(srv->ctx);')
-        e('    if (!ssl) { close((int)fd); return kshana_tls_fail("SSL_new failed"); }')
+        e('    if (!ssl) { kshana_tcpclose(fd); return kshana_tls_fail("SSL_new failed"); }')
         e('    ks_SSL_set_fd(ssl, (int)fd);')
         e('    if (ks_SSL_accept(ssl) != 1) {')
         e('        long long r = kshana_tls_fail("TLS handshake failed (accept)");')
         e('        ks_SSL_free(ssl);')
-        e('        close((int)fd);')
+        e('        kshana_tcpclose(fd);')
         e('        return r;')
         e('    }')
-        e('    long long nh = kshana_tls_slot_new(ssl, NULL, (int)fd);')
-        e('    if (nh < 0) { ks_SSL_free(ssl); close((int)fd); return -1; }')
+        e('    long long nh = kshana_tls_slot_new(ssl, NULL, fd);')
+        e('    if (nh < 0) { ks_SSL_free(ssl); kshana_tcpclose(fd); return -1; }')
         e('    kshana_rt_tls_err = "";')
         e('    return nh;')
         e('}')
@@ -6385,13 +6554,13 @@ class CodeGen:
         e('    long long fd = kshana_tcpconnect(host, port);')
         e('    if (fd < 0) { kshana_rt_tls_err = kshana_rt_tcp_err; return -1; }')
         e('    void *ctx = ks_SSL_CTX_new(ks_TLS_client_method());')
-        e('    if (!ctx) { close((int)fd); return kshana_tls_fail("SSL_CTX_new failed"); }')
+        e('    if (!ctx) { kshana_tcpclose(fd); return kshana_tls_fail("SSL_CTX_new failed"); }')
         e('    if (verify) {')
         e('        if (ks_SSL_CTX_set_default_verify_paths) ks_SSL_CTX_set_default_verify_paths(ctx);')
         e('        if (ks_SSL_CTX_set_verify) ks_SSL_CTX_set_verify(ctx, 1, NULL);')
         e('    }')
         e('    void *ssl = ks_SSL_new(ctx);')
-        e('    if (!ssl) { close((int)fd); ks_SSL_CTX_free(ctx); return kshana_tls_fail("SSL_new failed"); }')
+        e('    if (!ssl) { kshana_tcpclose(fd); ks_SSL_CTX_free(ctx); return kshana_tls_fail("SSL_new failed"); }')
         e('    ks_SSL_set_fd(ssl, (int)fd);')
         e('    if (ks_SSL_ctrl) ks_SSL_ctrl(ssl, 55, 0, (void *)host);')
         e('    if (verify && ks_SSL_set1_host) ks_SSL_set1_host(ssl, host);')
@@ -6399,7 +6568,7 @@ class CodeGen:
         e('        long long r = kshana_tls_fail("TLS handshake failed (connect)");')
         e('        ks_SSL_free(ssl);')
         e('        ks_SSL_CTX_free(ctx);')
-        e('        close((int)fd);')
+        e('        kshana_tcpclose(fd);')
         e('        return r;')
         e('    }')
         e('    if (verify && ks_SSL_get_verify_result && ks_SSL_get_verify_result(ssl) != 0) {')
@@ -6407,11 +6576,11 @@ class CodeGen:
         e('        kshana_rt_file_err = kshana_rt_tls_err;')
         e('        ks_SSL_free(ssl);')
         e('        ks_SSL_CTX_free(ctx);')
-        e('        close((int)fd);')
+        e('        kshana_tcpclose(fd);')
         e('        return -1;')
         e('    }')
-        e('    long long h = kshana_tls_slot_new(ssl, ctx, (int)fd);')
-        e('    if (h < 0) { ks_SSL_free(ssl); ks_SSL_CTX_free(ctx); close((int)fd); return -1; }')
+        e('    long long h = kshana_tls_slot_new(ssl, ctx, fd);')
+        e('    if (h < 0) { ks_SSL_free(ssl); ks_SSL_CTX_free(ctx); kshana_tcpclose(fd); return -1; }')
         e('    kshana_rt_tls_err = "";')
         e('    return h;')
         e('}')
@@ -6454,6 +6623,39 @@ class CodeGen:
         e('    kshana_rt_tls_err = "";')
         e('    return kshana_strdup_n(buf, (size_t)r);')
         e('}')
+        e('/* Raw TLS byte IO (v7.5): ai of 0-255, NUL-safe (wss frames). */')
+        e('static long long kshana_tlssendb(long long h, kshana_arr_i *bytes) {')
+        e('if (!bytes) return 0;', 1)
+        e('if (kshana_hush_flag) return bytes->len;', 1)
+        e('kshana_tls_slot *s = kshana_tls_at(h);', 1)
+        e('if (!s || !s->ssl) { kshana_rt_tls_err = "invalid TLS handle"; return -1; }', 1)
+        e('unsigned char *buf = (unsigned char *)kshana_alloc_raw((size_t)(bytes->len ? bytes->len : 1));', 1)
+        e('for (long long k = 0; k < bytes->len; k++) buf[k] = (unsigned char)(bytes->data[k] & 255);', 1)
+        e('size_t sent = 0;', 1)
+        e('while (sent < (size_t)bytes->len) {', 1)
+        e('int r = ks_SSL_write(s->ssl, buf + sent, (int)((size_t)bytes->len - sent));', 2)
+        e('if (r <= 0) return kshana_tls_fail("TLS write failed");', 2)
+        e('sent += (size_t)r;', 2)
+        e('}', 1)
+        e('kshana_rt_tls_err = "";', 1)
+        e('return (long long)sent;', 1)
+        e('}')
+        e('static kshana_arr_i *kshana_tlsrecvb(long long h, long long max) {')
+        e('kshana_arr_i *out = kshana_arr_i_new();', 1)
+        e('kshana_tls_slot *s = kshana_tls_at(h);', 1)
+        e('if (!s || !s->ssl) { kshana_rt_tls_err = "invalid TLS handle"; return out; }', 1)
+        e('if (max <= 0) max = 65536;', 1)
+        e('unsigned char *buf = (unsigned char *)kshana_alloc_raw((size_t)max);', 1)
+        e('int r = ks_SSL_read(s->ssl, buf, (int)max);', 1)
+        e('if (r <= 0) {', 1)
+        e('kshana_rt_tls_err = "closed";', 2)
+        e('kshana_rt_file_err = "closed";', 2)
+        e('return out;', 2)
+        e('}', 1)
+        e('for (int k = 0; k < r; k++) kshana_push_i(out, (long long)buf[k]);', 1)
+        e('kshana_rt_tls_err = "";', 1)
+        e('return out;', 1)
+        e('}')
         e('static int kshana_tlsclose(long long h) {')
         e('    kshana_tls_slot *s = kshana_tls_at(h);')
         e('    if (!s) return 0;')
@@ -6461,7 +6663,7 @@ class CodeGen:
         e('        if (ks_SSL_shutdown) ks_SSL_shutdown(s->ssl);')
         e('        ks_SSL_free(s->ssl);')
         e('    }')
-        e('    if (s->fd >= 0) close(s->fd);')
+        e('    if (s->fd >= 0) kshana_tcpclose(s->fd);')
         e('    if (s->ctx) ks_SSL_CTX_free(s->ctx);')
         e('    s->ssl = NULL; s->ctx = NULL; s->fd = -1; s->used = 0;')
         e('    kshana_rt_tls_err = "";')
@@ -6498,26 +6700,30 @@ class CodeGen:
         e('    if (kshana_sql_lib) return 1;')
         e('    if (kshana_sql_tried) return 0;')
         e('    kshana_sql_tried = 1;')
-        e('    const char *names[4] = {"libsqlite3.so.0", "libsqlite3.so", "libsqlite3.dylib", "/usr/lib/libsqlite3.dylib"};')
+        e('#ifdef _WIN32')
+        e('const char *names[4] = {"sqlite3.dll", "libsqlite3-0.dll", "libsqlite3.dll", "winsqlite3.dll"};', 1)
+        e('#else')
+        e('const char *names[4] = {"libsqlite3.so.0", "libsqlite3.so", "libsqlite3.dylib", "/usr/lib/libsqlite3.dylib"};', 1)
+        e('#endif')
         e('    for (int k = 0; k < 4 && !kshana_sql_lib; k++)')
-        e('        kshana_sql_lib = dlopen(names[k], RTLD_NOW);')
+        e('        kshana_sql_lib = ks_dlopen(names[k]);')
         e('    if (!kshana_sql_lib) {')
         e('        kshana_rt_sql_err = "libsqlite3 not found (install SQLite runtime)";')
         e('        kshana_rt_file_err = kshana_rt_sql_err;')
         e('        return 0;')
         e('    }')
-        e('    ks_sqlite3_open = (kshana_sql_open_fn)dlsym(kshana_sql_lib, "sqlite3_open");')
-        e('    ks_sqlite3_close = (kshana_sql_close_fn)dlsym(kshana_sql_lib, "sqlite3_close");')
-        e('    ks_sqlite3_exec = (kshana_sql_exec_fn)dlsym(kshana_sql_lib, "sqlite3_exec");')
-        e('    ks_sqlite3_prepare_v2 = (kshana_sql_prepare_fn)dlsym(kshana_sql_lib, "sqlite3_prepare_v2");')
-        e('    ks_sqlite3_step = (kshana_sql_step_fn)dlsym(kshana_sql_lib, "sqlite3_step");')
-        e('    ks_sqlite3_column_count = (kshana_sql_cols_fn)dlsym(kshana_sql_lib, "sqlite3_column_count");')
-        e('    ks_sqlite3_column_text = (kshana_sql_text_fn)dlsym(kshana_sql_lib, "sqlite3_column_text");')
-        e('    ks_sqlite3_finalize = (kshana_sql_finalize_fn)dlsym(kshana_sql_lib, "sqlite3_finalize");')
-        e('    ks_sqlite3_errmsg = (kshana_sql_errmsg_fn)dlsym(kshana_sql_lib, "sqlite3_errmsg");')
-        e('    ks_sqlite3_free = (kshana_sql_free_fn)dlsym(kshana_sql_lib, "sqlite3_free");')
-        e('    ks_sqlite3_bind_text = (kshana_sql_bind_fn)dlsym(kshana_sql_lib, "sqlite3_bind_text");')
-        e('    ks_sqlite3_bind_parameter_count = (kshana_sql_bcount_fn)dlsym(kshana_sql_lib, "sqlite3_bind_parameter_count");')
+        e('    ks_sqlite3_open = (kshana_sql_open_fn)ks_dlsym(kshana_sql_lib, "sqlite3_open");')
+        e('    ks_sqlite3_close = (kshana_sql_close_fn)ks_dlsym(kshana_sql_lib, "sqlite3_close");')
+        e('    ks_sqlite3_exec = (kshana_sql_exec_fn)ks_dlsym(kshana_sql_lib, "sqlite3_exec");')
+        e('    ks_sqlite3_prepare_v2 = (kshana_sql_prepare_fn)ks_dlsym(kshana_sql_lib, "sqlite3_prepare_v2");')
+        e('    ks_sqlite3_step = (kshana_sql_step_fn)ks_dlsym(kshana_sql_lib, "sqlite3_step");')
+        e('    ks_sqlite3_column_count = (kshana_sql_cols_fn)ks_dlsym(kshana_sql_lib, "sqlite3_column_count");')
+        e('    ks_sqlite3_column_text = (kshana_sql_text_fn)ks_dlsym(kshana_sql_lib, "sqlite3_column_text");')
+        e('    ks_sqlite3_finalize = (kshana_sql_finalize_fn)ks_dlsym(kshana_sql_lib, "sqlite3_finalize");')
+        e('    ks_sqlite3_errmsg = (kshana_sql_errmsg_fn)ks_dlsym(kshana_sql_lib, "sqlite3_errmsg");')
+        e('    ks_sqlite3_free = (kshana_sql_free_fn)ks_dlsym(kshana_sql_lib, "sqlite3_free");')
+        e('    ks_sqlite3_bind_text = (kshana_sql_bind_fn)ks_dlsym(kshana_sql_lib, "sqlite3_bind_text");')
+        e('    ks_sqlite3_bind_parameter_count = (kshana_sql_bcount_fn)ks_dlsym(kshana_sql_lib, "sqlite3_bind_parameter_count");')
         e('    if (!ks_sqlite3_open || !ks_sqlite3_exec || !ks_sqlite3_prepare_v2) {')
         e('        kshana_rt_sql_err = "libsqlite3 symbols missing";')
         e('        kshana_rt_file_err = kshana_rt_sql_err;')
@@ -6668,29 +6874,6 @@ class CodeGen:
         e('    kshana_rt_sql_err = "";')
         e('    return 1;')
         e('}')
-        e('#else')
-        e('static long long kshana_tls_stub(void) {')
-        e('    kshana_rt_tls_err = "TLS is not supported on Windows yet";')
-        e('    kshana_rt_file_err = kshana_rt_tls_err;')
-        e('    return -1;')
-        e('}')
-        e('static long long kshana_tlslisten(long long port, const char *cert, const char *key) { (void)port; (void)cert; (void)key; return kshana_tls_stub(); }')
-        e('static long long kshana_tlsport(long long h) { (void)h; return kshana_tls_stub(); }')
-        e('static long long kshana_tlsaccept(long long h) { (void)h; return kshana_tls_stub(); }')
-        e('static long long kshana_tlsacceptt(long long h, long long ms) { (void)h; (void)ms; return kshana_tls_stub(); }')
-        e('static long long kshana_tlsconnect(const char *host, long long port) { (void)host; (void)port; return kshana_tls_stub(); }')
-        e('static long long kshana_tlsconnectv(const char *host, long long port) { (void)host; (void)port; return kshana_tls_stub(); }')
-        e('static long long kshana_tlsconnecti(const char *host, long long port) { (void)host; (void)port; return kshana_tls_stub(); }')
-        e('static long long kshana_tlssend(long long h, const char *data) { (void)h; (void)data; return kshana_tls_stub(); }')
-        e('static const char *kshana_tlsrecv(long long h, long long max) { (void)h; (void)max; kshana_tls_stub(); return ""; }')
-        e('static int kshana_tlsclose(long long h) { (void)h; kshana_tls_stub(); return 0; }')
-        e('static long long kshana_sqlopen(const char *path) { (void)path; kshana_rt_sql_err = "SQLite is not supported on Windows yet"; return -1; }')
-        e('static int kshana_sqlexec(long long h, const char *sql) { (void)h; (void)sql; kshana_rt_sql_err = "SQLite is not supported on Windows yet"; return 0; }')
-        e('static kshana_arr_s *kshana_sqlquery(long long h, const char *sql) { (void)h; (void)sql; kshana_rt_sql_err = "SQLite is not supported on Windows yet"; return kshana_arr_s_new(); }')
-        e('static int kshana_sqlexecp(long long h, const char *sql, kshana_arr_s *p) { (void)h; (void)sql; (void)p; kshana_rt_sql_err = "SQLite is not supported on Windows yet"; return 0; }')
-        e('static kshana_arr_s *kshana_sqlqueryp(long long h, const char *sql, kshana_arr_s *p) { (void)h; (void)sql; (void)p; kshana_rt_sql_err = "SQLite is not supported on Windows yet"; return kshana_arr_s_new(); }')
-        e('static int kshana_sqlclose(long long h) { (void)h; return 0; }')
-        e('#endif')
         e('/* ---- v6.9: string builder append, overflow checks, sorted/sortcmp,')
         e('   JSON parsed handle, stdin capture for HTTP bodies ---- */')
         e('/* Capacity-doubling append for owned string vars (codegen only emits')
@@ -6971,14 +7154,22 @@ class CodeGen:
         self.emit("#include <setjmp.h>")
         self.emit("#include <pthread.h>")
         self.emit("#include <signal.h>")
-        self.emit("#ifndef _WIN32")
-        self.emit("#include <sys/socket.h>")
-        self.emit("#include <netinet/in.h>")
-        self.emit("#include <arpa/inet.h>")
-        self.emit("#include <netdb.h>")
-        self.emit("#include <poll.h>")
-        self.emit("#include <dlfcn.h>")
-        self.emit("#endif")
+        self.emit('#ifdef _WIN32')
+        self.emit('#ifndef WIN32_LEAN_AND_MEAN')
+        self.emit('#define WIN32_LEAN_AND_MEAN')
+        self.emit('#endif')
+        self.emit('#include <winsock2.h>')
+        self.emit('#include <ws2tcpip.h>')
+        self.emit('#include <windows.h>')
+        self.emit('#pragma comment(lib, "ws2_32.lib")')
+        self.emit('#else')
+        self.emit('#include <sys/socket.h>')
+        self.emit('#include <netinet/in.h>')
+        self.emit('#include <arpa/inet.h>')
+        self.emit('#include <netdb.h>')
+        self.emit('#include <poll.h>')
+        self.emit('#include <dlfcn.h>')
+        self.emit('#endif')
         self.emit()
         self.emit("static void kshana_rt_begin(void) { }")
         self.emit("static void *kshana_alloc(size_t n);")
@@ -8554,7 +8745,7 @@ class CodeGen:
                     "sqlopen", "sqlclose", "sqlerr"):
             return f"kshana_{name}({', '.join(args)})"
         if name in ("awaitts", "tlsacceptt", "tlsconnect", "tlsconnectv",
-                    "tlsconnecti", "tlssend", "tlsrecv", "sqlexec", "sqlquery"):
+                    "tlsconnecti", "tlssend", "tlsrecv", "tlssendb", "tlsrecvb", "sqlexec", "sqlquery"):
             return f"kshana_{name}({args[0]}, {args[1]})"
         if name in ("sqlexecp", "sqlqueryp"):
             return f"kshana_{name}({args[0]}, {args[1]}, {args[2]})"
@@ -8947,6 +9138,7 @@ _GENERIC_BUILTIN_RET = {
     "futs": "us", "awaits": "string", "awaitts": "as", "futsall": "as",
     "futsrace": "string", "sqlquery": "as", "hreq": "string",
     "tlsrecv": "string", "tlserr": "string", "sqlerr": "string",
+    "tlssendb": "int", "tlsrecvb": "ai",
     "assert": "bool", "assertm": "bool",
 }
 
@@ -9570,13 +9762,66 @@ def _expand_generics(program: Program, filename: str) -> Program:
     return program
 
 
+# Deprecated spellings (v7.5): legacy Hinglish keywords + sach/jhooth.
+# They still compile (backward compat) but `check` warns W210 and
+# --strict rejects them; `kshana migrate --write` rewrites them.
+DEPRECATED_WORDS = {
+    "kaam": "$", "wapas": "^", "agar": "?", "warna": ":", "jabtak": "~",
+    "dohrao": "@", "in": ":", "bolo": "!", "sach": "true",
+    "jhooth": "false", "aur": "&&", "ya": "||", "nahi": "!",
+    "roko": "!!", "jaari": "~~", "kadam": ";step",
+}
+
+
+def deprecation_warnings(source: str, filename: str) -> list[dict]:
+    """W210 for each deprecated spelling in the main source file."""
+    out = []
+    try:
+        tokens = Lexer(source, filename).tokenize()
+    except KshanaError:
+        return out
+    for tok in tokens:
+        if isinstance(tok.value, str) and tok.kind != "STRING" \
+                and tok.value in DEPRECATED_WORDS:
+            out.append({
+                "code": "W210",
+                "message": f"'{tok.value}' deprecated hai; canonical "
+                           f"'{DEPRECATED_WORDS[tok.value]}' use karo "
+                           f"(kshana migrate se auto-fix)",
+                "line": tok.line, "col": tok.col,
+                "hint": "Run: kshana migrate --write <file.ksh>"})
+    return out
+
+
 def analyze(source: str, filename: str):
     program = _expand_generics(load_program(source, filename), filename)
     analyzer = Analyzer(program, filename)
     analyzer.collect()
     analyzer.infer()
     analyzer.check()
+    analyzer.warnings.extend(deprecation_warnings(source, filename))
     return program, analyzer
+
+
+def migrate_source(source: str, filename: str):
+    """Migration tool (v7.5): rewrite legacy/non-canonical source to
+    canonical form. Returns (migrated, changes) where changes is the
+    list of canonical-form violations found (strict set: aliases,
+    Unicode symbols, '=' assignment, '>>', indent blocks, single-quote
+    strings, number underscores, ++/--, ->). The migrated text is the
+    formatter's canonical form (imports are inlined, like fmt), and is
+    verified to analyze cleanly with zero canonical violations before
+    it is returned -- migrate never writes a broken program."""
+    changes = [{"line": e.line, "col": e.col, "message": e.message}
+               for e in canonical_violations(source, filename, strict=True)]
+    migrated = format_source(source, filename)
+    analyze(migrated, filename)
+    left = canonical_violations(migrated, filename, strict=True)
+    if left:
+        raise KshanaError(
+            "migrate: canonical form verify nahi hua: " + left[0].message,
+            left[0].line, left[0].col, filename)
+    return migrated, changes
 
 
 def _fmt_config(filename: str) -> dict:
@@ -9983,11 +10228,13 @@ def build(source_path: Path, output: Optional[Path] = None,
             user_c.write_text(_runtime_header(runtime) + user, encoding="utf-8")
             user_o = td / "user.o"
             _cc_run(cc, flags + ["-c", str(user_c), "-o", str(user_o)])
-            _cc_run(cc, [str(rt_obj), str(user_o), "-o", str(output), "-lm", "-pthread"])
+            _cc_run(cc, [str(rt_obj), str(user_o), "-o", str(output), "-lm", "-pthread"]
+                    + (["-lws2_32"] if os.name == "nt" else []))
         else:
             c_path = td / "program.c"
             c_path.write_text(c_code, encoding="utf-8")
-            _cc_run(cc, flags + [str(c_path), "-o", str(output), "-lm", "-pthread"])
+            _cc_run(cc, flags + [str(c_path), "-o", str(output), "-lm", "-pthread"]
+                    + (["-lws2_32"] if os.name == "nt" else []))
     if cache_bin is not None:
         tmp_bin = _cache_dir() / f"bin-tmp-{os.getpid()}"
         shutil.copyfile(output, tmp_bin)
@@ -10209,6 +10456,8 @@ LSP_BUILTIN_DOCS = [
     ('tlsconnect', 'tlsconnect(host,port):i — TLS connect, CA+hostname verify by default (v7), handle or -1'),
     ('tlsconnecti', 'tlsconnecti(host,port):i — TLS connect WITHOUT cert verify (explicit insecure, self-signed dev only)'),
     ('tlsconnectv', 'tlsconnectv(host,port):i — TLS connect with CA+hostname verify'),
+    ('tlssendb', 'tlssendb(h,bytes:ai):i — send raw bytes 0-255 over TLS (NUL-safe, wss frames)'),
+    ('tlsrecvb', 'tlsrecvb(h,max):ai — receive raw bytes 0-255 over TLS, [] on close'),
     ('tlssend', 'tlssend(h,data):i — send over TLS, bytes or -1'),
     ('tlsrecv', 'tlsrecv(h,max):s — receive over TLS, "" on close/error'),
     ('tlsclose', 'tlsclose(h):b — close TLS handle'),
@@ -11839,6 +12088,7 @@ def main(argv=None) -> int:
                             ("check", "static verifier: syntax/type/canonical check"),
                             ("emit-c", "generated C code dikhao"),
                             ("fmt", "canonical symbol form mein badlo"),
+                            ("migrate", "purana/legacy code canonical form mein migrate karo"),
                             ("repl", "interactive line-by-line REPL"),
                             ("test", "test framework: *_test.ksh discovery, $test_*() + assert"),
                             ("prof", "profile: function calls/time (+ --coverage lines)"),
@@ -11901,6 +12151,13 @@ def main(argv=None) -> int:
                            help="file ko wahi canonical form se overwrite karo")
             p.add_argument("--json", action="store_true",
                            help='structured output: {"ok":true,"formatted":...}')
+        if name == "migrate":
+            p.add_argument("-w", "--write", action="store_true",
+                           help="file ko canonical form se overwrite karo (.bak backup ke saath)")
+            p.add_argument("--check", action="store_true",
+                           help="sirf report: changes chahiye to exit 1, kuch likho mat")
+            p.add_argument("--json", action="store_true",
+                           help='structured output: {"ok":true,"changed":...,"changes":N,"migrated":...}')
         if name == "install":
             p.add_argument("--force", action="store_true",
                            help="pehle se installed hai to dobara install karo")
@@ -12033,6 +12290,36 @@ def main(argv=None) -> int:
                                   "formatted": formatted}, ensure_ascii=False))
             elif not args.write:
                 print(formatted, end="")
+        elif args.command == "migrate":
+            migrated, changes = migrate_source(source, str(source_path))
+            changed = migrated != source
+            written = False
+            if args.write and changed and not args.check:
+                Path(str(source_path) + ".bak").write_text(
+                    source, encoding="utf-8")
+                source_path.write_text(migrated, encoding="utf-8")
+                written = True
+            if getattr(args, "json", False):
+                print(json.dumps(
+                    {"ok": True, "file": str(source_path),
+                     "changed": changed, "changes": len(changes),
+                     "change_list": changes, "written": written,
+                     "migrated": migrated}, ensure_ascii=False))
+            elif args.check:
+                print(f"migrate: {len(changes)} change(s) chahiye"
+                      if changed else
+                      f"migrate: {source_path} pehle se canonical hai")
+            elif written:
+                print(f"migrate: {source_path} canonical form mein likha "
+                      f"({len(changes)} change(s), backup {source_path}.bak)")
+            elif args.write:
+                print(f"migrate: {source_path} pehle se canonical hai")
+            else:
+                print(f"migrate: {len(changes)} change(s) "
+                      f"(--write se file update karo)", file=sys.stderr)
+                print(migrated, end="")
+            if args.check and changed:
+                return 1
         elif args.command == "emit-c":
             print(compile_to_c(source, str(source_path),
                                debug=getattr(args, "debug", False),

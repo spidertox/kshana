@@ -46,6 +46,10 @@ jobs:
         run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v63_tests.py
       - name: v6.4 suite (fuzz regressions/security/memory)
         run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v64_tests.py
+      - name: v7.5 suite (wss/pool/migrate/kprop/ksnap/windows-emit)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v75_tests.py
+      - name: Benchmark regression gate (thresholds in bench/baseline.json)
+        run: python3 bench/regression.py --runs 3
       - name: Self-hosted compiler suites + emit-c parity
         run: python3 self/run_self_tests.py $PWD/kshana-bin
       - name: Bootstrap fixpoint (Python == stage1 == stage2 C)

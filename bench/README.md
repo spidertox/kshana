@@ -11,6 +11,20 @@ python3 bench/run_bench.py            # gcc (default CC)
 python3 bench/run_bench.py --cc clang # clang/LLVM backend via C
 ```
 
+## Regression gate (v7.5)
+
+```sh
+python3 bench/regression.py            # compare vs bench/baseline.json
+python3 bench/regression.py --json     # machine-readable
+python3 bench/regression.py --update   # deliberate re-baseline only
+```
+
+Builds + output-verifies each bench (plus `check self/cli.ksh`
+compiler speed when `kshana-bin` exists), times min-of-N, and fails
+past `max(baseline * 2.5, baseline + 50 ms)` per benchmark. Wired
+into `ci/github-actions.yml`. Baselines are machine-class specific;
+re-measure deliberately when the CI runner class changes.
+
 ## Results (v7.0.0, linux-x86_64, gcc, min/median of 5)
 
 | benchmark | workload | compile (ms) | kshana best (ms) | kshana median (ms) | python best (ms) | speedup |

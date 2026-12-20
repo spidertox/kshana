@@ -1,0 +1,14 @@
+{
+  "ratio": 2.5,
+  "slack_ms": 50.0,
+  "baseline_ms": {
+    "fib35": 76.5,
+    "sort": 44.5,
+    "json": 71.54,
+    "string": 53.17,
+    "builder": 1.89,
+    "sortcmp": 12.83,
+    "loop": 1.09,
+    "check_cli": 377.67
+  }
+}
