@@ -5,7 +5,7 @@
 &"analyze.ksh"
 &"codegen.ksh"
 &"fmtlib.ksh"
-VERSION:s:="6.9.0"
+VERSION:s:="7.0.0"
 clifile:s:=""
 jsonerr:b:=false
 $classify(msg:s):as{
@@ -16,8 +16,40 @@ hints:as:=["Int literals fit in signed 64-bit (max 9223372036854775807; write IN
 @k:0..|needles|-1{?has(m,needles[k]){^[codes[k],hints[k]]}}
 ^["E999","See DESIGN-AI.md / SPEC.md for the valid syntax."]
 }
+$errjson1(msg:s,line:i,col:i,hint:s):s{
+ch:=classify(msg);code:=ch[0];?hint==""{hint:=ch[1]}
+expv:="";got:=""
+?has(msg," expected tha, lekin "){
+parts:=sp(msg," expected tha, lekin ")
+expv:=parts[0];got:=parts[1]
+?has(got," mila"){got:=got[0:|got|-5]}
+}
+ctx:=""
+?clifile!=""&&line>0{
+srclines:=sp(fr(clifile),"\n")
+?line<=|srclines|{ctx:=tr(srclines[line-1])}
+}
+^"{\"file\":\""+jesc(clifile)+"\",\"line\":"+ts(line)+",\"col\":"+ts(col)+",\"code\":\""+code+"\",\"severity\":\"error\",\"message\":\""+jesc(msg)+"\",\"hint\":\""+jesc(hint)+"\",\"expected\":\""+jesc(expv)+"\",\"got\":\""+jesc(got)+"\",\"context\":\""+jesc(ctx)+"\"}"
+}
 $emiterror(msg:s,line:i,col:i,code:s,hint:s){
 *clifile,jsonerr
+?|aerrmsgs|>0&&msg==aerrmsgs[0]{
+?jsonerr{
+parts:as:=[]
+@k:0..|aerrmsgs|-1{parts<<errjson1(aerrmsgs[k],aerrlines[k],aerrcols[k],aerrhints[k])}
+err("{\"ok\":false,\"error\":"+parts[0]+",\"errors\":["+jn(parts,",")+"]}")
+}:{
+@k:0..|aerrmsgs|-1{
+ch:=classify(aerrmsgs[k]);h2:=aerrhints[k];?h2==""{h2:=ch[1]}
+loc:="";?clifile!=""{loc:=clifile+":"}
+?aerrlines[k]>0{loc+=ts(aerrlines[k])+":"+ts(aerrcols[k])+": "}
+err(loc+"error["+ch[0]+"]: "+aerrmsgs[k])
+?h2!=""{err("  hint: "+h2)}
+}
+?|aerrmsgs|>1{err("  ("+ts(|aerrmsgs|)+" errors)")}
+}
+^
+}
 ?code==""{ch:=classify(msg);code:=ch[0];?hint==""{hint:=ch[1]}}
 expv:="";got:=""
 ?has(msg," expected tha, lekin "){
@@ -1407,6 +1439,15 @@ first:=false
 r+=lsp_diag1(warnline[k],warncol[k],2,warnmsg[k],warncode[k])
 }
 ^r+"]"
+}
+?|aerrmsgs|>0{
+parts:as:=[]
+@k:0..|aerrmsgs|-1{
+ch:=classify(aerrmsgs[k]);hint:=aerrhints[k];?hint==""{hint:=ch[1]}
+msg:=aerrmsgs[k];?hint!=""{msg+=" — hint: "+hint}
+parts<<lsp_diag1(aerrlines[k],aerrcols[k],1,msg,ch[0])
+}
+^"["+jn(parts,",")+"]"
 }
 ch:=classify(aerrmsg)
 hint:=aerrhint;?hint==""{hint:=ch[1]}

@@ -158,7 +158,7 @@ def suite(label, cmd, td):
                  "req:=tlsrecv(c,4096);tlssend(c,\"echo:\"+req);"
                  "tlsclose(c);^|req|}\n"
                  "sf:=fut(serve,srv)\n"
-                 "cli:=tlsconnect(\"127.0.0.1\",port)\n"
+                 "cli:=tlsconnecti(\"127.0.0.1\",port)\n"
                  "tlssend(cli,\"namaste\")\n!tlsrecv(cli,4096)\n"
                  "tlsclose(cli)\n!await(sf)>0,tlsclose(srv)\n"
                  f"badx:=tlslisten(0,\"{td}/nope.pem\",\"{key}\")\n"

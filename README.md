@@ -132,42 +132,16 @@ Legacy keyword syntax (Hinglish, English, and Unicode aliases) still
 compiles for backward compatibility, but it is non-canonical; `kshana fmt`
 rewrites any alias form into the canonical symbol form.
 
-## What's new in v6.9.0
+## What's new in v7.0.0
 
-External AI testing report fixes (every P0-P3 item verified against
-the code first; already-fixed items documented, valid ones fixed).
-Both compilers, fixpoint intact. Full notes: `docs/releases/v6.9.0.md`.
-
-- **String concat O(N)**: `s += x` on a provably non-aliasing string
-  variable now uses a capacity-doubling builder (alias analysis in
-  both compilers; aliased vars keep copy semantics). Local measure:
-  10k concats ~43 ms -> ~2 ms wall, 100k concats 17.9 s -> ~3 ms.
-- **Temp-file cleanup**: `kshana build/run` removes its `.c`/`.o`/
-  `.gccerr`/`.out`/`.err`/temp-binary files on success and failure
-  (cache untouched); unique temp names (pid + time).
-- **Array memory**: backing buffers malloc/realloc/free on growth
-  instead of leaking arena copies each doubling.
-- **Bool output**: prints `true`/`false` (was `sach`/`jhooth`;
-  `sach`/`jhooth` still accepted as input literals).
-- **Builtin shadowing**: variables/parameters may be named `mv`,
-  `dir`, `abs`, ...; call position `name(...)` still resolves to
-  the builtin. Function definitions still cannot reuse builtin names.
-- **Warnings**: W201 points at the real declaration line (loop vars
-  included), `_` discard variable never warns, top-level loop
-  counters no longer trigger W205 in functions.
-- **`--check-overflow`**: int `+`/`-`/`*` (and `+=`/`-=``/`*=`) raise
-  catchable `R113` on overflow instead of wrapping.
-- **`--release`**: `--fast` plus unchecked indexing (negative index
-  still adjusts; out-of-bounds is UB, like C). Bounds check itself
-  is now an inline unsigned fast-path.
-- **`sorted(a)`** returns a sorted copy; **`sortcmp(a, cmp)`** sorts
-  in place with a `$cmp(x,y):i` comparator (ai/af/as).
-- **JSON handle**: `jparse(json):i` validates once, `jgeth(h,path)`,
-  `jfree(h)`. HTTP bodies (`hpost`/`hposth`/`hreq`) now go to curl
-  via stdin (`--data-binary @-`), not argv.
-- Quieter builds (`-Wno-unused-function` etc.), no redundant
-  fallback `return` after an explicit return, dead OOM branch in
-  concat removed, `absp` hint typo fixed.
+Multi-error reporting, safe-by-default TLS (**breaking**:
+`tlsconnect` now verifies certificates; `tlsconnecti` is the
+explicit insecure opt-out), SQLite `?` parameter binding, stable
+merge-sort `sortcmp`, pure-KSHANA bigint stdlib, playground sync
+(bool `true`/`false`, `sorted`/`sortcmp`, generics subset) and a
+refreshed benchmark suite (string builder 100k concats ~2.1 ms,
+sortcmp 200k reversed ~13.5 ms). Both compilers, fixpoint intact.
+Full notes: `docs/releases/v7.0.0.md`.
 
 ## What's new in v6.8.0
 
@@ -697,8 +671,8 @@ freed at process exit; out-of-memory is a structured `R102` error.
 ```bash
 python3 tests/run_tests.py               # 8 legacy-syntax tests
 python3 tests-symbol/run_tests.py        # 42 canonical tests (structs, match, modules, v6, maps, stdlib, ...)
-python3 tests-symbol/run_fmt_tests.py    # 50 formatter idempotence checks
-node playground/test_playground.js       # 44 playground subset checks (node)
+python3 tests-symbol/run_fmt_tests.py    # 51 formatter idempotence checks
+node playground/test_playground.js       # 47 playground subset checks (node)
 python3 scripts/check_version.py         # version strings consistent
 python3 tests-symbol/run_v6_tests.py     # 13 REPL/package/strict/debug/HTTP-header checks
 KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v62_tests.py  # 54 embedding/iface/Result/trace/package checks (both compilers)
@@ -708,6 +682,7 @@ KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v66_tests.py  # 44 fast/c
 KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v67_tests.py  # 41 sockets/futures/UTF-8/generics/LSP-rename/docs checks (both compilers)
 KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v68_tests.py  # 42 generics/string-futures/assert/test-framework/TLS/SQLite/hreq/prof checks (both compilers)
 KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v69_tests.py  # 44 external-report fix checks (both compilers)
+KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v70_tests.py  # 18 multi-error/SQLite-bind/TLS-verify/sortcmp/bigint checks (both compilers)
 python3 tests-symbol/fuzz_compiler.py --cases 5000  # seeded mutation fuzzing (add KSHANA_BIN + --self-cases for the self compiler)
 python3 self/compare_lexer.py            # KSHANA lexer vs Python lexer, token-for-token
 python3 self/compare_expr.py             # KSHANA expression parser vs Python parser
@@ -718,19 +693,20 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 ```
 
 Every test program is compiled to a native binary and verified against its
-expected output. Latest run (v6.9.0): **8/8 legacy, 42/42 canonical,
-50/50 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
+expected output. Latest run (v7.0.0): **8/8 legacy, 43/43 canonical,
+51/51 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
 50/50 v6.3 LSP/debugger/platform (both compilers; mingw cross-compile
 skipped, no toolchain), 70/70 v6.4 fuzz-regression/security/memory
 (both compilers), 44/44 v6.6 fast/channels/int-maps/hush-REPL/LSP/
 stack-guard (both compilers), 41/41 v6.7 sockets/futures/UTF-8/
 generics/LSP-rename/docs-site (both compilers), 42/42 v6.8 generics/
 string-futures/TLS/SQLite/test-framework/prof (both compilers),
-44/44 v6.9 external-report fixes (both compilers), lexer 97/97,
-expr 23/23, AST 97/97, fixpoint identical (Python/stage1/stage2 emit
-byte-identical C, 23,805 lines), 147/147 under the self-compiler with
-emit-c byte-identical 92/92, playground 44/44 under node, version
-check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through
+44/44 v6.9 external-report fixes (both compilers), 18/18 v7.0
+multi-error/SQLite-bind/TLS-verify/sortcmp/bigint (both compilers),
+lexer 101/101, expr 23/23, AST 101/101, fixpoint identical
+(Python/stage1/stage2 emit byte-identical C, 24,155 lines), 152/152
+under the self-compiler with emit-c byte-identical 96/96, playground
+47/47 under node, version check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through
 the Python compiler, 2,400 through the self-hosted compiler under
 ASan/UBSan, zero crashes/hangs; v6.6.0 smoke re-run 3,000 + 200x3,
 zero bugs. fib(35) is ~73ms on the development machine with the

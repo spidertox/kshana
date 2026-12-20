@@ -262,10 +262,11 @@ h1,h2,h3{color:#16213e}
 <p>(<code>examples/async_http.ksh</code>); <code>hreq</code> covers any method/headers. TLS</p>
 <p>and SQLite are error-as-value with <code>tlserr()</code>/<code>sqlerr()</code>, loaded via</p>
 <p>dlopen so generated C never gains a link dependency and a missing</p>
-<p>library degrades to -1, not a build failure; <code>tlsconnect</code> skips cert</p>
-<p>verification (dev), <code>tlsconnectv</code> verifies CA + hostname — agents</p>
-<p>must pick deliberately. SQLite has no parameter binding: escape</p>
-<p>values. <code>assert</code>/<code>assertm</code> + <code>kshana test</code> discovery give agents a</p>
+<p>library degrades to -1, not a build failure; since v7.0 <code>tlsconnect</code></p>
+<p>verifies CA + hostname by default and the insecure path must be</p>
+<p>spelled <code>tlsconnecti</code> — the safe choice is the short name. SQLite</p>
+<p><code>sqlexecp</code>/<code>sqlqueryp</code> bind <code>?</code> parameters, so agents never splice</p>
+<p>values into SQL. <code>assert</code>/<code>assertm</code> + <code>kshana test</code> discovery give agents a</p>
 <p>verify loop inside the language; <code>kshana prof</code>/<code>--coverage</code> report</p>
 <p>calls+inclusive ms and statement-line coverage on stderr. Full</p>
 <p>semantics: SPEC.md section 16.</p>
@@ -279,4 +280,13 @@ h1,h2,h3{color:#16213e}
 <p><code>sorted(a)</code> copies, <code>sort(a)</code>/<code>sortcmp(a,cmp)</code> mutate; <code>jparse</code></p>
 <p>handle avoids revalidating JSON per lookup; HTTP bodies ride curl</p>
 <p>stdin, not argv. W201 lines are real, <code>_</code> discards. Full semantics:</p>
-<p>SPEC.md section 17.</p></body></html>
+<p>SPEC.md section 17.</p>
+<h2>v7.0 additions (multi-error, safe defaults)</h2>
+<p>Compile errors are now a list: the analyzer recovers per statement</p>
+<p>and <code>--json-errors</code> returns <code>errors:[...]</code> (first error also in</p>
+<p><code>error</code> for compatibility), so an agent fixes every problem in one</p>
+<p>retry instead of one compile per error. <code>tlsconnect</code> verifies</p>
+<p>certificates by default (breaking; <code>tlsconnecti</code> = explicit</p>
+<p>insecure). <code>sortcmp</code> is a stable merge sort. <code>stdlib/kbig.ksh</code> adds</p>
+<p>pure-KSHANA bigint (add/sub/mul/cmp/pow/fact; no division yet).</p>
+<p>Full semantics: SPEC.md section 18.</p></body></html>

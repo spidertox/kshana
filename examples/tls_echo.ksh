@@ -9,8 +9,8 @@ srv:=tlslisten(0,cert,key)
 port:=tlsport(srv)
 $serve(h:i):i{c:=tlsacceptt(h,5000);req:=tlsrecv(c,4096);tlssend(c,"echo:"+req);tlsclose(c);^|req|}
 sf:=fut(serve,srv)
-cli:=tlsconnect("127.0.0.1",port)
-?cli<0{!"tlsconnect failed:",tlserr();^^1}
+cli:=tlsconnecti("127.0.0.1",port)  # self-signed cert: explicit insecure (v7 verify-by-default)
+?cli<0{!"tlsconnecti failed:",tlserr();^^1}
 tlssend(cli,"namaste TLS")
 !tlsrecv(cli,4096)
 tlsclose(cli)

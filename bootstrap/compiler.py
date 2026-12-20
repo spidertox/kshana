@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-VERSION = "6.9.0"
+VERSION = "7.0.0"
 # Deeply nested (but valid) programs recurse in parser/analyzer/codegen;
 # CPython frames are heap-allocated, so a generous limit is safe and
 # matches the self-hosted compiler, which handles thousands of levels.
@@ -134,10 +134,11 @@ BUILTINS = {"abs": (1, 1), "min": (2, 2), "max": (2, 2), "sqrt": (1, 1),
             "futsall": (1, 1), "futsrace": (1, 1),
             "assert": (1, 1), "assertm": (2, 2), "hreq": (4, 4),
             "tlslisten": (3, 3), "tlsaccept": (1, 1), "tlsacceptt": (2, 2),
-            "tlsconnect": (2, 2), "tlsconnectv": (2, 2),
+            "tlsconnect": (2, 2), "tlsconnectv": (2, 2), "tlsconnecti": (2, 2),
             "tlssend": (2, 2), "tlsrecv": (2, 2), "tlsclose": (1, 1),
             "tlsport": (1, 1), "tlserr": (0, 0),
             "sqlopen": (1, 1), "sqlexec": (2, 2), "sqlquery": (2, 2),
+            "sqlexecp": (3, 3), "sqlqueryp": (3, 3),
             "sqlclose": (1, 1), "sqlerr": (0, 0)}
 # Math constants (predefined float names, shadowable): pi, tau, eu.
 CONSTANTS = {"pi": "3.141592653589793", "tau": "6.283185307179586",
@@ -243,6 +244,18 @@ class KshanaError(Exception):
                 "message": self.message, "hint": self.hint,
                 "expected": self.expected, "got": self.got,
                 "context": context}
+
+
+class KshanaMultiError(KshanaError):
+    """Several analyzer errors collected in one pass (v7). The first
+    error is the exception itself, so existing single-error handling
+    (str(exc), .code, .line) keeps working; .errors holds all."""
+
+    def __init__(self, errors):
+        self.errors = errors
+        first = errors[0]
+        super().__init__(first.message, first.line, first.col,
+                         first.filename, code=first.code, hint=first.hint)
 
 
 # --------------------------------------------------------------------------
@@ -1424,6 +1437,7 @@ class Analyzer:
         self.main_types: dict[str, str] = {}
         self.structs: dict[str, StructDef] = {}
         self.warnings: list[dict] = []
+        self.errors: list = []  # v7 multi-error collection
         # v6.2: interfaces, embedding (flattened fields), implements
         self.ifaces: dict[str, dict] = {}   # name -> {methods,node}
         self.struct_fields: dict[str, list] = {}  # flattened [(f,t)]
@@ -2137,7 +2151,7 @@ class Analyzer:
             return "as"
         if name == "futsall":
             return "as"
-        if name == "sqlquery":
+        if name in ("sqlquery", "sqlqueryp"):
             return "as"
         if name == "awaitt":
             return "ai"
@@ -2164,7 +2178,7 @@ class Analyzer:
                     "tcplisten", "tcpaccept", "tcpacceptt", "tcpconnect",
                     "tcpsend", "tcpport", "ulen", "ucode", "await",
                     "futrace", "tlslisten", "tlsaccept", "tlsacceptt",
-                    "tlsconnect", "tlsconnectv", "tlssend", "tlsport",
+                    "tlsconnect", "tlsconnectv", "tlsconnecti", "tlssend", "tlsport",
                     "sqlopen"):
             return "int"
         if name in ("tf", "jnum", "clock", "rnd"):
@@ -2173,7 +2187,7 @@ class Analyzer:
                     "aln", "spc", "js", "rxm", "mkd", "rm", "cp", "mv", "isd",
                     "tty", "mhas", "mdel", "ltry", "chsendt", "chsendts",
                     "hush", "tcpclose", "uvalid", "futdone", "assert", "assertm",
-                    "tlsclose", "sqlexec", "sqlclose"):
+                    "tlsclose", "sqlexec", "sqlexecp", "sqlclose"):
             return "bool"
         if name in ("fr", "fe", "up", "lo", "tr", "rep"):
             return "string"
@@ -2212,11 +2226,22 @@ class Analyzer:
                                hint="Method signatures annotate karo: "
                                     f"${name}.method(args):ret{{...}}")
         for stmt in self.program.body:
-            if isinstance(stmt, FuncDef):
-                self._check_body(stmt.body, self.local_types[id(stmt)], stmt, loop_depth=0)
-            else:
-                self._check_body([stmt], self.main_types, None, loop_depth=0)
+            try:
+                if isinstance(stmt, FuncDef):
+                    self._check_body(stmt.body, self.local_types[id(stmt)], stmt, loop_depth=0)
+                else:
+                    self._check_body([stmt], self.main_types, None, loop_depth=0)
+            except KshanaError as exc:
+                self._collect_error(exc)
+        if self.errors:
+            raise KshanaMultiError(self.errors)
         self.compute_warnings()
+
+    def _collect_error(self, exc):
+        key = (exc.line, exc.col, exc.message)
+        if len(self.errors) < 20 and key not in {
+                (e.line, e.col, e.message) for e in self.errors}:
+            self.errors.append(exc)
 
     def _compatible(self, target, source):
         if target == source or (target == "float" and source == "int") \
@@ -2263,9 +2288,18 @@ class Analyzer:
         return self._compatible(target, self.type_of(expr, scope))
 
     def _check_body(self, body, scope, fn, loop_depth):
+        # v7 multi-error: recover at statement boundaries so one bad
+        # statement does not hide errors in the following ones.
         for stmt in body:
+            try:
+                self._check_stmt(stmt, scope, fn, loop_depth)
+            except KshanaError as exc:
+                self._collect_error(exc)
+
+    def _check_stmt(self, stmt, scope, fn, loop_depth):
+        if True:
             if isinstance(stmt, (StructDef, Import, GlobalDecl)):
-                continue
+                return
             if isinstance(stmt, Match):
                 self._check_expr(stmt.subject, scope)
                 st = self.type_of(stmt.subject, scope)
@@ -2331,10 +2365,11 @@ class Analyzer:
                     self.error(f"'{stmt.name}' {target} hai, usme {t} nahi daal sakte", stmt)
             elif isinstance(stmt, Print):
                 for v in stmt.values:
+                    _nerr = len(self.errors)
                     self._check_expr(v, scope)
                     if self.type_of(v, scope) == "void":
                         self.error("void function ka result bolo nahi kar sakte", v)
-                    if self.type_of(v, scope) == "unknown":
+                    if self.type_of(v, scope) == "unknown" and len(self.errors) == _nerr:
                         self.error("khaali array/map ka type samajh nahi aaya", v)
             elif isinstance(stmt, If):
                 self._check_cond(stmt.cond, scope)
@@ -2699,7 +2734,7 @@ class Analyzer:
         elif name in ("tlsacceptt", "tlsrecv"):
             need(arg_t[0] in ("int", "bool") and arg_t[1] in ("int", "bool"),
                  f"{name}(int, int) chahiye")
-        elif name in ("tlsconnect", "tlsconnectv"):
+        elif name in ("tlsconnect", "tlsconnectv", "tlsconnecti"):
             need(arg_t[0] == "string" and arg_t[1] in ("int", "bool"),
                  f"{name}(host:string, port:int) chahiye")
         elif name == "tlssend":
@@ -2710,6 +2745,10 @@ class Analyzer:
         elif name in ("sqlexec", "sqlquery"):
             need(arg_t[0] in ("int", "bool") and arg_t[1] == "string",
                  f"{name}(db:int, sql:string) chahiye")
+        elif name in ("sqlexecp", "sqlqueryp"):
+            need(arg_t[0] in ("int", "bool") and arg_t[1] == "string"
+                 and arg_t[2] == "as",
+                 f"{name}(db:int, sql:string, params:as) chahiye -- ? placeholders")
         elif name == "sqlclose":
             need(arg_t[0] in ("int", "bool"), "sqlclose(db:int) chahiye")
         elif name in ("map", "flt", "red"):
@@ -6080,10 +6119,14 @@ class CodeGen:
         e('    return h;')
         e('}')
         e('static long long kshana_tlsconnect(const char *host, long long port) {')
-        e('    return kshana_tlsconnect2(host, port, 0);')
+        e('    return kshana_tlsconnect2(host, port, 1);')
         e('}')
         e('static long long kshana_tlsconnectv(const char *host, long long port) {')
         e('    return kshana_tlsconnect2(host, port, 1);')
+        e('}')
+        e('/* Explicit insecure opt-out (self-signed dev servers only). */')
+        e('static long long kshana_tlsconnecti(const char *host, long long port) {')
+        e('    return kshana_tlsconnect2(host, port, 0);')
         e('}')
         e('static long long kshana_tlssend(long long h, const char *data) {')
         e('    if (kshana_hush_flag) return (long long)strlen(data);')
@@ -6137,6 +6180,8 @@ class CodeGen:
         e('typedef int (*kshana_sql_finalize_fn)(void *);')
         e('typedef const char *(*kshana_sql_errmsg_fn)(void *);')
         e('typedef void (*kshana_sql_free_fn)(void *);')
+        e('typedef int (*kshana_sql_bind_fn)(void *, int, const char *, int, void *);')
+        e('typedef int (*kshana_sql_bcount_fn)(void *);')
         e('static void *kshana_sql_lib = NULL;')
         e('static int kshana_sql_tried = 0;')
         e('static kshana_sql_open_fn ks_sqlite3_open = NULL;')
@@ -6149,6 +6194,8 @@ class CodeGen:
         e('static kshana_sql_finalize_fn ks_sqlite3_finalize = NULL;')
         e('static kshana_sql_errmsg_fn ks_sqlite3_errmsg = NULL;')
         e('static kshana_sql_free_fn ks_sqlite3_free = NULL;')
+        e('static kshana_sql_bind_fn ks_sqlite3_bind_text = NULL;')
+        e('static kshana_sql_bcount_fn ks_sqlite3_bind_parameter_count = NULL;')
         e('static void *kshana_sql_dbs[64];')
         e('static int kshana_sql_load(void) {')
         e('    if (kshana_sql_lib) return 1;')
@@ -6172,6 +6219,8 @@ class CodeGen:
         e('    ks_sqlite3_finalize = (kshana_sql_finalize_fn)dlsym(kshana_sql_lib, "sqlite3_finalize");')
         e('    ks_sqlite3_errmsg = (kshana_sql_errmsg_fn)dlsym(kshana_sql_lib, "sqlite3_errmsg");')
         e('    ks_sqlite3_free = (kshana_sql_free_fn)dlsym(kshana_sql_lib, "sqlite3_free");')
+        e('    ks_sqlite3_bind_text = (kshana_sql_bind_fn)dlsym(kshana_sql_lib, "sqlite3_bind_text");')
+        e('    ks_sqlite3_bind_parameter_count = (kshana_sql_bcount_fn)dlsym(kshana_sql_lib, "sqlite3_bind_parameter_count");')
         e('    if (!ks_sqlite3_open || !ks_sqlite3_exec || !ks_sqlite3_prepare_v2) {')
         e('        kshana_rt_sql_err = "libsqlite3 symbols missing";')
         e('        kshana_rt_file_err = kshana_rt_sql_err;')
@@ -6256,6 +6305,64 @@ class CodeGen:
         e('    kshana_rt_sql_err = "";')
         e('    return rows;')
         e('}')
+        e('/* Parameter binding: ? placeholders bound as TEXT via sqlite3_bind_text')
+        e('   (values never spliced into SQL -- injection-safe by construction). */')
+        e('static void *kshana_sql_prepare_p(void *db, const char *sql, kshana_arr_s *params) {')
+        e('    if (!ks_sqlite3_bind_text || !ks_sqlite3_bind_parameter_count) {')
+        e('        kshana_rt_sql_err = "libsqlite3 bind symbols missing"; return NULL;')
+        e('    }')
+        e('    void *stmt = NULL;')
+        e('    int rc = ks_sqlite3_prepare_v2(db, sql, -1, &stmt, NULL);')
+        e('    if (rc != 0 || !stmt) { kshana_sql_seterr(db); if (stmt) ks_sqlite3_finalize(stmt); return NULL; }')
+        e('    long long want = ks_sqlite3_bind_parameter_count(stmt);')
+        e('    long long have = params ? params->len : 0;')
+        e('    if (want != have) {')
+        e('        kshana_rt_sql_err = "sql params count mismatch (? placeholders vs params array)";')
+        e('        kshana_rt_file_err = kshana_rt_sql_err;')
+        e('        ks_sqlite3_finalize(stmt); return NULL;')
+        e('    }')
+        e('    for (long long k = 0; k < have; k++) {')
+        e('        const char *v = params->data[k] ? params->data[k] : "";')
+        e('        rc = ks_sqlite3_bind_text(stmt, (int)(k + 1), v, -1, (void *)-1);')
+        e('        if (rc != 0) { kshana_sql_seterr(db); ks_sqlite3_finalize(stmt); return NULL; }')
+        e('    }')
+        e('    return stmt;')
+        e('}')
+        e('static int kshana_sqlexecp(long long h, const char *sql, kshana_arr_s *params) {')
+        e('    if (kshana_hush_flag) return 1;')
+        e('    void *db = kshana_sql_at(h);')
+        e('    if (!db) { kshana_rt_sql_err = "invalid database handle"; return 0; }')
+        e('    void *stmt = kshana_sql_prepare_p(db, sql, params);')
+        e('    if (!stmt) return 0;')
+        e('    int rc;')
+        e('    while ((rc = ks_sqlite3_step(stmt)) == 100) { }')
+        e('    ks_sqlite3_finalize(stmt);')
+        e('    if (rc != 101) { kshana_sql_seterr(db); return 0; }')
+        e('    kshana_rt_sql_err = "";')
+        e('    return 1;')
+        e('}')
+        e('static kshana_arr_s *kshana_sqlqueryp(long long h, const char *sql, kshana_arr_s *params) {')
+        e('    kshana_arr_s *rows = kshana_arr_s_new();')
+        e('    void *db = kshana_sql_at(h);')
+        e('    if (!db) { kshana_rt_sql_err = "invalid database handle"; return rows; }')
+        e('    void *stmt = kshana_sql_prepare_p(db, sql, params);')
+        e('    if (!stmt) return rows;')
+        e('    int rc;')
+        e('    while ((rc = ks_sqlite3_step(stmt)) == 100) {')
+        e('        int cols = ks_sqlite3_column_count(stmt);')
+        e('        kshana_sb b = {0, 0, 0};')
+        e('        for (int c = 0; c < cols; c++) {')
+        e('            if (c) kshana_sb_putc(&b, 9);')
+        e('            const unsigned char *t = ks_sqlite3_column_text(stmt, c);')
+        e('            if (t) kshana_sb_puts(&b, (const char *)t);')
+        e('        }')
+        e('        kshana_push_s(rows, kshana_sb_done(&b));')
+        e('    }')
+        e('    ks_sqlite3_finalize(stmt);')
+        e('    if (rc != 101) { kshana_sql_seterr(db); return kshana_arr_s_new(); }')
+        e('    kshana_rt_sql_err = "";')
+        e('    return rows;')
+        e('}')
         e('static int kshana_sqlclose(long long h) {')
         e('    void *db = kshana_sql_at(h);')
         e('    if (!db) return 0;')
@@ -6276,12 +6383,15 @@ class CodeGen:
         e('static long long kshana_tlsacceptt(long long h, long long ms) { (void)h; (void)ms; return kshana_tls_stub(); }')
         e('static long long kshana_tlsconnect(const char *host, long long port) { (void)host; (void)port; return kshana_tls_stub(); }')
         e('static long long kshana_tlsconnectv(const char *host, long long port) { (void)host; (void)port; return kshana_tls_stub(); }')
+        e('static long long kshana_tlsconnecti(const char *host, long long port) { (void)host; (void)port; return kshana_tls_stub(); }')
         e('static long long kshana_tlssend(long long h, const char *data) { (void)h; (void)data; return kshana_tls_stub(); }')
         e('static const char *kshana_tlsrecv(long long h, long long max) { (void)h; (void)max; kshana_tls_stub(); return ""; }')
         e('static int kshana_tlsclose(long long h) { (void)h; kshana_tls_stub(); return 0; }')
         e('static long long kshana_sqlopen(const char *path) { (void)path; kshana_rt_sql_err = "SQLite is not supported on Windows yet"; return -1; }')
         e('static int kshana_sqlexec(long long h, const char *sql) { (void)h; (void)sql; kshana_rt_sql_err = "SQLite is not supported on Windows yet"; return 0; }')
         e('static kshana_arr_s *kshana_sqlquery(long long h, const char *sql) { (void)h; (void)sql; kshana_rt_sql_err = "SQLite is not supported on Windows yet"; return kshana_arr_s_new(); }')
+        e('static int kshana_sqlexecp(long long h, const char *sql, kshana_arr_s *p) { (void)h; (void)sql; (void)p; kshana_rt_sql_err = "SQLite is not supported on Windows yet"; return 0; }')
+        e('static kshana_arr_s *kshana_sqlqueryp(long long h, const char *sql, kshana_arr_s *p) { (void)h; (void)sql; (void)p; kshana_rt_sql_err = "SQLite is not supported on Windows yet"; return kshana_arr_s_new(); }')
         e('static int kshana_sqlclose(long long h) { (void)h; return 0; }')
         e('#endif')
         e('/* ---- v6.9: string builder append, overflow checks, sorted/sortcmp,')
@@ -6386,31 +6496,64 @@ class CodeGen:
         e('typedef long long (*kshana_cmp_i_fn)(long long, long long);')
         e('typedef long long (*kshana_cmp_s_fn)(const char *, const char *);')
         e('typedef long long (*kshana_cmp_f_fn)(double, double);')
+        e('/* Stable merge sort O(n log n) comparator calls (v7; was insertion). */')
+        e('static void kshana_msort_i(long long *d, long long *tmp, long long lo, long long hi, kshana_cmp_i_fn cmp) {')
+        e('    if (hi - lo < 2) return;')
+        e('    long long mid = lo + (hi - lo) / 2;')
+        e('    kshana_msort_i(d, tmp, lo, mid, cmp);')
+        e('    kshana_msort_i(d, tmp, mid, hi, cmp);')
+        e('    long long a = lo, b = mid, k = lo;')
+        e('    while (a < mid && b < hi) tmp[k++] = cmp(d[a], d[b]) <= 0 ? d[a++] : d[b++];')
+        e('    while (a < mid) tmp[k++] = d[a++];')
+        e('    while (b < hi) tmp[k++] = d[b++];')
+        e('    for (long long j = lo; j < hi; j++) d[j] = tmp[j];')
+        e('}')
         e('static kshana_arr_i *kshana_sortcmp_i(kshana_arr_i *a, kshana_cmp_i_fn cmp) {')
-        e('    if (!a) return a;')
-        e('    for (long long i = 1; i < a->len; i++) {')
-        e('        long long v = a->data[i]; long long j = i - 1;')
-        e('        while (j >= 0 && cmp(a->data[j], v) > 0) { a->data[j + 1] = a->data[j]; j--; }')
-        e('        a->data[j + 1] = v;')
-        e('    }')
+        e('    if (!a || a->len < 2) return a;')
+        e('    long long *tmp = (long long *)malloc(sizeof(long long) * (size_t)a->len);')
+        e('    if (!tmp) return a;')
+        e('    kshana_msort_i(a->data, tmp, 0, a->len, cmp);')
+        e('    free(tmp);')
         e('    return a;')
+        e('}')
+        e('/* Stable merge sort O(n log n) comparator calls (v7; was insertion). */')
+        e('static void kshana_msort_s(const char * *d, const char * *tmp, long long lo, long long hi, kshana_cmp_s_fn cmp) {')
+        e('    if (hi - lo < 2) return;')
+        e('    long long mid = lo + (hi - lo) / 2;')
+        e('    kshana_msort_s(d, tmp, lo, mid, cmp);')
+        e('    kshana_msort_s(d, tmp, mid, hi, cmp);')
+        e('    long long a = lo, b = mid, k = lo;')
+        e('    while (a < mid && b < hi) tmp[k++] = cmp(d[a], d[b]) <= 0 ? d[a++] : d[b++];')
+        e('    while (a < mid) tmp[k++] = d[a++];')
+        e('    while (b < hi) tmp[k++] = d[b++];')
+        e('    for (long long j = lo; j < hi; j++) d[j] = tmp[j];')
         e('}')
         e('static kshana_arr_s *kshana_sortcmp_s(kshana_arr_s *a, kshana_cmp_s_fn cmp) {')
-        e('    if (!a) return a;')
-        e('    for (long long i = 1; i < a->len; i++) {')
-        e('        const char *v = a->data[i]; long long j = i - 1;')
-        e('        while (j >= 0 && cmp(a->data[j], v) > 0) { a->data[j + 1] = a->data[j]; j--; }')
-        e('        a->data[j + 1] = v;')
-        e('    }')
+        e('    if (!a || a->len < 2) return a;')
+        e('    const char * *tmp = (const char * *)malloc(sizeof(const char *) * (size_t)a->len);')
+        e('    if (!tmp) return a;')
+        e('    kshana_msort_s(a->data, tmp, 0, a->len, cmp);')
+        e('    free(tmp);')
         e('    return a;')
         e('}')
+        e('/* Stable merge sort O(n log n) comparator calls (v7; was insertion). */')
+        e('static void kshana_msort_f(double *d, double *tmp, long long lo, long long hi, kshana_cmp_f_fn cmp) {')
+        e('    if (hi - lo < 2) return;')
+        e('    long long mid = lo + (hi - lo) / 2;')
+        e('    kshana_msort_f(d, tmp, lo, mid, cmp);')
+        e('    kshana_msort_f(d, tmp, mid, hi, cmp);')
+        e('    long long a = lo, b = mid, k = lo;')
+        e('    while (a < mid && b < hi) tmp[k++] = cmp(d[a], d[b]) <= 0 ? d[a++] : d[b++];')
+        e('    while (a < mid) tmp[k++] = d[a++];')
+        e('    while (b < hi) tmp[k++] = d[b++];')
+        e('    for (long long j = lo; j < hi; j++) d[j] = tmp[j];')
+        e('}')
         e('static kshana_arr_f *kshana_sortcmp_f(kshana_arr_f *a, kshana_cmp_f_fn cmp) {')
-        e('    if (!a) return a;')
-        e('    for (long long i = 1; i < a->len; i++) {')
-        e('        double v = a->data[i]; long long j = i - 1;')
-        e('        while (j >= 0 && cmp(a->data[j], v) > 0) { a->data[j + 1] = a->data[j]; j--; }')
-        e('        a->data[j + 1] = v;')
-        e('    }')
+        e('    if (!a || a->len < 2) return a;')
+        e('    double *tmp = (double *)malloc(sizeof(double) * (size_t)a->len);')
+        e('    if (!tmp) return a;')
+        e('    kshana_msort_f(a->data, tmp, 0, a->len, cmp);')
+        e('    free(tmp);')
         e('    return a;')
         e('}')
         e('/* JSON parsed handle: validate once, look up many times. */')
@@ -8075,8 +8218,10 @@ class CodeGen:
                     "sqlopen", "sqlclose", "sqlerr"):
             return f"kshana_{name}({', '.join(args)})"
         if name in ("awaitts", "tlsacceptt", "tlsconnect", "tlsconnectv",
-                    "tlssend", "tlsrecv", "sqlexec", "sqlquery"):
+                    "tlsconnecti", "tlssend", "tlsrecv", "sqlexec", "sqlquery"):
             return f"kshana_{name}({args[0]}, {args[1]})"
+        if name in ("sqlexecp", "sqlqueryp"):
+            return f"kshana_{name}({args[0]}, {args[1]}, {args[2]})"
         if name == "tlslisten":
             return f"kshana_tlslisten({args[0]}, {args[1]}, {args[2]})"
         if name == "hreq":
@@ -8226,7 +8371,9 @@ def _fmt_expr(expr, parent_prec=0) -> str:
         if expr.op == "**":  # right-associative
             text = f"{_fmt_expr(expr.left, 8)}**{_fmt_expr(expr.right, 7)}"
         else:
-            text = (f"{_fmt_expr(expr.left, prec)}{expr.op}"
+            # "||" needs spaces: |a|||b| would re-lex as length bars.
+            op = " || " if expr.op == "||" else expr.op
+            text = (f"{_fmt_expr(expr.left, prec)}{op}"
                     f"{_fmt_expr(expr.right, prec + 1)}")
         return f"({text})" if prec < parent_prec else text
     raise AssertionError(f"cannot format {expr!r}")
@@ -9384,13 +9531,20 @@ def build(source_path: Path, output: Optional[Path] = None,
 
 
 def _emit_error(exc: KshanaError, json_errors: bool) -> None:
+    errors = getattr(exc, "errors", [exc])
     if json_errors:
-        print(json.dumps({"ok": False, "error": exc.to_dict()}, ensure_ascii=False),
-              file=sys.stderr)
+        # "error" (first) kept for backward compat; "errors" is the full
+        # v7 multi-error list.
+        print(json.dumps({"ok": False, "error": errors[0].to_dict(),
+                          "errors": [e.to_dict() for e in errors]},
+                         ensure_ascii=False), file=sys.stderr)
     else:
-        print(str(exc), file=sys.stderr)
-        if exc.hint:
-            print(f"  hint: {exc.hint}", file=sys.stderr)
+        for e in errors:
+            print(str(e), file=sys.stderr)
+            if e.hint:
+                print(f"  hint: {e.hint}", file=sys.stderr)
+        if len(errors) > 1:
+            print(f"  ({len(errors)} errors)", file=sys.stderr)
 
 
 LSP_BUILTIN_DOCS = [
@@ -9584,7 +9738,8 @@ LSP_BUILTIN_DOCS = [
     ('tlslisten', 'tlslisten(port,cert,key):i — TLS server handle (PEM files), -1+tlserr()'),
     ('tlsaccept', 'tlsaccept(srv):i — accept TLS client (blocks), handle or -1'),
     ('tlsacceptt', 'tlsacceptt(srv,ms):i — accept TLS client with timeout'),
-    ('tlsconnect', 'tlsconnect(host,port):i — TLS connect (no cert verify), handle or -1'),
+    ('tlsconnect', 'tlsconnect(host,port):i — TLS connect, CA+hostname verify by default (v7), handle or -1'),
+    ('tlsconnecti', 'tlsconnecti(host,port):i — TLS connect WITHOUT cert verify (explicit insecure, self-signed dev only)'),
     ('tlsconnectv', 'tlsconnectv(host,port):i — TLS connect with CA+hostname verify'),
     ('tlssend', 'tlssend(h,data):i — send over TLS, bytes or -1'),
     ('tlsrecv', 'tlsrecv(h,max):s — receive over TLS, "" on close/error'),
@@ -9594,6 +9749,8 @@ LSP_BUILTIN_DOCS = [
     ('sqlopen', 'sqlopen(path):i — open SQLite db (":memory:" ok), -1+sqlerr()'),
     ('sqlexec', 'sqlexec(db,sql):b — execute SQL statement(s)'),
     ('sqlquery', 'sqlquery(db,sql):as — rows, columns tab-joined'),
+    ('sqlexecp', 'sqlexecp(db,sql,params:as):b — execute with ? param binding (injection-safe)'),
+    ('sqlqueryp', 'sqlqueryp(db,sql,params:as):as — query with ? param binding'),
     ('sqlclose', 'sqlclose(db):b — close SQLite db'),
     ('sqlerr', 'sqlerr():s — last SQLite error, "" when ok'),
 ]
@@ -9659,10 +9816,10 @@ def _lsp_diags(uri: str, text: str) -> list:
     try:
         _program, analyzer = analyze(text, path)
     except KshanaError as exc:
-        message = exc.message
-        if exc.hint:
-            message += " — hint: " + exc.hint
-        return [_lsp_diag(exc.line, exc.col, 1, message, exc.code)]
+        return [_lsp_diag(e.line, e.col, 1,
+                          e.message + (" — hint: " + e.hint if e.hint else ""),
+                          e.code)
+                for e in getattr(exc, "errors", [exc])]
     return [_lsp_diag(w["line"], w["col"], 2, w["message"], w["code"])
             for w in analyzer.warnings]
 

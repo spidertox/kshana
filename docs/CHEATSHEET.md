@@ -1,6 +1,6 @@
 # KSHANA Cheatsheet (one page)
 
-Canonical syntax, v6.9.0 — for AI agents generating KSHANA.
+Canonical syntax, v7.0.0 — for AI agents generating KSHANA.
 Symbols in depth: [SYMBOLS.md](SYMBOLS.md) · Learn it: [TUTORIAL.md](TUTORIAL.md) ·
 Full spec: `SPEC.md` in the repo (github.com/spidertox/kshana).
 
@@ -149,11 +149,11 @@ tasks:aTask:=[Task{"a",true}]   # array of structs
 | Futures | `fut(f,arg):ui` `await(f):i` (consumes) `awaitt(f,ms):ai` `[1,v]`/`[0,0]` `futdone(f):b` `futall(fs:aui):ai` `futrace(fs:aui):i` — over `spn` threads |
 | String futures | `futs(f,arg):us` `awaits(f):s` (consumes) `awaitts(f,ms):as` `["1",v]`/`["0",""]` `futdone(f):b` (ui/us) `futsall(fs:aus):as` `futsrace(fs:aus):s` — parallel HTTP: `examples/async_http.ksh` |
 | HTTP | `hget(url):s` `hpost(url,body):s` `hgeth/hposth(url[,body],headers:as):s` `hhead(url):s` `hreq(method,url,body,headers:as):s` — curl, `""`+`fe()` on error |
-| TLS | `tlslisten(port,cert,key):i` `tlsaccept/tlsacceptt(srv[,ms]):i` `tlsconnect(host,port):i` (no verify) `tlsconnectv(host,port):i` (CA+hostname) `tlssend(h,s):i` `tlsrecv(h,max):s` `tlsclose(h):b` `tlsport(h):i` `tlserr():s` — libssl via dlopen, -1+`tlserr()`; `examples/tls_echo.ksh` |
-| SQLite | `sqlopen(path):i` (`":memory:"` ok) `sqlexec(db,sql):b` `sqlquery(db,sql):as` rows tab-joined `sqlclose(db):b` `sqlerr():s` — libsqlite3 via dlopen; no param binding, escape values; pure-KSHANA KV: `stdlib/kkv.ksh` |
+| TLS | `tlslisten(port,cert,key):i` `tlsaccept/tlsacceptt(srv[,ms]):i` `tlsconnect(host,port):i` (CA+hostname verify, default since v7) `tlsconnectv` alias `tlsconnecti(host,port):i` (explicit insecure) `tlssend(h,s):i` `tlsrecv(h,max):s` `tlsclose(h):b` `tlsport(h):i` `tlserr():s` — libssl via dlopen, -1+`tlserr()`; `examples/tls_echo.ksh` |
+| SQLite | `sqlopen(path):i` (`":memory:"` ok) `sqlexec(db,sql):b` `sqlquery(db,sql):as` rows tab-joined `sqlexecp(db,sql,params:as):b` `sqlqueryp(db,sql,params:as):as` `?` param binding (injection-safe) `sqlclose(db):b` `sqlerr():s` — libsqlite3 via dlopen; pure-KSHANA KV: `stdlib/kkv.ksh` |
 | Assert/test | `assert(cond):b` `assertm(cond,msg):b` — catchable R112; `kshana test` discovery |
 | Generics | `$id<T>(x:T):T` return-context inference (`xs:as:=empty()`); method `$Point.pick<T>(v:T):T`; struct `%Box<T>{v:T}` + `$Box<T>.get():T`, `Box{42}`/`Box<s>`/`aBox<i>` |
-| Sort/JSON handle | `sorted(a)` copy (ai/af/as/ab) `sortcmp(a,cmp)` in-place `$cmp(x,y):i` returns a; `jparse(json):i` handle `jgeth(h,path):s` `jfree(h):b` |
+| Sort/JSON handle | `sorted(a)` copy (ai/af/as/ab) `sortcmp(a,cmp)` in-place stable merge sort `$cmp(x,y):i` returns a; `jparse(json):i` handle `jgeth(h,path):s` `jfree(h):b` |
 | UTF-8 | `ulen(s):i` codepoints (not bytes) `uat(s,i):s` `ucode(s,i):i` (-1 OOB) `uchr(cp):s` `uslice(s,lo,hi):s` `uvalid(s):b` — Hindi text counts correctly |
 | Dry-run | `hush(b):b` suppress `!`/`out`/`err` + side-effect builtins no-op; returns previous (REPL replay uses it) |
 
@@ -177,6 +177,9 @@ kjstringify/kjesc`, constructors `kjint/kjstrv/kjarrv/kjobjv/…`,
 methods `.get/.str/.num/.keys/.stringify/.isok`); kind -1 = error.
 ~13x slower than the C JSON builtins, numbers normalized (`2.50`→`2.5`).
 `kstr`: `kslev ksslug kswords kswrap kscenter kstrunc ksrevwords`.
+`kbig` (`stdlib/kbig.ksh`, v7.0): bigint as decimal string —
+`kbadd/kbsub/kbmul/kbneg/kbabs/kbcmp/kbpow(a,n)/kbfact(n)/kbvalid`
+(no division yet).
 Details: `docs/RUNTIME-KSHANA.md`.
 
 ## Errors (stable codes, `--json-errors` for repair loops)
@@ -194,7 +197,7 @@ catchable with `??{ }:{ }` and always carry a `"stack"` in JSON.
 Warnings: `W201` unused var · `W202` unused function · `W203` missing return ·
 `W204` unreachable · `W205` shadows global.
 
-## Honest limitations (v6.9.0)
+## Honest limitations (v7.0.0)
 
 No classes/class inheritance (embedding + interfaces instead) or
 lambdas. Sockets are TCP/text only (POSIX; Windows stubs return -1 +
@@ -208,9 +211,13 @@ generics infer type arguments syntactically + expected-type context
 (annotate to help), uninstantiated templates are not type-checked,
 bare `Box` without `<...>` is not a complete type. TLS/SQLite load
 libssl/libsqlite3 via dlopen at runtime (missing lib = error-as-value;
-Windows stubs unsupported); `tlsconnect` does not verify certs
-(`tlsconnectv` does); SQLite has no parameter binding (escape
-values yourself), query rows are tab-joined text. Coverage is
+Windows stubs unsupported); `tlsconnect` verifies certs by default
+(`tlsconnecti` is the explicit insecure opt-out); SQLite param
+binding binds TEXT only (`?` placeholders), query rows are tab-joined
+text. Multi-error reporting caps at 20 errors; parse/collect-phase
+errors are still single, and the two compilers may report different
+counts (first error identical). Bigint (`stdlib/kbig.ksh`) has no
+division yet. Coverage is
 statement-line, not branch; profiling is inclusive time (recursion
 accumulates, `exit()` may omit main total). Interface signature match
 is exact types; no conversion between different interfaces. Maps have

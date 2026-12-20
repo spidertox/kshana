@@ -119,8 +119,8 @@ srv:=tlslisten(0,cert,key)
 port:=tlsport(srv)
 $serve(h:i):i{c:=tlsacceptt(h,5000);req:=tlsrecv(c,4096);tlssend(c,&quot;echo:&quot;+req);tlsclose(c);^|req|}
 sf:=fut(serve,srv)
-cli:=tlsconnect(&quot;127.0.0.1&quot;,port)
-?cli&lt;0{!&quot;tlsconnect failed:&quot;,tlserr();^^1}
+cli:=tlsconnecti(&quot;127.0.0.1&quot;,port)  # self-signed cert: explicit insecure (v7 verify-by-default)
+?cli&lt;0{!&quot;tlsconnecti failed:&quot;,tlserr();^^1}
 tlssend(cli,&quot;namaste TLS&quot;)
 !tlsrecv(cli,4096)
 tlsclose(cli)
@@ -267,6 +267,20 @@ sqlexec(db,&quot;insert into t values(1,&#x27;namaste&#x27;),(2,&#x27;duniya&#x2
 sqlclose(db)
 assertm(1+1==2,&quot;math theek hai&quot;)
 !&quot;v6.8 ok&quot;
+</code></pre>
+<h2>v70.ksh</h2>
+<p>KSHANA v7.0 demo: SQLite ? param binding, sortcmp merge sort, bigint.</p>
+<pre><code># KSHANA v7.0 demo: SQLite ? param binding, sortcmp merge sort, bigint.
+&amp;&quot;../stdlib/kbig.ksh&quot;
+$desc(a:i,b:i):i{^b-a}
+a:=[3,1,2]
+!sorted(a),sortcmp(a,desc)
+db:=sqlopen(&quot;:memory:&quot;)
+sqlexec(db,&quot;create table t(name text,n text)&quot;)
+sqlexecp(db,&quot;insert into t values(?,?)&quot;,[&quot;x&#x27;); drop table t;--&quot;,&quot;42&quot;])
+!sqlqueryp(db,&quot;select name,n from t where n=?&quot;,[&quot;42&quot;])
+!kbpow(&quot;2&quot;,200)
+# tlsconnect verifies certs by default now; tlsconnecti = insecure opt-out.
 </code></pre>
 <h2>webserver.ksh</h2>
 <p>KSHANA v6.7 web server: asal TCP socket par HTTP/1.1 jawab.</p>

@@ -10,6 +10,35 @@ before that), so early entries summarize what those documents record
 rather than quoting per-commit history. Dates are given only where the
 project record states them.
 
+## [7.0.0] - 2026-12-20
+
+Multi-error reporting, safe TLS default (breaking), SQLite param
+binding, merge-sort `sortcmp`, bigint stdlib, playground sync,
+benchmark refresh. Both compilers, fixpoint intact.
+Full notes: `docs/releases/v7.0.0.md`.
+
+### Breaking
+- `tlsconnect` verifies CA + hostname by default (like
+  `tlsconnectv`, kept as alias); old no-verify behaviour is now
+  `tlsconnecti` (explicit insecure).
+
+### Added
+- Multi-error analyzer reporting (up to 20, statement recovery):
+  text list, `--json-errors` `errors:[...]` (`error` kept), LSP
+  diagnostics list.
+- `sqlexecp(db,sql,params:as)` / `sqlqueryp(db,sql,params:as)` —
+  SQLite `?` parameter binding (injection-safe).
+- `stdlib/kbig.ksh` bigint (add/sub/mul/cmp/pow/fact; no division).
+- Playground: `sorted`, `sortcmp`, generics subset, bool docs sync.
+- Canonical test 43, `tests-symbol/run_v70_tests.py` (18 checks,
+  both compilers), `bench/builder.ksh`, `bench/sortcmp.ksh`.
+
+### Fixed
+- `sortcmp` stable merge sort O(N log N) (was insertion O(N^2)).
+- Formatter `|a| || ...` spacing (emitted unlexable `|||`) — both.
+- Self-hosted analyzer: generic method on generic struct
+  (`$Box<T>.pick<U>`) expands again (missing `*` global decl).
+
 ## [6.9.0] - 2026-12-20
 
 External AI testing report: all P0-P3 items verified against v6.8.0,

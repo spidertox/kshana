@@ -269,10 +269,11 @@ futures agents already know and make parallel HTTP a three-liner
 (`examples/async_http.ksh`); `hreq` covers any method/headers. TLS
 and SQLite are error-as-value with `tlserr()`/`sqlerr()`, loaded via
 dlopen so generated C never gains a link dependency and a missing
-library degrades to -1, not a build failure; `tlsconnect` skips cert
-verification (dev), `tlsconnectv` verifies CA + hostname — agents
-must pick deliberately. SQLite has no parameter binding: escape
-values. `assert`/`assertm` + `kshana test` discovery give agents a
+library degrades to -1, not a build failure; since v7.0 `tlsconnect`
+verifies CA + hostname by default and the insecure path must be
+spelled `tlsconnecti` — the safe choice is the short name. SQLite
+`sqlexecp`/`sqlqueryp` bind `?` parameters, so agents never splice
+values into SQL. `assert`/`assertm` + `kshana test` discovery give agents a
 verify loop inside the language; `kshana prof`/`--coverage` report
 calls+inclusive ms and statement-line coverage on stderr. Full
 semantics: SPEC.md section 16.
@@ -289,3 +290,14 @@ catchable R113; `--release` is fast + unchecked indexing (OOB UB).
 handle avoids revalidating JSON per lookup; HTTP bodies ride curl
 stdin, not argv. W201 lines are real, `_` discards. Full semantics:
 SPEC.md section 17.
+
+## v7.0 additions (multi-error, safe defaults)
+
+Compile errors are now a list: the analyzer recovers per statement
+and `--json-errors` returns `errors:[...]` (first error also in
+`error` for compatibility), so an agent fixes every problem in one
+retry instead of one compile per error. `tlsconnect` verifies
+certificates by default (breaking; `tlsconnecti` = explicit
+insecure). `sortcmp` is a stable merge sort. `stdlib/kbig.ksh` adds
+pure-KSHANA bigint (add/sub/mul/cmp/pow/fact; no division yet).
+Full semantics: SPEC.md section 18.

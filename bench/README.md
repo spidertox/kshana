@@ -1,7 +1,7 @@
 # KSHANA benchmarks
 
-Public benchmark suite: `fib35`, `sort`, `json`, `string`, `thread`,
-`loop` (`.ksh` sources in this directory). The runner builds each program
+Public benchmark suite: `fib35`, `sort`, `json`, `string`, `builder`,
+`sortcmp`, `thread`, `loop` (`.ksh` sources in this directory). The runner builds each program
 once, verifies its output, times the native binary, and prints a
 Markdown table. Python equivalents are timed where the same algorithm
 exists in plain CPython.
@@ -11,17 +11,19 @@ python3 bench/run_bench.py            # gcc (default CC)
 python3 bench/run_bench.py --cc clang # clang/LLVM backend via C
 ```
 
-## Results (v6.6.0, linux-x86_64, gcc, min/median of 5)
+## Results (v7.0.0, linux-x86_64, gcc, min/median of 5)
 
 | benchmark | workload | compile (ms) | kshana best (ms) | kshana median (ms) | python best (ms) | speedup |
 |---|---|---:|---:|---:|---:|---:|
-| fib35 | fib(35) recursion | 529 | 76.1 | 78.6 | 1,590 | 21x |
-| fib35 `--fast` | fib(35), approximate trace | — | 24.4 | 24.9 | 1,590 | 65x |
-| sort | sort 200k ints + checksum | 567 | 44.4 | 45.8 | — | — |
-| json | 20k x jget/jkeys on one doc | 648 | 72.2 | 73.2 | 230 | 3.19x |
-| string | join 10k parts, 100x split+count | 636 | 52.2 | 53.9 | 68 | 1.31x |
-| thread | 8 threads x sum loop (spn/join) | 570 | 73.2 | 107.3 | — | — |
-| loop | sum 1..100,000,000 loop | 476 | 0.9 | 1.0 | 9,910 | 10,622x |
+| fib35 | fib(35) recursion | 490 | 76.6 | 79.4 | 1,599 | 21x |
+| fib35 `--fast` | fib(35), approximate trace | — | 24.5 | 24.7 | 1,599 | 65x |
+| sort | sort 200k ints + checksum | 645 | 45.0 | 45.6 | — | — |
+| json | 20k x jget/jkeys on one doc | 673 | 74.8 | 80.2 | 234 | 3.12x |
+| string | join 10k parts, 100x split+count | 558 | 47.6 | 49.0 | 69 | 1.44x |
+| builder | 100k owned `s+=x` concats (string builder) | 501 | 2.1 | 2.1 | 199 | 94x |
+| sortcmp | sortcmp 200k reversed ints (merge sort) | 620 | 13.5 | 14.3 | — | — |
+| thread | 8 threads x sum loop (spn/join) | 599 | 43.2 | 100.5 | — | — |
+| loop | sum 1..100,000,000 loop | 479 | 0.8 | 1.0 | 9,519 | 11,287x |
 
 Honest notes:
 
@@ -41,8 +43,16 @@ Honest notes:
   ~52 ms, 1.31x CPython.
 - `json`: `jget`/`jkeys` re-parse the document per call; the Python
   equivalent also `json.loads()` inside the loop (3 parses/iteration).
-- `sort`/`thread` have no Python column: the RNG sequence and the GIL
-  make a same-algorithm comparison meaningless.
+- `sort`/`thread`/`sortcmp` have no Python column: the RNG sequence and
+  the GIL make a same-algorithm comparison meaningless.
+- `builder` (new in v7.0.0 suite, builder itself v6.9.0): 100k owned
+  `s += "x"` concats in ~2 ms via the capacity-doubling string builder;
+  before v6.9.0 this shape was O(N^2) (~17.9 s measured then). CPython
+  `s += 'x'` in a loop is 199 ms here (its own in-place optimization
+  does not apply across this loop shape in this build).
+- `sortcmp` (merge sort since v7.0.0): 200k reversed ints with a user
+  comparator in ~13.5 ms; the v6.9.0 insertion sort was O(N^2)
+  comparator calls on this input.
 
 ## Compiler speed (v6.4.0)
 

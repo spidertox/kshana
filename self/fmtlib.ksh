@@ -78,7 +78,7 @@ inner:=fmtexpr(kidat(n,0),7)
 p:=prec(nv[n])
 ?nv[n]=="**"{
 txt:=fmtexpr(kidat(n,0),8)+"**"+fmtexpr(kidat(n,1),7)
-}:{txt:=fmtexpr(kidat(n,0),p)+nv[n]+fmtexpr(kidat(n,1),p+1)}
+}:{op:=nv[n];?op=="||"{op:=" || "};txt:=fmtexpr(kidat(n,0),p)+op+fmtexpr(kidat(n,1),p+1)}
 ?p<pp{^"("+txt+")"}
 ^txt
 }

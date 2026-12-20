@@ -4,6 +4,5 @@ __pycache__/
 *.out
 demo
 myapp
-*.c.orig
-.DS_Store
 kshana-bin
+.DS_Store

@@ -28,6 +28,8 @@ EXPECTED = {
     "string": "98889 2000000",
     "thread": "1989994892",
     "loop": "5000000050000000",
+    "builder": "100000",
+    "sortcmp": "200000 1 99860",
 }
 DESCR = {
     "fib35": "fib(35) recursion",
@@ -36,6 +38,8 @@ DESCR = {
     "string": "join 10k parts, 100x split+count",
     "thread": "8 threads x sum loop (spn/join)",
     "loop": "sum 1..100,000,000 loop",
+    "builder": "100k owned s+=x concats (string builder)",
+    "sortcmp": "sortcmp 200k reversed ints (merge sort)",
 }
 PY_EQUIV = {
     "fib35": "def fib(n):\n    return n if n < 2 else fib(n-1)+fib(n-2)\nprint(fib(35))",
@@ -52,6 +56,7 @@ PY_EQUIV = {
                "for _ in range(100):\n    t+=len(s.split(',')); t+=s.count('item-')\n"
                "print(len(s),t)"),
     "loop": "total=0\nfor i in range(1,100000001):\n    total+=i\nprint(total)",
+    "builder": "s=''\nfor k in range(100000):\n    s+='x'\nprint(len(s))",
 }
 
 
@@ -74,7 +79,7 @@ def main():
     args = ap.parse_args()
     rows = []
     with tempfile.TemporaryDirectory() as td:
-        for name in ["fib35", "sort", "json", "string", "thread", "loop"]:
+        for name in ["fib35", "sort", "json", "string", "builder", "sortcmp", "thread", "loop"]:
             binary = Path(td) / name
             build_cmd = [sys.executable, str(ROOT / "bootstrap" / "compiler.py"),
                          "build", str(BENCH / f"{name}.ksh"),

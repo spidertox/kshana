@@ -59,6 +59,11 @@ const CASES = [
   ["json", "j:=\"{\\\"a\\\":[1,2]}\";!js(j),jget(j,\"a.1\"),jkeys(j),jobj([\"x\"],[\"1\"])",
    "true 2 [\"a\"] {\"x\":1}\n"],
   ["power-intdiv", "!2**10,-2**2,7/2,7.0/2", "1024 -4 3 3.5\n"],
+  ["bool-true-false", "!true,false,sach,jhooth", "true false true false\n"],
+  ["sorted-sortcmp", "$desc(a:i,b:i):i{^b-a}\na:=[3,1,2];!sorted(a),a;!sortcmp(a,desc),a",
+   "[1, 2, 3] [3, 1, 2]\n[3, 2, 1] [3, 2, 1]\n"],
+  ["generics-subset", "$id<T>(x:T):T{^x}\n$first<T>(a:aT):T{^a[0]}\n%Box<T>{v:T}\n$Box<T>.get():T{^self.v}\nb:Box<i>:=Box{42};!id(7),id(\"s\"),first([9,8]),b.get()",
+   "7 s 9 42\n"],
   ["exit-code", "!\"hi\";^^3", "hi\n", 3],
 ];
 for (const [name, src, exp, code] of CASES) check("case " + name, () => {

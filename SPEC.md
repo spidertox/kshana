@@ -1,4 +1,4 @@
-# Kshana Language Specification v6.9
+# Kshana Language Specification v7.0
 
 **KSHANA is a programming language designed exclusively for AI coding agents.**
 Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):
@@ -892,15 +892,19 @@ C/KSHANA runtime boundary: `docs/RUNTIME-KSHANA.md` and
   (libssl.so.3/.so/.1.1/.dylib), no link-time dependency, missing
   library is -1/`""`/`false` + `tlserr()` (mirrored to `fe()`).
   `tlslisten(port,cert_pem,key_pem):i`, `tlsaccept/tlsacceptt`,
-  `tlsconnect` (no certificate verification), `tlsconnectv`
-  (default CA paths, peer + hostname verification), `tlssend`,
+  `tlsconnect`/`tlsconnectv` (default CA paths, peer + hostname
+  verification — verify-by-default since v7.0), `tlsconnecti`
+  (explicit insecure opt-out, self-signed dev servers only), `tlssend`,
   `tlsrecv`, `tlsclose`, `tlsport`, `tlserr`. 64 handle slots.
   `hush(true)` opens nothing.
 - SQLite (POSIX; Windows stubs error): libsqlite3 via dlopen
   (libsqlite3.so.0/.so/.dylib). `sqlopen(path):i` (`":memory:"`),
   `sqlexec(db,sql):b`, `sqlquery(db,sql):as` (tab-joined text rows,
-  NULL = ""), `sqlclose`, `sqlerr`. No parameter binding — callers
-  escape values. 64 handle slots. `stdlib/kkv.ksh` is a pure-KSHANA
+  NULL = ""), `sqlclose`, `sqlerr`. Parameter binding (v7.0):
+  `sqlexecp(db,sql,params:as):b` / `sqlqueryp(db,sql,params:as):as`
+  bind `?` placeholders as TEXT via `sqlite3_bind_text` — values are
+  never spliced into SQL (injection-safe); placeholder/param count
+  mismatch is `false`/`[]` + `sqlerr()`. 64 handle slots. `stdlib/kkv.ksh` is a pure-KSHANA
   file-backed KV store needing no library.
 - `assert(cond):b` / `assertm(cond,msg):b`: false raises catchable
   `R112` with the message (`ex()`); no-op under `hush(true)`.
@@ -947,3 +951,28 @@ C/KSHANA runtime boundary: `docs/RUNTIME-KSHANA.md` and
   `_` is a discard variable that never warns; top-level loop
   counters do not trigger W205. Build/run temp files are always
   cleaned up (binary cache excluded).
+
+## 18. v7.0 additions — multi-error, safe defaults, merge sort, bigint
+
+- **Multi-error reporting**: the analyzer recovers at statement
+  boundaries and reports up to 20 errors in one pass (deduplicated).
+  Text output lists every error with its hint plus `(N errors)`;
+  `--json-errors` emits `{"ok":false,"error":{...first...},
+  "errors":[{...},...]}` (`error` kept for backward compatibility).
+  LSP publishDiagnostics carries all of them. Parse errors and
+  collect-phase errors (duplicate definitions, struct/interface
+  problems) are still single. The two compilers may report different
+  counts (the self-hosted analyzer also continues inside a statement);
+  the first error is the same.
+- **TLS verify by default (breaking)**: `tlsconnect` now verifies CA
+  + hostname like `tlsconnectv` (kept as an alias). The old
+  no-verify behaviour is `tlsconnecti` — explicit insecure opt-out.
+- **SQLite parameter binding**: `sqlexecp`/`sqlqueryp` (section 16).
+- **`sortcmp` is a stable merge sort**: O(N log N) comparator calls
+  (was insertion sort). Equal elements keep their relative order.
+- **Bigint stdlib**: `stdlib/kbig.ksh` (pure KSHANA, decimal-string
+  representation, base-1e9 limbs): `kbadd/kbsub/kbmul/kbneg/kbabs/
+  kbcmp/kbpow(a,n:i)/kbfact(n)/kbvalid`. No division yet.
+- **Playground** synced: bool prints `true`/`false`, `sorted`,
+  `sortcmp`, generic function/struct syntax subset (type arguments
+  parsed; the interpreter is dynamic).

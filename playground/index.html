@@ -28,7 +28,7 @@
 <body>
 <header>
   <h1>KSHANA <span>playground</span></h1>
-  <div class="sub">Symbol language for AI coding agents — v6.9.0 subset, runs entirely in your browser. Ctrl+Enter to run.</div>
+  <div class="sub">Symbol language for AI coding agents — v7.0.0 subset, runs entirely in your browser. Ctrl+Enter to run.</div>
 </header>
 <main>
   <section>
@@ -65,7 +65,7 @@
     type; implements-clause not verified here), Result <code>ok/bad/orelse/map/then/must</code>,
     nested arrays, string-key maps, pattern match <code>?=</code>, try/catch
     <code>??{}:{}</code> + <code>thr/ex</code>, <code>**</code>, for-range/for-each/while,
-    print/break/continue/exit, higher-order <code>map/flt/red</code>, and the pure
+    print/break/continue/exit, higher-order <code>map/flt/red/sortcmp</code>, <code>sorted</code>, generic functions/structs subset (<code>$id&lt;T&gt;(x:T):T</code>, <code>%Box&lt;T&gt;</code> — type args parsed, dynamic here), and the pure
     builtins (math, string, JSON <code>js/jget/jnum/jarr/jkeys/jesc/jobj</code>,
     base64/hex, char, path-string ops, seeded random, time).
     <b>Not supported here</b> (use the real compiler): modules <code>&amp;"..."</code>,
@@ -73,7 +73,7 @@
     SHA-256/MD5, type checking and the canonical verifier. Regex uses the JS
     RegExp dialect, not POSIX ERE. Semantics follow SPEC.md where the subset
     overlaps (int division truncates, negative index from the end, bool prints
-    <code>sach</code>/<code>jhooth</code>, struct assignment copies), but error
+    <code>true</code>/<code>false</code> (input <code>sach</code>/<code>jhooth</code> bhi chalta hai), struct assignment copies), but error
     messages and edge cases may differ from the compiler. Tests:
     <code>node playground/test_playground.js</code>.
   </div>
@@ -151,8 +151,18 @@ function kshanaParse(src){
   const skipSep=()=>{while(peek().t==="nl"||isSym(";"))p++;};
   const skipNl=()=>{while(peek().t==="nl")p++;};
   const TYPE_RE=/^(a|m|r)*([ifsbv]|[A-Z][A-Za-z0-9_]*)$/;
+  function skipTypeArgs(){ // <T> / <i> / <Box<s>> — parsed, dynamic subset
+    if(!isSym("<"))return;
+    // Guard vs comparison a<b: only type args when <Name...> is followed
+    // by ( or { (call/construct) or the caller is a definition site.
+    let d=0;
+    while(peek().t!=="eof"){const t=next();
+      if(t.t==="sym"&&t.v==="<")d++;
+      else if(t.t==="sym"&&t.v===">"){d--;if(d===0)return;}
+      else if(t.t==="sym"&&t.v===">>"){d-=2;if(d<=0)return;}}
+    err(peek(),"expected '>' after type arguments");}
   function maybeType(){ // ':' type — only when the name after ':' is type-shaped
-    if(isSym(":")&&peek(1).t==="name"&&TYPE_RE.test(peek(1).v)){const t=peek(1).v;p+=2;return t;} return null;}
+    if(isSym(":")&&peek(1).t==="name"&&TYPE_RE.test(peek(1).v)){const t=peek(1).v;p+=2;skipTypeArgs();return t;} return null;}
 
   function parseProgram(){const body=[];skipSep();
     while(peek().t!=="eof"){body.push(parseStmt());skipSep();}
@@ -176,7 +186,7 @@ function kshanaParse(src){
         skipSep();if(isSym(",")){next();skipSep();}}
       expect("}");
       return {k:"iface",name:nm.v,methods,line:t.line,col:t.col};}
-    if(isSym("%")){next();const nm=next();if(nm.t!=="name")err(nm,"expected struct name after %");
+    if(isSym("%")){next();const nm=next();if(nm.t!=="name")err(nm,"expected struct name after %");skipTypeArgs();
       let impl=null;
       if(isSym(":")){next();const im=next();if(im.t!=="name")err(im,"expected interface name");impl=[im.v];
         while(isSym(",")){next();const im2=next();if(im2.t!=="name")err(im2,"expected interface name");impl.push(im2.v);}}
@@ -190,8 +200,9 @@ function kshanaParse(src){
       expect("}");
       return {k:"struct",name:nm.v,impl,fields,line:t.line,col:t.col};}
     if(isSym("$")){next();const nm=next();if(nm.t!=="name")err(nm,"expected function name after $");
+      skipTypeArgs();
       let owner=null;
-      if(isSym(".")){next();const mn=next();if(mn.t!=="name")err(mn,"expected method name");
+      if(isSym(".")){next();const mn=next();if(mn.t!=="name")err(mn,"expected method name");skipTypeArgs();
         owner=nm.v;const mp=parseParams();
         return {k:"method",owner,name:mn.v,params:mp.params,rettype:mp.rettype,body:parseBlock(),line:t.line,col:t.col};}
       const fp=parseParams();
@@ -318,6 +329,13 @@ function kshanaParse(src){
     if(t.t==="name"){
       if(t.v==="true"||t.v==="sach")return {k:"bool",v:true,line:t.line,col:t.col};
       if(t.v==="false"||t.v==="jhooth")return {k:"bool",v:false,line:t.line,col:t.col};
+      if(isSym("<")){let q=p,d2=0,ok=false;
+        while(q<toks.length){const tt=toks[q++];
+          if(tt.t==="sym"&&tt.v==="<")d2++;
+          else if(tt.t==="sym"&&(tt.v===">"||tt.v===">>")){d2-=tt.v.length;
+            if(d2<=0){const nx=toks[q];ok=!!nx&&nx.t==="sym"&&(nx.v==="("||nx.v==="{");break;}}
+          else if(tt.t==="nl"||tt.t==="eof")break;}
+        if(ok)skipTypeArgs();}
       if(isSym("(")){next();const args=[];skipNl();
         if(!isSym(")")){for(;;){args.push(parseExpr());skipNl();
           if(isSym(",")){next();skipNl();continue;}break;}}
@@ -504,6 +522,9 @@ function runKshana(src){
       return kWrap(Math.min(hi,Math.max(lo,v)),kIsFloat(a[0])||kIsFloat(a[1])||kIsFloat(a[2]));},
     sgn:a=>+a[0]>0?1:(+a[0]<0?-1:0),
     sort:a=>{a[0].sort((x,y)=>x<y?-1:x>y?1:0);return a[0];},
+    sorted:a=>[...a[0]].sort((x,y)=>x<y?-1:x>y?1:0),
+    sortcmp:(a,node)=>{a[0].sort((x,y)=>{const c=+callNamed(a[1],[x,y],node);
+      return c<0?-1:c>0?1:0;});return a[0];},
     rev:a=>{a[0].reverse();return a[0];},
     sum:a=>kWrap(a[0].reduce((x,y)=>x+(+y),0),a[0].some(kIsFloat)),
     pop:a=>a[0].pop(),

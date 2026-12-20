@@ -8,7 +8,7 @@ overflow-x:auto} pre code{background:none;color:inherit;padding:0}
 table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
 nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
 h1,h2,h3{color:#16213e}
-</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Kshana Language Specification v6.9</h1>
+</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Kshana Language Specification v7.0</h1>
 <p><strong>KSHANA is a programming language designed exclusively for AI coding agents.</strong></p>
 <p>Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):</p>
 <p><code>$</code> function, <code>^</code> return, <code>?</code>/<code>:</code> if/else, <code>@i:a..b[;step]</code> for-range,</p>
@@ -829,8 +829,9 @@ kshana remove repo</code></pre>
 <p>  (libssl.so.3/.so/.1.1/.dylib), no link-time dependency, missing</p>
 <p>  library is -1/<code>&quot;&quot;</code>/<code>false</code> + <code>tlserr()</code> (mirrored to <code>fe()</code>).</p>
 <p>  <code>tlslisten(port,cert_pem,key_pem):i</code>, <code>tlsaccept/tlsacceptt</code>,</p>
-<p>  <code>tlsconnect</code> (no certificate verification), <code>tlsconnectv</code></p>
-<p>  (default CA paths, peer + hostname verification), <code>tlssend</code>,</p>
+<p>  <code>tlsconnect</code>/<code>tlsconnectv</code> (default CA paths, peer + hostname</p>
+<p>  verification — verify-by-default since v7.0), <code>tlsconnecti</code></p>
+<p>  (explicit insecure opt-out, self-signed dev servers only), <code>tlssend</code>,</p>
 <p>  <code>tlsrecv</code>, <code>tlsclose</code>, <code>tlsport</code>, <code>tlserr</code>. 64 handle slots.</p>
 <p>  <code>hush(true)</code> opens nothing.</p>
 <ul>
@@ -838,8 +839,11 @@ kshana remove repo</code></pre>
 </ul>
 <p>  (libsqlite3.so.0/.so/.dylib). <code>sqlopen(path):i</code> (<code>&quot;:memory:&quot;</code>),</p>
 <p>  <code>sqlexec(db,sql):b</code>, <code>sqlquery(db,sql):as</code> (tab-joined text rows,</p>
-<p>  NULL = &quot;&quot;), <code>sqlclose</code>, <code>sqlerr</code>. No parameter binding — callers</p>
-<p>  escape values. 64 handle slots. <code>stdlib/kkv.ksh</code> is a pure-KSHANA</p>
+<p>  NULL = &quot;&quot;), <code>sqlclose</code>, <code>sqlerr</code>. Parameter binding (v7.0):</p>
+<p>  <code>sqlexecp(db,sql,params:as):b</code> / <code>sqlqueryp(db,sql,params:as):as</code></p>
+<p>  bind <code>?</code> placeholders as TEXT via <code>sqlite3_bind_text</code> — values are</p>
+<p>  never spliced into SQL (injection-safe); placeholder/param count</p>
+<p>  mismatch is <code>false</code>/<code>[]</code> + <code>sqlerr()</code>. 64 handle slots. <code>stdlib/kkv.ksh</code> is a pure-KSHANA</p>
 <p>  file-backed KV store needing no library.</p>
 <ul>
 <li><code>assert(cond):b</code> / <code>assertm(cond,msg):b</code>: false raises catchable</li>
@@ -901,4 +905,37 @@ kshana remove repo</code></pre>
 </ul>
 <p>  <code>_</code> is a discard variable that never warns; top-level loop</p>
 <p>  counters do not trigger W205. Build/run temp files are always</p>
-<p>  cleaned up (binary cache excluded).</p></body></html>
+<p>  cleaned up (binary cache excluded).</p>
+<h2>18. v7.0 additions — multi-error, safe defaults, merge sort, bigint</h2>
+<ul>
+<li><strong>Multi-error reporting</strong>: the analyzer recovers at statement</li>
+</ul>
+<p>  boundaries and reports up to 20 errors in one pass (deduplicated).</p>
+<p>  Text output lists every error with its hint plus <code>(N errors)</code>;</p>
+<p>  <code>--json-errors</code> emits `{&quot;ok&quot;:false,&quot;error&quot;:{...first...},</p>
+<p>  &quot;errors&quot;:[{...},...]}<code> (</code>error` kept for backward compatibility).</p>
+<p>  LSP publishDiagnostics carries all of them. Parse errors and</p>
+<p>  collect-phase errors (duplicate definitions, struct/interface</p>
+<p>  problems) are still single. The two compilers may report different</p>
+<p>  counts (the self-hosted analyzer also continues inside a statement);</p>
+<p>  the first error is the same.</p>
+<ul>
+<li><strong>TLS verify by default (breaking)</strong>: <code>tlsconnect</code> now verifies CA</li>
+</ul>
+<p>  + hostname like <code>tlsconnectv</code> (kept as an alias). The old</p>
+<p>  no-verify behaviour is <code>tlsconnecti</code> — explicit insecure opt-out.</p>
+<ul>
+<li><strong>SQLite parameter binding</strong>: <code>sqlexecp</code>/<code>sqlqueryp</code> (section 16).</li>
+<li><strong><code>sortcmp</code> is a stable merge sort</strong>: O(N log N) comparator calls</li>
+</ul>
+<p>  (was insertion sort). Equal elements keep their relative order.</p>
+<ul>
+<li><strong>Bigint stdlib</strong>: <code>stdlib/kbig.ksh</code> (pure KSHANA, decimal-string</li>
+</ul>
+<p>  representation, base-1e9 limbs): `kbadd/kbsub/kbmul/kbneg/kbabs/</p>
+<p>  kbcmp/kbpow(a,n:i)/kbfact(n)/kbvalid`. No division yet.</p>
+<ul>
+<li><strong>Playground</strong> synced: bool prints <code>true</code>/<code>false</code>, <code>sorted</code>,</li>
+</ul>
+<p>  <code>sortcmp</code>, generic function/struct syntax subset (type arguments</p>
+<p>  parsed; the interpreter is dynamic).</p></body></html>

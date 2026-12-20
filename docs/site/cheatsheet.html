@@ -9,7 +9,7 @@ table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
 nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
 h1,h2,h3{color:#16213e}
 </style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>KSHANA Cheatsheet (one page)</h1>
-<p>Canonical syntax, v6.9.0 — for AI agents generating KSHANA.</p>
+<p>Canonical syntax, v7.0.0 — for AI agents generating KSHANA.</p>
 <p>Symbols in depth: <a href="symbols.html">SYMBOLS.md</a> · Learn it: <a href="tutorial.html">TUTORIAL.md</a> ·</p>
 <p>Full spec: <code>SPEC.md</code> in the repo (github.com/spidertox/kshana).</p>
 <pre><code class="language-kshana">$fib(n){?n&lt;2{^n}^fib(n-1)+fib(n-2)}t:=0;@i:1..10{t+=fib(i)}!t</code></pre>
@@ -123,11 +123,11 @@ tasks:aTask:=[Task{&quot;a&quot;,true}]   # array of structs
 <tr><th>Futures</th><th><code>fut(f,arg):ui</code> <code>await(f):i</code> (consumes) <code>awaitt(f,ms):ai</code> <code>[1,v]</code>/<code>[0,0]</code> <code>futdone(f):b</code> <code>futall(fs:aui):ai</code> <code>futrace(fs:aui):i</code> — over <code>spn</code> threads</th></tr>
 <tr><th>String futures</th><th><code>futs(f,arg):us</code> <code>awaits(f):s</code> (consumes) <code>awaitts(f,ms):as</code> <code>[&quot;1&quot;,v]</code>/<code>[&quot;0&quot;,&quot;&quot;]</code> <code>futdone(f):b</code> (ui/us) <code>futsall(fs:aus):as</code> <code>futsrace(fs:aus):s</code> — parallel HTTP: <code>examples/async_http.ksh</code></th></tr>
 <tr><th>HTTP</th><th><code>hget(url):s</code> <code>hpost(url,body):s</code> <code>hgeth/hposth(url[,body],headers:as):s</code> <code>hhead(url):s</code> <code>hreq(method,url,body,headers:as):s</code> — curl, <code>&quot;&quot;</code>+<code>fe()</code> on error</th></tr>
-<tr><th>TLS</th><th><code>tlslisten(port,cert,key):i</code> <code>tlsaccept/tlsacceptt(srv[,ms]):i</code> <code>tlsconnect(host,port):i</code> (no verify) <code>tlsconnectv(host,port):i</code> (CA+hostname) <code>tlssend(h,s):i</code> <code>tlsrecv(h,max):s</code> <code>tlsclose(h):b</code> <code>tlsport(h):i</code> <code>tlserr():s</code> — libssl via dlopen, -1+<code>tlserr()</code>; <code>examples/tls_echo.ksh</code></th></tr>
-<tr><th>SQLite</th><th><code>sqlopen(path):i</code> (<code>&quot;:memory:&quot;</code> ok) <code>sqlexec(db,sql):b</code> <code>sqlquery(db,sql):as</code> rows tab-joined <code>sqlclose(db):b</code> <code>sqlerr():s</code> — libsqlite3 via dlopen; no param binding, escape values; pure-KSHANA KV: <code>stdlib/kkv.ksh</code></th></tr>
+<tr><th>TLS</th><th><code>tlslisten(port,cert,key):i</code> <code>tlsaccept/tlsacceptt(srv[,ms]):i</code> <code>tlsconnect(host,port):i</code> (CA+hostname verify, default since v7) <code>tlsconnectv</code> alias <code>tlsconnecti(host,port):i</code> (explicit insecure) <code>tlssend(h,s):i</code> <code>tlsrecv(h,max):s</code> <code>tlsclose(h):b</code> <code>tlsport(h):i</code> <code>tlserr():s</code> — libssl via dlopen, -1+<code>tlserr()</code>; <code>examples/tls_echo.ksh</code></th></tr>
+<tr><th>SQLite</th><th><code>sqlopen(path):i</code> (<code>&quot;:memory:&quot;</code> ok) <code>sqlexec(db,sql):b</code> <code>sqlquery(db,sql):as</code> rows tab-joined <code>sqlexecp(db,sql,params:as):b</code> <code>sqlqueryp(db,sql,params:as):as</code> <code>?</code> param binding (injection-safe) <code>sqlclose(db):b</code> <code>sqlerr():s</code> — libsqlite3 via dlopen; pure-KSHANA KV: <code>stdlib/kkv.ksh</code></th></tr>
 <tr><th>Assert/test</th><th><code>assert(cond):b</code> <code>assertm(cond,msg):b</code> — catchable R112; <code>kshana test</code> discovery</th></tr>
 <tr><th>Generics</th><th><code>$id&lt;T&gt;(x:T):T</code> return-context inference (<code>xs:as:=empty()</code>); method <code>$Point.pick&lt;T&gt;(v:T):T</code>; struct <code>%Box&lt;T&gt;{v:T}</code> + <code>$Box&lt;T&gt;.get():T</code>, <code>Box{42}</code>/<code>Box&lt;s&gt;</code>/<code>aBox&lt;i&gt;</code></th></tr>
-<tr><th>Sort/JSON handle</th><th><code>sorted(a)</code> copy (ai/af/as/ab) <code>sortcmp(a,cmp)</code> in-place <code>$cmp(x,y):i</code> returns a; <code>jparse(json):i</code> handle <code>jgeth(h,path):s</code> <code>jfree(h):b</code></th></tr>
+<tr><th>Sort/JSON handle</th><th><code>sorted(a)</code> copy (ai/af/as/ab) <code>sortcmp(a,cmp)</code> in-place stable merge sort <code>$cmp(x,y):i</code> returns a; <code>jparse(json):i</code> handle <code>jgeth(h,path):s</code> <code>jfree(h):b</code></th></tr>
 <tr><th>UTF-8</th><th><code>ulen(s):i</code> codepoints (not bytes) <code>uat(s,i):s</code> <code>ucode(s,i):i</code> (-1 OOB) <code>uchr(cp):s</code> <code>uslice(s,lo,hi):s</code> <code>uvalid(s):b</code> — Hindi text counts correctly</th></tr>
 <tr><th>Dry-run</th><th><code>hush(b):b</code> suppress <code>!</code>/<code>out</code>/<code>err</code> + side-effect builtins no-op; returns previous (REPL replay uses it)</th></tr>
 </table>
@@ -146,6 +146,9 @@ n:=kjparse(&quot;{\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&q
 <p>methods <code>.get/.str/.num/.keys/.stringify/.isok</code>); kind -1 = error.</p>
 <p>~13x slower than the C JSON builtins, numbers normalized (<code>2.50</code>→<code>2.5</code>).</p>
 <p><code>kstr</code>: <code>kslev ksslug kswords kswrap kscenter kstrunc ksrevwords</code>.</p>
+<p><code>kbig</code> (<code>stdlib/kbig.ksh</code>, v7.0): bigint as decimal string —</p>
+<p><code>kbadd/kbsub/kbmul/kbneg/kbabs/kbcmp/kbpow(a,n)/kbfact(n)/kbvalid</code></p>
+<p>(no division yet).</p>
 <p>Details: <code>docs/RUNTIME-KSHANA.md</code>.</p>
 <h2>Errors (stable codes, <code>--json-errors</code> for repair loops)</h2>
 <p><code>E100</code> lex · <code>E101</code> indent · <code>E102</code> string · <code>E103</code> syntax · <code>E104</code></p>
@@ -160,7 +163,7 @@ n:=kjparse(&quot;{\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&q
 <p>catchable with <code>??{ }:{ }</code> and always carry a <code>&quot;stack&quot;</code> in JSON.</p>
 <p>Warnings: <code>W201</code> unused var · <code>W202</code> unused function · <code>W203</code> missing return ·</p>
 <p><code>W204</code> unreachable · <code>W205</code> shadows global.</p>
-<h2>Honest limitations (v6.9.0)</h2>
+<h2>Honest limitations (v7.0.0)</h2>
 <p>No classes/class inheritance (embedding + interfaces instead) or</p>
 <p>lambdas. Sockets are TCP/text only (POSIX; Windows stubs return -1 +</p>
 <p><code>tcperr()</code>), bool prints <code>true</code>/<code>false</code> (<code>sach</code>/<code>jhooth</code> input still accepted);</p>
@@ -173,9 +176,13 @@ n:=kjparse(&quot;{\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&q
 <p>(annotate to help), uninstantiated templates are not type-checked,</p>
 <p>bare <code>Box</code> without <code>&lt;...&gt;</code> is not a complete type. TLS/SQLite load</p>
 <p>libssl/libsqlite3 via dlopen at runtime (missing lib = error-as-value;</p>
-<p>Windows stubs unsupported); <code>tlsconnect</code> does not verify certs</p>
-<p>(<code>tlsconnectv</code> does); SQLite has no parameter binding (escape</p>
-<p>values yourself), query rows are tab-joined text. Coverage is</p>
+<p>Windows stubs unsupported); <code>tlsconnect</code> verifies certs by default</p>
+<p>(<code>tlsconnecti</code> is the explicit insecure opt-out); SQLite param</p>
+<p>binding binds TEXT only (<code>?</code> placeholders), query rows are tab-joined</p>
+<p>text. Multi-error reporting caps at 20 errors; parse/collect-phase</p>
+<p>errors are still single, and the two compilers may report different</p>
+<p>counts (first error identical). Bigint (<code>stdlib/kbig.ksh</code>) has no</p>
+<p>division yet. Coverage is</p>
 <p>statement-line, not branch; profiling is inclusive time (recursion</p>
 <p>accumulates, <code>exit()</code> may omit main total). Interface signature match</p>
 <p>is exact types; no conversion between different interfaces. Maps have</p>
