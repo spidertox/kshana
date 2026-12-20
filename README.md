@@ -135,6 +135,7 @@ builds the native `kshana-bin` (235 KB on linux-x86_64):
 ./kshana build demo.ksh -o myapp      # choose the binary name
 ./kshana check --canonical --json-errors file.ksh   # verifier, JSON errors
 ./kshana run --json file.ksh          # structured output + exit code
+./kshana run --no-cache file.ksh      # binary cache band (default: cache on)
 ./kshana fmt file.ksh                 # rewrite to canonical form (-w in place)
 ./kshana check --strict file.ksh      # unused/unreachable/missing-return = error
 ./kshana run examples/app.ksh         # structs + modules + file I/O demo
@@ -146,6 +147,22 @@ neither Python nor KSHANA, only the operating system. The `./kshana`
 launcher uses `./kshana-bin` when present and only falls back to the
 Python seed in `bootstrap/` (kept for history/reference) when it is not.
 See [release/README.md](release/README.md).
+
+### Termux (Android)
+
+Termux has no `/tmp` and usually no `gcc` (it ships `clang`), so since
+v5.1.2 (shipped in v5.2.0) the compiler writes its temp files under `$TMPDIR`
+(`$PREFIX/tmp` on Termux, `/tmp` elsewhere) and picks the first C
+compiler it finds among `cc`/`gcc`/`clang` (override with `$CC` or
+`--cc`). Install:
+
+```bash
+pkg install clang git
+git clone https://github.com/spidertox/kshana
+cd kshana
+./install.sh --prefix "$PREFIX"
+kshana run examples/data.ksh
+```
 
 ## Benchmarks
 
@@ -227,6 +244,28 @@ Every test program is compiled to a native binary and verified against its
 expected output. Latest run (v5.0.0): **8/8, 20/20, 28/28, 8/8, lexer 52/52
 files token-identical, expression parser 23/23, full parser 52/52 AST-identical,
 emit-c byte-identical 47/47, fixpoint identical, 80/80 under the self-compiler**.
+
+**v5.2.0** — Termux/Android fixes (temp files under `$TMPDIR`, default C
+compiler `$CC` or first of `cc`/`gcc`/`clang`, `--cc` overrides), plus
+**binary caching** and **incremental compilation**. The cache key is a hash
+of the generated C (imports are already expanded into it, so any source or
+module change changes the key) plus the C compiler and version: an
+unchanged program reuses the cached binary with no C compile at all, and a
+changed program recompiles only the user-code translation unit while the
+~1000-line runtime is reused as a cached object file. Cache lives in
+`$KSHANA_CACHE_DIR` or `$TMPDIR/kshana-cache`; disable with `--no-cache` or
+`KSHANA_NO_CACHE=1`. Measured on the development machine (small program):
+cold 2.77s (one-time runtime object build), cache hit 0.016s, changed file
+0.32s vs 0.48s with `--no-cache`; compiling the KSHANA compiler itself
+(~9400 lines of C): cache hit 1.3s, changed 13.1s vs 16.7s `--no-cache`.
+Function-level incremental compilation is not done — KSHANA emits one
+translation unit per program, so the split is runtime vs user code.
+Fixpoint re-verified.
+
+**v5.1.2** — Termux/Android support (prepared, shipped in v5.2.0): temp files go to `$TMPDIR` instead of a
+hardcoded `/tmp` (which does not exist on Android), and the default C
+compiler is `$CC` or the first of `cc`/`gcc`/`clang` found (Termux ships
+clang, not gcc). `--cc` still overrides. Fixpoint re-verified.
 
 **v5.1.1** — a 768-program stress test (algorithms, JSON/data pipelines,
 structs/modules, games, agent-style programs; 768/768 passed) found and fixed

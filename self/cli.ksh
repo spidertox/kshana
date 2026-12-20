@@ -5,7 +5,7 @@
 &"analyze.ksh"
 &"codegen.ksh"
 &"fmtlib.ksh"
-VERSION:s:="5.1.1"
+VERSION:s:="5.2.0"
 clifile:s:=""
 jsonerr:b:=false
 $classify(msg:s):as{
@@ -158,6 +158,83 @@ count+=1
 ^count
 }
 $shquote(s:s):s{^"'"+rep(s,"'","'\\''")+"'"}
+# Temp dir: TMPDIR (Termux/Android: $PREFIX/tmp, /tmp nahi hota), warna /tmp.
+$tmpdir():s{
+t:=env("TMPDIR")
+?t==""{^"/tmp"}
+~|t|>1&&suf(t,"/"){t:=t[0:|t|-1]}
+^t
+}
+# Default C compiler: env CC, warna cc/gcc/clang me se jo mile
+# (Termux me aam taur par sirf clang hota hai, gcc nahi). --cc isse upar hai.
+$defaultcc():s{
+?env("CC")!=""{^env("CC")}
+cands:as:=["cc","gcc","clang"]
+@c:cands{?sys("command -v "+c+" >/dev/null 2>&1")==0{^c}}
+^"cc"
+}
+# Binary cache + incremental compilation: cache key = hash of generated C
+# (imports already expanded into it) + C compiler + version. Unchanged
+# program -> cached binary reused, no C compile. Changed program -> only
+# the user translation unit recompiles; the runtime is a cached object.
+# Band karo: --no-cache ya KSHANA_NO_CACHE=1. Jagah: KSHANA_CACHE_DIR.
+$cachedir():s{
+t:=env("KSHANA_CACHE_DIR")
+?t!=""{
+~|t|>1&&suf(t,"/"){t:=t[0:|t|-1]}
+^t
+}
+^tmpdir()+"/kshana-cache"
+}
+$hashkey(s:s):s{
+h1:=5381;h2:=52711
+@line:sp(s,"\n"){
+pos:=0
+~pos<|line|{
+chunk:=line[pos:pos+256]
+@k:0..|chunk|-1{b:=ord(chunk,k);h1:=(h1*131+b)%1000000007;h2:=(h2*137+b)%998244353}
+pos+=256
+}
+h1:=(h1*131+10)%1000000007;h2:=(h2*137+10)%998244353
+}
+^ts(h1)+"-"+ts(h2)+"-"+ts(|s|)
+}
+$findch(s:s,c:s):i{
+?|s|>0{@k:0..|s|-1{?s[k]==c{^k}}}
+^-1
+}
+$runtimeheader(rt:s):s{
+out:as:=[];incomment:b:=false
+@l:sp(rt,"\n"){
+?incomment{?has(l,"*/"){incomment:=false};~~}
+?pre(l,"/*"){?!has(l,"*/"){incomment:=true};~~}
+?pre(l,"#")||pre(l,"typedef"){out<<l;~~}
+?pre(l,"static "){
+body:=l[7:]
+?has(body,"("){
+?suf(body,";")&&!has(body,"{"){out<<body}:{out<<tr(body[0:findch(body,"{")])+";"}
+}:{
+@d:sp(body[0:|body|-1],"; "){
+dd:=d
+?pre(dd,"static "){dd:=dd[7:]}
+eq:=findch(dd,"=")
+?eq>=0{dd:=tr(dd[0:eq])}
+out<<"extern "+dd+";"
+}
+}
+}
+}
+^jn(out,"\n")+"\n"
+}
+$runtimec(rt:s):s{
+out:as:=[]
+@l:sp(rt,"\n"){
+x:=l
+?pre(x,"static "){x:=x[7:]}
+out<<rep(x,"; static ","; ")
+}
+^jn(out,"\n")
+}
 $stripksh(p:s):s{
 ?suf(p,".ksh"){^p[0:|p|-4]}
 ^p
@@ -171,9 +248,8 @@ cut:=idx(a,"--")
 @k:cut+1..|a|-1{progargs<<a[k]}
 a:=a[0:cut]
 }
-cmd:="";file:="";output:="";cc:="gcc"
-keepc:b:=false;jsonout:b:=false;canonical:b:=false;strict:b:=false;writefmt:b:=false
-?env("CC")!=""{cc:=env("CC")}
+cmd:="";file:="";output:="";cc:=""
+keepc:b:=false;nocache:b:=false;jsonout:b:=false;canonical:b:=false;strict:b:=false;writefmt:b:=false
 k:=0
 ~k<|a|{
 x:=a[k]
@@ -184,6 +260,7 @@ x:=a[k]
 "--strict"{strict:=true}
 "--json"{jsonout:=true;jsonerr:=true}
 "--keep-c"{keepc:=true}
+"--no-cache"{nocache:=true}
 "-w"{writefmt:=true}
 "--write"{writefmt:=true}
 "-o"{k+=1;?k<|a|{output:=a[k]}}
@@ -258,19 +335,64 @@ ccode:=gencode(root)
 ^0
 }
 ?cmd=="build"||cmd=="run"{
+?cc==""{cc:=defaultcc()}
 out:=output
 ?out==""{out:=stripksh(file)}
 ?out==file{out:=file+".out"}
-tmpc:="/tmp/kshana-"+ts(pid())+".c"
-?keepc&&cmd=="build"{tmpc:=stripksh(out)+".c"}
-fw(tmpc,ccode)
+tmpbase:=tmpdir()+"/kshana-"+ts(pid())
+gccerr:=tmpbase+".gccerr"
+flags:=" -O2 -fwrapv -std=c11 -Wall -Wextra -Wno-unused-variable -Wno-unused-but-set-variable "
+cacheon:b:=!nocache&&env("KSHANA_NO_CACHE")==""
+cachebin:=""
 bin:=out
-?cmd=="run"{bin:="/tmp/kshana-"+ts(pid())+"-prog"}
-gcccmd:=cc+" -O2 -fwrapv -std=c11 -Wall -Wextra -Wno-unused-variable -Wno-unused-but-set-variable "+shquote(tmpc)+" -o "+shquote(bin)+" -lm 2>/tmp/kshana-"+ts(pid())+".gccerr"
-rc:=sys(gcccmd)
+?cmd=="run"{bin:=tmpbase+"-prog"}
+hit:b:=false
+?cacheon{
+mkd(cachedir())
+cachebin:=cachedir()+"/bin-"+hashkey(ccode+"|"+cc+"|"+VERSION)
+?fx(cachebin){
+hit:=true
+?cmd=="build"{cp(cachebin,out)}:{bin:=cachebin}
+}
+}
+?!hit{
+?keepc&&cmd=="build"{fw(stripksh(out)+".c",ccode)}
+parts:=sp(ccode,"/* kshana:runtime-end */\n")
+done:b:=false
+?cacheon&&|parts|>=2{
+rt:=parts[0]
+ucode:=jn(parts[1:],"/* kshana:runtime-end */\n")
+rtobj:=cachedir()+"/rt-"+hashkey(rt+"|"+cc)+".o"
+rc:=0
+?!fx(rtobj){
+fw(tmpbase+"-rt.c",runtimec(rt))
+rc:=sys(cc+flags+"-c "+shquote(tmpbase+"-rt.c")+" -o "+shquote(cachedir()+"/rt-tmp-"+ts(pid())+".o")+" 2>"+shquote(gccerr))
+?rc==0{mv(cachedir()+"/rt-tmp-"+ts(pid())+".o",rtobj)}
+}
+?rc==0{
+fw(tmpbase+"-user.c",runtimeheader(rt)+ucode)
+rc:=sys(cc+flags+"-c "+shquote(tmpbase+"-user.c")+" -o "+shquote(tmpbase+"-user.o")+" 2>"+shquote(gccerr))
+?rc==0{rc:=sys(cc+" "+shquote(rtobj)+" "+shquote(tmpbase+"-user.o")+" -o "+shquote(bin)+" -lm 2>"+shquote(gccerr))}
+}
 ?rc!=0{
-emiterror("C compiler ("+cc+") fail hua:\n"+tr(fr("/tmp/kshana-"+ts(pid())+".gccerr")),0,0,"","")
+emiterror("C compiler ("+cc+") fail hua:\n"+tr(fr(gccerr)),0,0,"","")
 ^1
+}
+done:=true
+}
+?!done{
+fw(tmpbase+".c",ccode)
+rc2:=sys(cc+flags+shquote(tmpbase+".c")+" -o "+shquote(bin)+" -lm 2>"+shquote(gccerr))
+?rc2!=0{
+emiterror("C compiler ("+cc+") fail hua:\n"+tr(fr(gccerr)),0,0,"","")
+^1
+}
+}
+?cacheon{
+tmpbin:=cachedir()+"/bin-tmp-"+ts(pid())
+cp(bin,tmpbin)
+mv(tmpbin,cachebin)
+}
 }
 ?cmd=="build"{
 ?jsonout{!"{\"ok\":true,\"binary\":\""+jesc(out)+"\"}"}:{!"binary taiyaar: "+out}
@@ -279,11 +401,11 @@ emiterror("C compiler ("+cc+") fail hua:\n"+tr(fr("/tmp/kshana-"+ts(pid())+".gcc
 runcmd:=shquote(bin)
 @p:progargs{runcmd+=" "+shquote(p)}
 ?jsonout{
-outf:="/tmp/kshana-"+ts(pid())+".out";errf:="/tmp/kshana-"+ts(pid())+".err"
-rc2:=sys(runcmd+" >"+shquote(outf)+" 2>"+shquote(errf))
-ok:="false";?rc2==0{ok:="true"}
-!"{\"ok\":"+ok+",\"exit_code\":"+ts(rc2)+",\"stdout\":\""+jesc(fr(outf))+"\",\"stderr\":\""+jesc(fr(errf))+"\"}"
-^rc2
+outf:=tmpbase+".out";errf:=tmpbase+".err"
+rc3:=sys(runcmd+" >"+shquote(outf)+" 2>"+shquote(errf))
+ok:="false";?rc3==0{ok:="true"}
+!"{\"ok\":"+ok+",\"exit_code\":"+ts(rc3)+",\"stdout\":\""+jesc(fr(outf))+"\",\"stderr\":\""+jesc(fr(errf))+"\"}"
+^rc3
 }
 ^sys(runcmd)
 }
