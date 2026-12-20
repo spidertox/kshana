@@ -1,0 +1,41 @@
+name: Feature request
+description: New syntax, builtin, CLI command, or stdlib addition
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        KSHANA is designed for AI coding agents: one spelling per
+        construct, ASCII sigils, structured errors. Please read
+        DESIGN-AI.md first — proposals are judged on token cost,
+        generation accuracy, and spec size, not human ergonomics.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What can an agent not express today, or only awkwardly? Show the current workaround in KSHANA.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: |
+        The exact canonical spelling (sigil/name, arity, types), an
+        example program, and what it replaces. New builtins need a
+        fixed arity and error-as-value or catchable-error semantics.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: errors
+    attributes:
+      label: Errors and edge cases
+      description: What error codes/hints should misuse produce? What are the limits (types, sizes, platforms)?
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other spellings/designs, and why this one wins on tokens + accuracy.

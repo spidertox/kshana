@@ -1,0 +1,63 @@
+name: Bug report
+description: A KSHANA program or CLI command behaves wrongly
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. A minimal `.ksh` reproducer is the single
+        most useful thing you can include. For security vulnerabilities,
+        do not use this form — see SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: KSHANA version
+      description: Output of `kshana --version` (or the git commit)
+      placeholder: "Kshana 6.5.0"
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform and C compiler
+      placeholder: "Linux x86_64, gcc 13.3 / Termux clang / macOS arm64 clang"
+    validations:
+      required: true
+  - type: textarea
+    id: reproducer
+    attributes:
+      label: Minimal reproducer
+      description: The smallest .ksh program (and exact command) that shows the bug
+      render: text
+      placeholder: |
+        $ kshana run bug.ksh
+        # bug.ksh:
+        !1/0
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What should happen, per SPEC.md if applicable
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Exact output / error JSON / exit code you got
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - compiler (lexer/parser/analyzer/codegen)
+        - runtime / stdlib builtin
+        - CLI (run/build/check/fmt/repl/lsp/debug/packages)
+        - playground
+        - docs
+        - other

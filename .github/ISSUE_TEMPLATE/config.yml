@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/spidertox/kshana/blob/main/SECURITY.md
+    about: Please do not report vulnerabilities in public issues — see the security policy.
+  - name: Language spec and design
+    url: https://github.com/spidertox/kshana/blob/main/SPEC.md
+    about: Check SPEC.md and DESIGN-AI.md before proposing syntax.

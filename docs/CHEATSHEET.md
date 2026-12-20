@@ -1,6 +1,6 @@
 # KSHANA Cheatsheet (one page)
 
-Canonical syntax, v6.4.0 — for AI agents generating KSHANA.
+Canonical syntax, v6.5.0 — for AI agents generating KSHANA.
 Symbols in depth: [SYMBOLS.md](SYMBOLS.md) · Learn it: [TUTORIAL.md](TUTORIAL.md) ·
 Full spec: `SPEC.md` in the repo (github.com/spidertox/kshana).
 
@@ -140,6 +140,23 @@ returns `""`/`0`/`false`/`[]` and `fe()` holds the message. Branch on it:
 `?fr(p)==""&&fe()!=""{err(fe());^^1}`. HTTP 4xx/5xx still return the body
 with `fe()==""` — check `hcode()` if status matters (second request).
 
+## Stdlib modules in KSHANA (v6.5, importable)
+
+```kshana
+&"stdlib/kjson.ksh"   # path relative to your file
+&"stdlib/kstr.ksh"
+n:=kjparse("{\"addr\":{\"city\":\"Patna\"}}")
+!n.get("addr.city").str(),n.keys(),n.stringify(),kjvalid("{}")
+!kslev("kitten","sitting"),ksslug("Hello World!"),kswords("ek do"),kswrap("lambi line hai",6)
+```
+
+`kjson`: mutable `KJson` tree (`kjparse/kjget/kjstr/kjnum/kjkeys/
+kjstringify/kjesc`, constructors `kjint/kjstrv/kjarrv/kjobjv/…`,
+methods `.get/.str/.num/.keys/.stringify/.isok`); kind -1 = error.
+~13x slower than the C JSON builtins, numbers normalized (`2.50`→`2.5`).
+`kstr`: `kslev ksslug kswords kswrap kscenter kstrunc ksrevwords`.
+Details: `docs/RUNTIME-KSHANA.md`.
+
 ## Errors (stable codes, `--json-errors` for repair loops)
 
 `E100` lex · `E101` indent · `E102` string · `E103` syntax · `E104`
@@ -154,7 +171,7 @@ catchable with `??{ }:{ }` and always carry a `"stack"` in JSON.
 Warnings: `W201` unused var · `W202` unused function · `W203` missing return ·
 `W204` unreachable · `W205` shadows global.
 
-## Honest limitations (v6.4.0)
+## Honest limitations (v6.5.0)
 
 No classes/class inheritance (embedding + interfaces instead), lambdas,
 or socket/listen builtin (HTTP client only). Interface signature match

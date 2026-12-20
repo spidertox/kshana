@@ -132,6 +132,45 @@ Legacy keyword syntax (Hinglish, English, and Unicode aliases) still
 compiles for backward compatibility, but it is non-canonical; `kshana fmt`
 rewrites any alias form into the canonical symbol form.
 
+## What's new in v6.5.0
+
+Release process, a much bigger playground, runtime-in-KSHANA stdlib
+modules, and community files. No language syntax changes; the only
+compiler change is the version string, in both compilers, fixpoint
+intact. Full notes: `docs/releases/v6.5.0.md`, history in
+`CHANGELOG.md` (reconstructed back to v3.0.0).
+
+- **Playground**: `playground/index.html` (single file, open it) now
+  interprets most of the language in JavaScript — nested arrays, maps,
+  structs, methods, embedding, interfaces, Result, match, try/catch,
+  `**`, `map/flt/red`, and the pure builtins (math/string/JSON/
+  base64/hex/char/random/time). 26 of the 38 canonical test programs
+  produce byte-identical output to the native compiler; the rest need
+  stdin/files/modules/threads/locks/crypto/HTTP and fail with an
+  honest subset error. Compiling the real compiler to WebAssembly was
+  attempted: clang has a wasm32 target in the build environment but no
+  WASI sysroot/Emscripten, and the compiler C needs libc, pthreads and
+  `popen` — evidence and subset scope in `playground/README.md`.
+  Tests: `node playground/test_playground.js` (44 checks).
+- **Runtime in KSHANA**: `stdlib/kjson.ksh` is a full JSON
+  parser/serializer written in KSHANA (mutable `KJson` value tree,
+  `kjparse`/`node.get("a.b.0")`/`node.stringify()`), and
+  `stdlib/kstr.ksh` adds string utilities (`kslev`, `ksslug`,
+  `kswords`, `kswrap`, …). Import them like any module
+  (`&"stdlib/kjson.ksh"`). Compared against the C builtins in
+  canonical test 38; demo in `examples/stdlib_kshana.ksh`. The KSHANA
+  JSON module is ~13x slower than the C builtins and normalizes
+  numbers (`2.50` → `2.5`); what stays in C and why (arena, I/O,
+  threads, regex, crypto, stack trace) is in
+  `docs/RUNTIME-KSHANA.md`.
+- **Release process**: `CHANGELOG.md`, semver policy + tag guide in
+  `docs/RELEASING.md`, release-notes drafts in `docs/releases/`, and
+  `scripts/check_version.py`, which fails if any version string in the
+  repo disagrees with the compiler's.
+- **Community**: `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, root
+  `SECURITY.md` (trust model + reporting; audit in
+  `docs/SECURITY.md`), GitHub issue/PR templates.
+
 ## What's new in v6.4.0
 
 A hardening release: fuzzing, sanitizers, a security audit, benchmarks
@@ -213,7 +252,7 @@ both compilers).
   so clang no longer errors on implicit `realpath`, and POSIX
   `getline` replaced with a portable reader. Honest status below.
 
-### Platform matrix (v6.4.0, honest)
+### Platform matrix (v6.5.0, honest; unchanged from v6.4.0)
 
 | Platform | Status | Evidence |
 |---|---|---|
@@ -416,7 +455,14 @@ kshana run examples/data.ksh
 - [docs/examples-real2/](docs/examples-real2/README.md) — real programs:
   a log file processor and a static web server (verified on v6.0.0)
 - [playground/index.html](playground/index.html) — browser playground
-  (JavaScript subset interpreter, not the full compiler; open the file)
+  (JavaScript subset interpreter, not the full compiler; open the file;
+  scope + WASM attempt in [playground/README.md](playground/README.md))
+- [stdlib/](docs/RUNTIME-KSHANA.md) — runtime-in-KSHANA modules
+  (`kjson.ksh` JSON tree, `kstr.ksh` string utils) + what stays in C
+- [CHANGELOG.md](CHANGELOG.md) — release history back to v3.0.0;
+  [docs/RELEASING.md](docs/RELEASING.md) — semver policy + tag guide
+- [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) ·
+  [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 - [vscode-kshana/](vscode-kshana/README.md) — VS Code extension source
   (highlighting + snippets + LSP client for `kshana lsp`; build the
   `.vsix` with `vsce package`)
@@ -496,8 +542,10 @@ freed at process exit; out-of-memory is a structured `R102` error.
 
 ```bash
 python3 tests/run_tests.py               # 8 legacy-syntax tests
-python3 tests-symbol/run_tests.py        # 37 canonical tests (structs, match, modules, v6, maps, ...)
-python3 tests-symbol/run_fmt_tests.py    # 45 formatter idempotence checks
+python3 tests-symbol/run_tests.py        # 38 canonical tests (structs, match, modules, v6, maps, stdlib, ...)
+python3 tests-symbol/run_fmt_tests.py    # 46 formatter idempotence checks
+node playground/test_playground.js       # 44 playground subset checks (node)
+python3 scripts/check_version.py         # version strings consistent
 python3 tests-symbol/run_v6_tests.py     # 13 REPL/package/strict/debug/HTTP-header checks
 KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v62_tests.py  # 54 embedding/iface/Result/trace/package checks (both compilers)
 KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v63_tests.py  # 50 LSP/debugger/platform checks (both compilers)
@@ -512,16 +560,17 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 ```
 
 Every test program is compiled to a native binary and verified against its
-expected output. Latest run (v6.4.0): **8/8 legacy, 37/37 canonical,
-45/45 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
+expected output. Latest run (v6.5.0): **8/8 legacy, 38/38 canonical,
+46/46 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
 50/50 v6.3 LSP/debugger/platform (both compilers; mingw cross-compile
 skipped, no toolchain), 70/70 v6.4 fuzz-regression/security/memory
-(both compilers, also under ASan/UBSan), lexer 81/81, expr 23/23,
-AST 81/81, fixpoint identical (Python/stage1/stage2 emit byte-identical
-C, 18,553 lines), 126/126 under the self-compiler with emit-c
-byte-identical 75/75**. Fuzzing: 20,000 mutated programs through the
-Python compiler, 2,400 through the self-hosted compiler under
-ASan/UBSan, zero crashes/hangs.
+(both compilers), lexer 85/85, expr 23/23, AST 85/85, fixpoint
+identical (Python/stage1/stage2 emit byte-identical C, 18,553 lines),
+131/131 under the self-compiler with emit-c byte-identical 79/79,
+playground 44/44 under node, version check clean**. Fuzzing (v6.4.0
+campaign): 20,000 mutated programs through the Python compiler, 2,400
+through the self-hosted compiler under ASan/UBSan, zero
+crashes/hangs; v6.5.0 smoke re-run 3,000 + 200x3, zero bugs.
 fib(35) is ~75ms on the development machine with the always-on stack
 trace (24ms without trace support; see Benchmarks).
 
@@ -618,6 +667,9 @@ SELF-HOSTING.md           self-hosting stages, gaps, verification
 bootstrap/                Python seed compiler + first prototype (history only)
 docs/                     tutorial, symbols, cheatsheet, grammar (GBNF/schema), real examples
 playground/               browser playground (JS subset interpreter, single HTML file)
+stdlib/                   runtime-in-KSHANA modules (kjson.ksh, kstr.ksh)
+scripts/check_version.py  version-string consistency check
+CHANGELOG.md              release history (v3.0.0 -> current)
 vscode-kshana/            VS Code extension (highlighting + snippets + LSP client)
 termux/                   Termux package files (build.sh + submission guide)
 ```

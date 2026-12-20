@@ -1,4 +1,4 @@
-# Kshana Language Specification v6.3
+# Kshana Language Specification v6.5
 
 **KSHANA is a programming language designed exclusively for AI coding agents.**
 Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):
@@ -756,3 +756,23 @@ Windows mingw-w64 untested (no toolchain available to cross-compile;
 `.exe` naming simulated on Linux), needs winpthreads, and the CLI's
 POSIX shell quoting means MSYS2/Git Bash rather than native cmd;
 MSVC is unsupported (GNU statement expressions in generated C).
+
+## 13. v6.4 / v6.5 additions — hardening, playground, runtime-in-KSHANA
+
+v6.4.0 changed no syntax. It capped nesting depth at 1000 (error
+E105; also for int literals above int64 max and non-finite float
+literals), made invalid UTF-8/NUL source a clean E100 in both
+compilers, restricted HTTP builtins to http/https, and validated
+package names/URLs/refs and `pkg:` import containment
+(`docs/SECURITY.md`).
+
+v6.5.0 also changes no syntax. It adds importable stdlib modules
+written in KSHANA itself — `stdlib/kjson.ksh` (JSON parser/serializer
+returning a `KJson{kind,num,str,arr,obj}` value tree; kind -1 error,
+0 null, 1 bool, 2 number, 3 string, 4 array, 5 object;
+`kjparse/kjvalid/kjget/kjstr/kjnum/kjkeys/kjstringify/kjesc` plus
+methods) and `stdlib/kstr.ksh` (`kslev/ksslug/kswords/kswrap/
+kscenter/kstrunc/ksrevwords`) — and grows the browser playground
+subset interpreter to most of the language. Semantics, costs and the
+C/KSHANA runtime boundary: `docs/RUNTIME-KSHANA.md` and
+`playground/README.md`.

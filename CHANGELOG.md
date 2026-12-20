@@ -1,0 +1,274 @@
+# Changelog
+
+All notable changes to KSHANA. Format follows
+[Keep a Changelog](https://keepachangelog.com/); versioning follows the
+semver policy in [docs/RELEASING.md](docs/RELEASING.md).
+
+History before v6.5.0 was reconstructed in v6.5.0 from README.md, SPEC.md,
+DESIGN-AI.md and SELF-HOSTING.md (the project did not keep a changelog
+before that), so early entries summarize what those documents record
+rather than quoting per-commit history. Dates are given only where the
+project record states them.
+
+## [6.5.0] - 2026-12-20
+
+Release process, playground, runtime-in-KSHANA and community files.
+No language syntax changes; the compiler version string is the only
+compiler change, in both compilers, fixpoint intact.
+
+### Added
+- Release process: this CHANGELOG, semver policy + tag guide
+  (`docs/RELEASING.md`), GitHub release-notes draft
+  (`docs/releases/v6.5.0.md`), and `scripts/check_version.py`, which
+  fails if any version string in the repo disagrees with the compiler.
+- Playground (`playground/index.html`) grown from a small subset to most
+  of the language: nested arrays, string-key maps, structs, methods,
+  embedding, interfaces (dispatch by concrete type), Result
+  (`ok/bad/orelse/map/then/must`), pattern match, try/catch
+  (`??{}:{}`/`thr`/`ex`), `**`, higher-order `map/flt/red`, and the pure
+  builtins (math, string, JSON, base64/hex, char, path-string, seeded
+  random, time). 26 of the 38 canonical test programs now produce
+  byte-identical output to the native compiler; the rest need
+  stdin/file/modules/threads/locks/crypto/HTTP and fail with an honest
+  subset error. Tests: `node playground/test_playground.js` (44 checks).
+  Compiling the real compiler to WebAssembly was attempted and is not
+  possible in the current build environment (clang has a wasm32 target
+  but no WASI sysroot/Emscripten; the compiler C needs libc, pthreads
+  and `popen`) — evidence in `playground/README.md`.
+- Runtime-in-KSHANA stdlib modules, importable like any module:
+  `stdlib/kjson.ksh` (full JSON parser/serializer returning a `KJson`
+  value tree: `kjparse/kjvalid/kjget/kjstr/kjnum/kjkeys/kjstringify/
+  kjesc`, plus methods) and `stdlib/kstr.ksh` (`kslev` Levenshtein,
+  `ksslug`, `kswords`, `kswrap`, `kscenter`, `kstrunc`, `ksrevwords`).
+  Compared against the C builtins in canonical test
+  `tests-symbol/38_stdlib_kshana.ksh`; demo in
+  `examples/stdlib_kshana.ksh`. What stays in C and why:
+  `docs/RUNTIME-KSHANA.md`.
+- Community: `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, root
+  `SECURITY.md` (links the audit/trust model in `docs/SECURITY.md`),
+  and GitHub issue/PR templates.
+
+### Changed
+- Canonical test suite is now 38 programs (was 37); formatter suite 46.
+
+## [6.4.0] - 2026-12-20
+
+Hardening release: fuzzing, sanitizers, security audit, benchmarks, CI.
+
+### Added
+- Seeded mutation fuzz harness (`tests-symbol/fuzz_compiler.py`):
+  20,000 cases through the Python compiler and 2,400 through the
+  self-hosted compiler under ASan/UBSan, zero crashes/hangs after fixes.
+- Public benchmark suite in `bench/` with output-verified table
+  (fib(35) 74 ms, sort 200k 44 ms, json 72 ms, string 89 ms — slower
+  than CPython there, stated plainly — thread 73 ms).
+- Complete GitHub Actions workflow in `ci/github-actions.yml` (all
+  suites on gcc+clang, fixpoint, fuzz smoke, ASan/UBSan job). It is
+  inert until the repo owner moves it to `.github/workflows/ci.yml`
+  (automation lacks write permission there); guide in `ci/README.md`.
+- LLVM backend feasibility assessment (`docs/LLVM.md`): not built;
+  `CC=clang` already runs generated C through LLVM.
+
+### Fixed
+- `hex("")` returned unterminated garbage; `rpt()`/`padl()`/`padr()`
+  size overflow was a heap overflow (now R102); arena zero-fills.
+- Deep nesting segfault/hang: nesting capped at depth 1000 with
+  structured error E105 in both compilers.
+- Int literals above int64 max and `1e999` are E105 (was invalid C /
+  silent saturation); invalid UTF-8/NUL source is a clean E100 in both
+  compilers; lex errors carry identical message+code from both.
+- Security (`docs/SECURITY.md`): HTTP builtins speak http/https only
+  (`file://` blocked, redirects included), POST bodies starting with
+  `@` sent literally, CR/LF headers rejected; package names, git
+  URLs/refs, locked commits and GitHub shorthand validated; `pkg:`
+  imports cannot escape the packages directory.
+- Performance: self-hosted compiler lexer/AST O(n²) paths fixed
+  (`check self/cli.ksh` ~750–1460 ms → ~410–510 ms); runtime `sp()`
+  single shared buffer, `jn()` memcpy cursor.
+
+### Breaking
+- `hget`/`hpost`/`hcode` on non-http/https URLs now fail; nesting
+  deeper than 1000 and out-of-range numeric literals are compile errors.
+
+## [6.3.0] - 2026-12-20
+
+LSP server, interactive debugger, platform portability pass.
+
+### Added
+- `kshana lsp`: stdio JSON-RPC language server in both compilers
+  (diagnostics with stable codes+hints, hover for all 147 builtins,
+  completion, document symbols, formatting; full-document sync,
+  byte-offset positions). VS Code extension became a dependency-free
+  LSP client. New builtin `rdb(n)` exact-byte stdin read.
+- Interactive debugger: `kshana debug`, `run --break <line|fn>`,
+  `KSHANA_DBG`/`KSHANA_BREAK` env for built binaries; commands
+  `b/clear/info/c/s/n/p/vars/bt/q/help` over per-frame variable tables
+  registered by `--debug` codegen in both compilers.
+- Windows portability guards in generated C (regex error stub,
+  `mkdir`/`realpath`/`localtime`/`sysconf`/`HOME`/`TEMP` fallbacks,
+  `.exe` naming), `_XOPEN_SOURCE`/`_DARWIN_C_SOURCE` feature macros,
+  portable line reader replacing POSIX `getline`. macOS/Windows remain
+  untested (audit only) — platform matrix in README.
+
+## [6.2.0] - 2026-12-20
+
+Embedding, interfaces, Result, always-on stack trace, real packages.
+
+### Added
+- Struct embedding `%Dog{+Animal,breed:s}`: flattened fields, promoted
+  fields/methods (own method wins, ambiguous promotion is an error),
+  implicit `Dog` → `Animal` conversion, `d.Animal` read/write.
+- Interfaces `%%Shape{area():i}` with compile-time-verified implements
+  `%Rect:Shape{...}`; concrete values box anywhere a Shape is expected
+  (`aShape`, `mShape`, params, returns); dispatch is a generated
+  switch; nil interface method call is catchable R109.
+- Result type `r<elem>` (`ri`, `rs`, `rPoint`, …): `ok(v)`/`bad("msg")`,
+  read-only `.ok/.val/.err`, `.orelse/.map/.then/.must` (R108).
+- Always-on stack trace: runtime-error JSON always carries `"stack"`,
+  `trace()` returns it; frame-pointer walk, zero per-call
+  instrumentation (fib(35) 75 ms vs 24 ms no-trace vs 156 ms old
+  per-call tracking).
+- Package manager: semver constraints (`@^1.2.0`, `@~1.2`, `@>=1,<2`,
+  `@1.2.x`), branch pins, `kshana.json` manifest with transitive deps,
+  `kshana.lock` lockfile (`install --locked`), local registry index
+  (`kshana-index.json`), `install/list/remove/update`.
+
+## [6.1.0] - 2026-12-20
+
+Nested arrays, string-key maps, locks and channels.
+
+### Added
+- Recursive composite type spelling `a<elem>` / `m<value>`: `aai`,
+  `aas`, `aaPoint`, `mi`, `mai`, `mPoint`, `mmi`, … Literal, index,
+  assign, push, length, iterate, print, equality, slice and
+  write-through chains (`a[0][1]:=v`, `h["a"]<<9`) all compose.
+- Maps: string keys, insertion-order iteration/print, `+` merge
+  (right wins), key-based equality, `mhas/mdel/mkeys/mget`; missing
+  key is catchable R104.
+- Locks `lnew/lock/unlock/ltry` on error-checking pthreads mutexes
+  (misuse is catchable R106, not a silent deadlock).
+- Channels `chnew(cap)` (0 = rendezvous), `chsend/chrecv`, timed
+  `chsendt/chrecvt`, `chclose` (closed is R107). Int values.
+- Try/catch, `fe()`, RNG and call-stack state became per-thread.
+
+## [6.0.0]
+
+Methods, try/catch, threads, packages, REPL, bigger stdlib.
+
+### Added
+- Struct methods `$Point.dist()` with implicit `self`.
+- Try/catch `??{ }:{ }` with `thr("msg")`/`ex()`; index errors (R101)
+  and division by zero (R103) became structured, catchable errors.
+- Concurrency `spn(f,arg)`/`join(h)` on real pthreads, `nproc`, `slp`.
+- Stdlib: trig/log/exp, `clamp`, `**` power operator, string
+  pad/repeat/reverse/count/capitalize/title, file size/mtime/abs-path,
+  HTTP with custom headers (`hgeth/hposth/hhead`), SHA-256/MD5 (own C
+  code), base64, hex, UUID, `rln/tty/out` interactive I/O.
+- `kshana repl` (stateful; reruns the session per entry).
+- Packages, first version: `kshana install user/repo` into
+  `~/.kshana/packages/`, `&"pkg:name"` imports, `list/remove`
+  (no version resolution yet — that arrived in 6.2.0).
+- `kshana run --debug` line/function trace; `--strict-canonical`;
+  formatter preserves comments and is idempotent over the corpus.
+
+## [5.2.0]
+
+### Added
+- Binary caching and incremental compilation: cache key is a hash of
+  the generated C plus C compiler and version; unchanged programs skip
+  the C compile entirely, changed programs reuse the cached runtime
+  object. `$KSHANA_CACHE_DIR` or `$TMPDIR/kshana-cache`; `--no-cache` /
+  `KSHANA_NO_CACHE=1` disables.
+- Termux/Android fixes (prepared as 5.1.2, shipped here): temp files
+  under `$TMPDIR`, default C compiler `$CC` or first of
+  `cc`/`gcc`/`clang`, `--cc` overrides.
+
+## [5.1.1]
+
+### Fixed
+- Five compiler bugs found by a 768-program stress test (768/768
+  passed after fixes), in both compilers, fixpoint re-verified after
+  each: `idx()` segfault/wrong result when the array variable was
+  named `a`; augmented index assignment evaluating its index twice;
+  user symbols colliding with runtime names (now mangled
+  `ku_`/`kf_`/`ks_`); signed-overflow UB (defined wrap via `-fwrapv`);
+  empty `as` array literal emitted with the wrong C type.
+
+## [5.1.0]
+
+Agent standard library and no-Python release path.
+
+### Added
+- Agent stdlib, all error-as-value (`fe()` holds the last I/O error):
+  JSON `js/jget/jnum/jarr/jkeys/jesc/jobj` (dotted paths), HTTP
+  `hget/hpost/hcode` via curl, time/random `now/today/date/clock/rnd/
+  rndi/seed`, POSIX regex `rxm/rxf/rxr`, shell capture `sh/shc`, paths
+  `ls/mkd/rm/cp/mv/isd/base/dir/ext`.
+- No-Python release: `release/kshana.c` (the KSHANA-written compiler
+  emitted as single-file C) + `install.sh` builds the native binary
+  with any C compiler. Python remains only in `bootstrap/` as
+  seed/history.
+
+## [5.0.0]
+
+Self-hosting complete.
+
+### Added
+- The whole compiler — lexer, parser, analyzer, C codegen, formatter,
+  CLI — written in KSHANA (`self/cli.ksh` plus libraries), with the
+  bootstrap fixpoint verified: Python seed, stage1 and stage2 emit
+  byte-identical C (`self/bootstrap.sh`).
+- Builtins the compiler itself needed: `sys(cmd)`, `pid()`, `cwd()`,
+  `env(name)`. Runtime arena became a bump allocator over 1 MB chunks.
+
+## [4.1.0]
+
+Self-hosting Stage 1: lexer and expression parser in KSHANA, verified
+token-for-token / AST-for-AST against the Python compiler. Added
+`args()`, `err(s)`, `ord/chr`, `alp/dig/aln/spc`, and `*name`
+writable-global declaration.
+
+## [4.0.0]
+
+Structs, modules, match, file I/O, arena, strict mode.
+
+### Added
+- Structs `%Name{f:i}`, `Name{v}`, `p.f`, `aName` arrays of structs
+  (value types, fieldwise equality; no methods yet).
+- Modules `&"mod.ksh"`: include-once, import cycles are E206;
+  `kshana fmt` inlines imports.
+- Pattern matching `?=x{1{}:{}}`, literal patterns only.
+- File I/O as values: `fr/fw/fa/fx/fe`.
+- Higher-order `map/flt/red` taking a `$function` name; string ops
+  `up/lo/tr/has/pre/suf/rep`; `idx`; constants `pi/tau/eu`.
+- Arena allocator (all allocations tracked, freed at exit, OOM is
+  structured R102), replacing the v3 leak-everything runtime.
+- Warnings W201–W205 with `--strict` turning them into errors.
+
+## [3.0.0]
+
+Canonical symbol syntax. The language was redesigned around AI coding
+agents: ASCII sigils (`$ ^ ? @ ~ !`), one spelling per construct
+enforced by `kshana check --canonical` (E104 with the canonical
+replacement as hint), structured JSON errors with stable codes
+(E100–E104, E201–E205, E900–E901) and did-you-mean hints, a static
+verifier before execution, and `kshana fmt` rewriting any alias form
+(legacy Hinglish/English/Unicode, still supported) into canonical
+form. Core builtins: arrays/slices/push, `sort/rev/sum/pop/sp/jn`,
+math, conversions, stdin input `rd/rdi/rdf/eof`. Measured on the data
+demo: 111 chars / ~87 approx-BPE tokens vs Python's 202 / ~111.
+Compiles through C to a native binary (`gcc -O2`).
+
+[6.5.0]: https://github.com/spidertox/kshana/releases/tag/v6.5.0
+[6.4.0]: https://github.com/spidertox/kshana/releases/tag/v6.4.0
+[6.3.0]: https://github.com/spidertox/kshana/releases/tag/v6.3.0
+[6.2.0]: https://github.com/spidertox/kshana/releases/tag/v6.2.0
+[6.1.0]: https://github.com/spidertox/kshana/releases/tag/v6.1.0
+[6.0.0]: https://github.com/spidertox/kshana/releases/tag/v6.0.0
+[5.2.0]: https://github.com/spidertox/kshana/releases/tag/v5.2.0
+[5.1.1]: https://github.com/spidertox/kshana/releases/tag/v5.1.1
+[5.1.0]: https://github.com/spidertox/kshana/releases/tag/v5.1.0
+[5.0.0]: https://github.com/spidertox/kshana/releases/tag/v5.0.0
+[4.1.0]: https://github.com/spidertox/kshana/releases/tag/v4.1.0
+[4.0.0]: https://github.com/spidertox/kshana/releases/tag/v4.0.0
+[3.0.0]: https://github.com/spidertox/kshana/releases/tag/v3.0.0

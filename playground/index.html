@@ -28,17 +28,21 @@
 <body>
 <header>
   <h1>KSHANA <span>playground</span></h1>
-  <div class="sub">Symbol language for AI coding agents — runs entirely in your browser. Ctrl+Enter to run.</div>
+  <div class="sub">Symbol language for AI coding agents — v6.5.0 subset, runs entirely in your browser. Ctrl+Enter to run.</div>
 </header>
 <main>
   <section>
     <div class="bar">
       <select id="examples" aria-label="Examples">
         <option value="fib">fib(20) — recursion</option>
-        <option value="arrays">arrays — push / index / slice</option>
+        <option value="arrays">arrays — nested / push / slice</option>
+        <option value="maps">maps — string keys</option>
+        <option value="structs">structs + methods + embedding</option>
+        <option value="iface">interfaces + Result</option>
+        <option value="try">try/catch + match</option>
+        <option value="json">JSON builtins</option>
         <option value="primes">primes — loops + if</option>
-        <option value="strings">strings — length / split / join</option>
-        <option value="grade">grade — else-if chain</option>
+        <option value="strings">strings — split / join / slug-ish</option>
       </select>
       <button id="run" type="button">▶ Run</button>
     </div>
@@ -49,19 +53,29 @@
     <pre id="out"></pre>
   </section>
   <div class="scope">
-    <b>Honest scope:</b> this page is a small JavaScript <b>interpreter for a subset</b> of KSHANA —
-    it is <b>not</b> the full KSHANA compiler and does not produce native binaries.
-    Supported: variables (<code>:=</code> <code>+=</code> …), <code>$func</code>, <code>^return</code>,
-    <code>?if :else</code>, <code>@i:a..b</code> for-range, <code>@x:a</code> for-each, <code>~while</code>,
-    <code>!print</code>, <code>!!</code> break, <code>~~</code> continue, <code>^^code</code> exit,
-    arrays (<code>[1,2]</code>, <code>a[i]</code>, <code>a[lo:hi]</code>, <code>|a|</code>, <code>a&lt;&lt;v</code>),
-    strings, arithmetic/comparison/logic, and a few builtins
-    (<code>abs min max sqrt pow floor ceil sort rev sum pop sp jn ts ti tf up lo tr has pre suf rep idx</code>).
-    <b>Not supported here</b> (use the real compiler): structs <code>%</code>, modules <code>&amp;</code>,
-    pattern match <code>?=</code>, input <code>rd()</code>, file/JSON/HTTP/regex/process stdlib,
-    legacy Hinglish keywords, type checking. Semantics follow SPEC.md where the subset overlaps
-    (int division truncates, negative index counts from the end, bool prints <code>sach</code>/<code>jhooth</code>),
-    but error messages and edge cases may differ from the compiler.
+    <b>Honest scope:</b> this page is a JavaScript <b>interpreter for a large subset</b> of
+    KSHANA v6.5.0 — it is <b>not</b> the full compiler and does not produce native binaries.
+    The real compiler could not be compiled to WebAssembly here: clang has a
+    <code>wasm32</code> target but there is no WASI sysroot / Emscripten in the build
+    environment, and the compiler C needs libc, pthreads and <code>popen</code>
+    (<code>clang --target=wasm32 -nostdlib -fsyntax-only release/kshana.c</code> fails at
+    <code>#include &lt;stdio.h&gt;</code>). See <code>playground/README.md</code>.
+    Supported: variables, <code>$func</code>, methods, structs <code>%Name{...}</code> with
+    embedding <code>+Base</code>, interfaces <code>%%Name{...}</code> (dispatch by concrete
+    type; implements-clause not verified here), Result <code>ok/bad/orelse/map/then/must</code>,
+    nested arrays, string-key maps, pattern match <code>?=</code>, try/catch
+    <code>??{}:{}</code> + <code>thr/ex</code>, <code>**</code>, for-range/for-each/while,
+    print/break/continue/exit, higher-order <code>map/flt/red</code>, and the pure
+    builtins (math, string, JSON <code>js/jget/jnum/jarr/jkeys/jesc/jobj</code>,
+    base64/hex, char, path-string ops, seeded random, time).
+    <b>Not supported here</b> (use the real compiler): modules <code>&amp;"..."</code>,
+    stdin <code>rd()</code>, file/HTTP/shell/process I/O, threads/locks/channels,
+    SHA-256/MD5, type checking and the canonical verifier. Regex uses the JS
+    RegExp dialect, not POSIX ERE. Semantics follow SPEC.md where the subset
+    overlaps (int division truncates, negative index from the end, bool prints
+    <code>sach</code>/<code>jhooth</code>, struct assignment copies), but error
+    messages and edge cases may differ from the compiler. Tests:
+    <code>node playground/test_playground.js</code>.
   </div>
 </main>
 
@@ -69,19 +83,20 @@
 "use strict";
 /* KSHANA subset interpreter (playground only — not the full compiler).
    Pure JS, no DOM: runKshana(source) -> {output, exitCode} or throws Error
-   with "line:col: message". Extracted and tested under node. */
+   with "line:col: message". Extracted and tested under node
+   (playground/test_playground.js). v6.5.0: maps, nested arrays, structs,
+   methods, embedding, interfaces, Result, match, try/catch, JSON builtins. */
 
-const KSHANA_UNSUPPORTED = new Set(["rd","rdi","rdf","eof","args","err","ord","chr","alp","dig","aln","spc",
-  "sys","pid","cwd","env","js","jget","jnum","jarr","jkeys","jesc","jobj","hget","hpost","hcode",
-  "now","today","date","clock","rnd","rndi","seed","rxm","rxf","rxr","sh","shc","ls","mkd","rm","cp","mv",
-  "isd","base","dir","ext","fr","fw","fa","fx","fe","map","flt","red"]);
-const KSHANA_TYPES = new Set(["i","f","s","b","v","ai","af","as","ab"]);
+const KSHANA_UNSUPPORTED = new Set(["rd","rdi","rdf","eof","rdb","sys","pid","cwd","env",
+  "hget","hpost","hcode","hgeth","hposth","hhead","sh","shc","ls","mkd","rm","cp","mv",
+  "isd","fr","fw","fa","fx","spn","join","nproc","slp","lnew","lock","unlock","ltry",
+  "chnew","chsend","chrecv","chsendt","chrecvt","chclose","sha256","md5","tty","out"]);
 
 function kshanaLex(src){
   const toks=[]; let i=0, line=1, col=1;
   const err=(m)=>{throw new Error(line+":"+col+": "+m);};
   const adv=(n)=>{for(let k=0;k<n;k++){if(src[i]==="\n"){line++;col=1;}else col++; i++;}};
-  const multi=[":=","+=","-=","*=","/=","%=","==","!=","<=",">=","&&","||","<<","..","^^","!!","~~","?=","++","--"];
+  const multi=[":=","+=","-=","*=","/=","%=","==","!=","<=",">=","&&","||","<<","..","^^","!!","~~","?=","??","**","%%","++","--"];
   while(i<src.length){
     const c=src[i];
     if(c===" "||c==="\t"||c==="\r"){adv(1);continue;}
@@ -135,6 +150,9 @@ function kshanaParse(src){
   const expect=(v)=>{const t=next();if(!(t.t==="sym"&&t.v===v))err(t,"expected '"+v+"'");return t;};
   const skipSep=()=>{while(peek().t==="nl"||isSym(";"))p++;};
   const skipNl=()=>{while(peek().t==="nl")p++;};
+  const TYPE_RE=/^(a|m|r)*([ifsbv]|[A-Z][A-Za-z0-9_]*)$/;
+  function maybeType(){ // ':' type — only when the name after ':' is type-shaped
+    if(isSym(":")&&peek(1).t==="name"&&TYPE_RE.test(peek(1).v)){const t=peek(1).v;p+=2;return t;} return null;}
 
   function parseProgram(){const body=[];skipSep();
     while(peek().t!=="eof"){body.push(parseStmt());skipSep();}
@@ -143,26 +161,60 @@ function kshanaParse(src){
     while(!isSym("}")){if(peek().t==="eof")err(peek(),"expected '}'");
       body.push(parseStmt());skipSep();}
     expect("}");return body;}
-  function maybeType(){ // ':' type — only when the name after ':' is a known type
-    if(isSym(":")&&peek(1).t==="name"&&(KSHANA_TYPES.has(peek(1).v)||/^[A-Z]/.test(peek(1).v)||/^a[A-Z]/.test(peek(1).v))){
-      p+=2;return true;} return false;}
+  function parseParams(){expect("(");const params=[];skipNl();
+    if(!isSym(")")){for(;;){skipNl();const pn=next();if(pn.t!=="name")err(pn,"expected parameter name");
+      params.push({name:pn.v,type:maybeType()});skipNl();if(isSym(",")){next();continue;}break;}}
+    expect(")");const rettype=maybeType();skipNl();return {params,rettype};}
 
   function parseStmt(){
     const t=peek();
+    if(isSym("%%")){next();const nm=next();if(nm.t!=="name")err(nm,"expected interface name after %%");
+      expect("{");const methods=[];skipSep();
+      while(!isSym("}")){if(isSym("+")){next();const e=next();methods.push({embed:e.v});}
+        else{const mn=next();if(mn.t!=="name")err(mn,"expected method name in interface");
+          const pp=parseParams();methods.push({name:mn.v,arity:pp.params.length});}
+        skipSep();if(isSym(",")){next();skipSep();}}
+      expect("}");
+      return {k:"iface",name:nm.v,methods,line:t.line,col:t.col};}
+    if(isSym("%")){next();const nm=next();if(nm.t!=="name")err(nm,"expected struct name after %");
+      let impl=null;
+      if(isSym(":")){next();const im=next();if(im.t!=="name")err(im,"expected interface name");impl=[im.v];
+        while(isSym(",")){next();const im2=next();if(im2.t!=="name")err(im2,"expected interface name");impl.push(im2.v);}}
+      expect("{");const fields=[];skipSep();
+      while(!isSym("}")){if(isSym("+")){next();const e=next();if(e.t!=="name")err(e,"expected embedded struct name");
+          fields.push({embed:e.v});}
+        else{const fn=next();if(fn.t!=="name")err(fn,"expected field name");
+          if(!maybeType())err(fn,"struct field needs a type, e.g. "+fn.v+":i");
+          fields.push({name:fn.v});}
+        skipSep();if(isSym(",")){next();skipSep();}}
+      expect("}");
+      return {k:"struct",name:nm.v,impl,fields,line:t.line,col:t.col};}
     if(isSym("$")){next();const nm=next();if(nm.t!=="name")err(nm,"expected function name after $");
-      expect("(");const params=[];skipNl();
-      if(!isSym(")")){for(;;){skipNl();const pn=next();if(pn.t!=="name")err(pn,"expected parameter name");
-        params.push(pn.v);maybeType();skipNl();if(isSym(",")){next();continue;}break;}}
-      expect(")");maybeType();skipNl();
-      return {k:"func",name:nm.v,params,body:parseBlock(),line:t.line,col:t.col};}
-    if(isSym("%"))err(t,"structs (%) are not in the playground subset — use the real compiler");
-    if(isSym("&"))err(t,"modules (&) are not in the playground subset — use the real compiler");
-    if(isSym("?="))err(t,"pattern match (?=) is not in the playground subset — use the real compiler");
+      let owner=null;
+      if(isSym(".")){next();const mn=next();if(mn.t!=="name")err(mn,"expected method name");
+        owner=nm.v;const mp=parseParams();
+        return {k:"method",owner,name:mn.v,params:mp.params,rettype:mp.rettype,body:parseBlock(),line:t.line,col:t.col};}
+      const fp=parseParams();
+      return {k:"func",name:nm.v,params:fp.params,rettype:fp.rettype,body:parseBlock(),line:t.line,col:t.col};}
+    if(isSym("&"))err(t,"modules (&\"...\") are not in the playground subset — use the real compiler");
+    if(isSym("??")){next();skipNl();const body=parseBlock();skipSep();
+      let els=null;
+      if(isSym(":")){next();skipNl();els=parseBlock();}
+      return {k:"try",body,els,line:t.line,col:t.col};}
+    if(isSym("?=")){next();const subj=parseExpr();skipNl();expect("{");skipSep();
+      const cases=[];let dflt=null;
+      while(!isSym("}")){
+        if(isSym(":")){next();skipNl();dflt=parseBlock();}
+        else{const pats=[parsePattern()];
+          while(isSym(",")){next();pats.push(parsePattern());}
+          skipNl();cases.push({pats,body:parseBlock()});}
+        skipSep();}
+      expect("}");
+      return {k:"match",subj,cases,dflt,line:t.line,col:t.col};}
     if(isSym("?")){next();const cond=parseExpr();skipNl();const then=parseBlock();
       let els=null;const save=p;skipSep();
       if(isSym(":")){next();skipNl();
         if(isSym("{"))els=parseBlock();
-        else if(isSym("?"))els=[parseStmt()];
         else els=[parseStmt()];}
       else p=save;
       return {k:"if",cond,then,els,line:t.line,col:t.col};}
@@ -189,25 +241,33 @@ function kshanaParse(src){
         if(nm.t!=="name")err(nm,"expected global name after *");names.push(nm.v);
         if(isSym(",")){next();continue;}break;}
       return {k:"global",names,line:t.line,col:t.col};}
-    // assignment / push / inc-dec via lookahead, else expression statement
+    // assignment / push / inc-dec via lookahead, else expression statement.
+    // Targets: name, name:type, a[i][j], m["k"], p.field, chains thereof.
     const save=p;
-    if(t.t==="name"){
-      next();maybeType();
-      if(isSym("<<")){next();return {k:"push",name:t.v,v:parseExpr(),line:t.line,col:t.col};}
+    const target=parsePostfix();
+    if(target&&(target.k==="name"||target.k==="index"||target.k==="field")){
+      let ann=null;
+      if(target.k==="name")ann=maybeType();
+      if(isSym("<<")){next();return {k:"push",target,v:parseExpr(),line:t.line,col:t.col};}
       const assignOps=[":=","+=","-=","*=","/=","%=","="];
       if(peek().t==="sym"&&assignOps.includes(peek().v)){const op=next().v;
-        return {k:"assign",name:t.v,op,v:parseExpr(),line:t.line,col:t.col};}
+        return {k:"assign",target,op,ann,v:parseExpr(),line:t.line,col:t.col};}
       if(isSym("++")||isSym("--")){const op=next().v;
-        return {k:"assign",name:t.v,op:op==="++"?"+=":"-=",v:{k:"num",v:1},line:t.line,col:t.col};}
-      p=save;
-      // index assignment a[i] := v
-      const target=parsePostfix();
-      if(target.k==="index"&&peek().t==="sym"&&assignOps.includes(peek().v)){
-        const op=next().v;return {k:"iassign",target,op,v:parseExpr(),line:t.line,col:t.col};}
-      p=save;
+        return {k:"assign",target,op:op==="++"?"+=":"-=",v:{k:"num",v:1},line:t.line,col:t.col};}
     }
+    p=save;
     const e=parseExpr();
     return {k:"expr",v:e,line:t.line,col:t.col};
+  }
+  function parsePattern(){
+    let neg=false;
+    if(isSym("-")){next();neg=true;}
+    const t=next();
+    if(t.t==="num")return {k:"num",v:neg?-t.v:t.v,isFloat:!!t.isFloat,line:t.line,col:t.col};
+    if(t.t==="str"&&!neg)return {k:"str",v:t.v,line:t.line,col:t.col};
+    if(t.t==="name"&&!neg&&(t.v==="true"||t.v==="sach"))return {k:"bool",v:true,line:t.line,col:t.col};
+    if(t.t==="name"&&!neg&&(t.v==="false"||t.v==="jhooth"))return {k:"bool",v:false,line:t.line,col:t.col};
+    err(t,"match patterns must be literals");
   }
 
   function parseExpr(){return parseOr();}
@@ -223,7 +283,12 @@ function kshanaParse(src){
   const parseMul=()=>binLevel(parseUnary,["*","/","%"]);
   function parseUnary(){
     if(isSym("-")||isSym("!")){const t=next();return {k:"un",op:t.v,v:parseUnary(),line:t.line,col:t.col};}
-    return parsePostfix();}
+    return parsePow();}
+  function parsePow(){ // ** binds tighter than unary minus: -2**2 == -4
+    const base=parsePostfix();
+    if(isSym("**")){const t=next();skipNl();
+      return {k:"bin",op:"**",l:base,r:parseUnary(),line:t.line,col:t.col};}
+    return base;}
   function parsePostfix(){
     let e=parseAtom();
     for(;;){
@@ -234,6 +299,15 @@ function kshanaParse(src){
         skipNl();expect("]");
         e=slice?{k:"slice",a:e,lo,hi,line:t.line,col:t.col}
                :{k:"index",a:e,i:lo,line:t.line,col:t.col};
+        continue;}
+      if(isSym(".")){const t=next();const fn=next();
+        if(fn.t!=="name")err(fn,"expected field or method name after .");
+        if(isSym("(")){next();const args=[];skipNl();
+          if(!isSym(")")){for(;;){args.push(parseExpr());skipNl();
+            if(isSym(",")){next();skipNl();continue;}break;}}
+          skipNl();expect(")");
+          e={k:"method",a:e,name:fn.v,args,line:t.line,col:t.col};}
+        else e={k:"field",a:e,name:fn.v,line:t.line,col:t.col};
         continue;}
       break;}
     return e;}
@@ -249,12 +323,23 @@ function kshanaParse(src){
           if(isSym(",")){next();skipNl();continue;}break;}}
         skipNl();expect(")");
         return {k:"call",name:t.v,args,line:t.line,col:t.col};}
+      if(isSym("{")&&/^[A-Z]/.test(t.v)){next();const args=[];skipSep();
+        if(!isSym("}")){for(;;){args.push(parseExpr());skipSep();
+          if(isSym(",")){next();skipSep();continue;}break;}}
+        skipSep();expect("}");
+        return {k:"construct",name:t.v,args,line:t.line,col:t.col};}
       return {k:"name",v:t.v,line:t.line,col:t.col};}
     if(t.t==="sym"&&t.v==="("){skipNl();const e=parseExpr();skipNl();expect(")");return e;}
     if(t.t==="sym"&&t.v==="["){const items=[];skipNl();
       if(!isSym("]")){for(;;){items.push(parseExpr());skipNl();
         if(isSym(",")){next();skipNl();continue;}break;}}
       skipNl();expect("]");return {k:"arr",items,line:t.line,col:t.col};}
+    if(t.t==="sym"&&t.v==="{"){const pairs=[];skipSep();
+      if(!isSym("}")){for(;;){skipSep();const kt=next();
+        if(kt.t!=="str")err(kt,"map keys must be string literals");
+        expect(":");pairs.push([kt.v,parseExpr()]);skipSep();
+        if(isSym(",")){next();continue;}break;}}
+      skipSep();expect("}");return {k:"map",pairs,line:t.line,col:t.col};}
     if(t.t==="sym"&&t.v==="|"){const e=parseExpr();expect("|");
       return {k:"len",v:e,line:t.line,col:t.col};}
     err(t,"expected expression");
@@ -265,16 +350,26 @@ function kshanaParse(src){
 class KReturn{constructor(v){this.v=v;}}
 class KBreak{} class KContinue{}
 class KExit{constructor(code){this.code=code;}}
+class KThrow{constructor(msg){this.msg=msg;}} // catchable by ??{}:{}
 
 /* Floats are tagged (Number objects) so 7.0/2 = 3.5 while 7/2 = 3 (int
    truncation, per SPEC). Plain JS numbers are KSHANA ints. */
 class KFloat extends Number{}
+class KMap{constructor(){this.m=new Map();}}                 // string-key map
+class KStruct{constructor(type,fields){this.type=type;this.fields=fields;}} // fields: Map
+class KResult{constructor(ok,val,err){this.ok=ok;this.val=val;this.err=err;}}
+const KNIL={nil:true}; // nil interface/struct value, prints "nil"
 const kIsFloat=v=>v instanceof KFloat||(typeof v==="number"&&!Number.isInteger(v));
-const kNum=v=>+v;
 function kWrap(v,forceFloat){return (forceFloat||!Number.isInteger(v))?new KFloat(v):v;}
+function kClone(v){ // struct value semantics: copy scalars, share arrays/maps
+  if(v instanceof KStruct){const f=new Map();
+    for(const [k,val] of v.fields)f.set(k,kClone(val));
+    return new KStruct(v.type,f);}
+  return v;}
 
 function kshanaFormat(v,inArray){
   if(v===undefined||v===null)return "";
+  if(v===KNIL)return "nil";
   if(typeof v==="boolean")return v?"sach":"jhooth";
   if(typeof v==="number"||v instanceof KFloat){
     const n=+v;
@@ -282,12 +377,28 @@ function kshanaFormat(v,inArray){
     return String(parseFloat(n.toPrecision(15)));}
   if(typeof v==="string")return inArray?JSON.stringify(v):v;
   if(Array.isArray(v))return "["+v.map(x=>kshanaFormat(x,true)).join(", ")+"]";
+  if(v instanceof KMap)return "{"+[...v.m.entries()]
+    .map(([k,val])=>JSON.stringify(k)+": "+kshanaFormat(val,true)).join(", ")+"}";
+  if(v instanceof KStruct)return v.type+"{"+[...v.fields.entries()]
+    .map(([k,val])=>k+"="+kshanaFormat(val,false)).join(", ")+"}";
+  if(v instanceof KResult)return v.ok?"ok("+kshanaFormat(v.val,false)+")"
+    :"bad("+JSON.stringify(v.nil?"nil":v.err)+")";
   return String(v);
 }
-function kshanaTruthy(v){return v!==false&&v!==0&&!(v instanceof KFloat&&+v===0)&&v!==""&&v!==null&&v!==undefined;}
+function kshanaTruthy(v){return v!==false&&v!==0&&!(v instanceof KFloat&&+v===0)&&v!==null&&v!==undefined;}
 function kshanaEq(a,b){
   if(Array.isArray(a)&&Array.isArray(b))
     return a.length===b.length&&a.every((x,i)=>kshanaEq(x,b[i]));
+  if(a instanceof KMap&&b instanceof KMap){
+    if(a.m.size!==b.m.size)return false;
+    for(const [k,v] of a.m){if(!b.m.has(k)||!kshanaEq(v,b.m.get(k)))return false;}
+    return true;}
+  if(a instanceof KStruct&&b instanceof KStruct){
+    if(a.type!==b.type||a.fields.size!==b.fields.size)return false;
+    for(const [k,v] of a.fields){if(!b.fields.has(k)||!kshanaEq(v,b.fields.get(k)))return false;}
+    return true;}
+  if(a instanceof KResult&&b instanceof KResult)
+    return a.ok===b.ok&&(a.ok?kshanaEq(a.val,b.val):a.err===b.err);
   if((typeof a==="number"||a instanceof KFloat)&&(typeof b==="number"||b instanceof KFloat))return +a===+b;
   return a===b;}
 
@@ -296,54 +407,246 @@ function runKshana(src){
   const out=[]; let steps=0;
   const tick=(node)=>{if(++steps>5000000)
     throw new Error((node?node.line:1)+":"+(node?node.col:1)+": step limit exceeded (possible infinite loop) — playground safety cap");};
-  const globals=new Map([["pi",Math.PI],["tau",Math.PI*2],["eu",Math.E]]);
-  const funcs=new Map();
-  for(const s of program)if(s.k==="func")funcs.set(s.name,s);
+  const globals=new Map([["pi",new KFloat(Math.PI)],["tau",new KFloat(Math.PI*2)],["eu",new KFloat(Math.E)]]);
+  const funcs=new Map(), structs=new Map(), methods=new Map(), ifaces=new Map();
+  let lastEx="", lastTrace="", rngState=88172645463325252n, feMsg="";
+  const callStack=[];
+  const kThrow=(msg)=>{const t=new KThrow(msg);t.stack=["main:1",...callStack].join(" > ");return t;};
+  for(const s of program){
+    if(s.k==="func")funcs.set(s.name,s);
+    else if(s.k==="struct")structs.set(s.name,s);
+    else if(s.k==="iface")ifaces.set(s.name,s);
+    else if(s.k==="method"){if(!methods.has(s.owner))methods.set(s.owner,new Map());
+      methods.get(s.owner).set(s.name,s);}}
 
+  function flatFields(typeName,seen){
+    const def=structs.get(typeName);
+    if(!def)throw new Error("undefined struct '"+typeName+"'");
+    seen=seen||new Set();
+    if(seen.has(typeName))throw new Error("struct embedding cycle at '"+typeName+"'");
+    seen.add(typeName);
+    const fields=[];
+    for(const f of def.fields){
+      if(f.embed)fields.push(...flatFields(f.embed,seen));
+      else fields.push(f.name);}
+    return fields;}
+  function findMethod(typeName,name,seen){
+    const own=methods.get(typeName);
+    if(own&&own.has(name))return own.get(name);
+    const def=structs.get(typeName); if(!def)return null;
+    seen=seen||new Set(); if(seen.has(typeName))return null; seen.add(typeName);
+    for(const f of def.fields)if(f.embed){
+      const m=findMethod(f.embed,name,seen); if(m)return m;}
+    return null;}
+  function convert(v,type){
+    if(!type||v===undefined||v===null)return v;
+    if(type[0]==="a"&&Array.isArray(v))return v.map(x=>convert(x,type.slice(1)));
+    if(type[0]==="m"&&v instanceof KMap){const m=new KMap();
+      for(const [k,val] of v.m)m.m.set(k,convert(val,type.slice(1)));return m;}
+    if(v instanceof KStruct&&structs.has(type)&&v.type!==type){
+      const names=flatFields(type);const f=new Map();
+      for(const n of names)f.set(n,v.fields.get(n));
+      return new KStruct(type,f);}
+    return v;}
+  function nilDefault(type){
+    if(!type)return undefined;
+    if(type[0]==="r"){const r=new KResult(false,undefined,"nil result");r.nil=true;return r;}
+    if(type[0]==="a")return [];
+    if(type[0]==="m")return new KMap();
+    if(type==="i")return 0;
+    if(type==="f")return new KFloat(0);
+    if(type==="s")return "";
+    if(type==="b")return false;
+    return KNIL;}
+  function callUser(fn,args,node,selfVal){
+    if(args.length!==fn.params.length)
+      throw new Error(node.line+":"+node.col+": '"+fn.name+"' takes "+fn.params.length+" argument(s), got "+args.length);
+    const local={vars:new Map(),parent:{vars:globals},isFunc:true,globalNames:new Set()};
+    fn.params.forEach((pn,i)=>local.vars.set(pn.name,kClone(convert(args[i],pn.type))));
+    if(selfVal!==undefined)local.vars.set("self",kClone(selfVal));
+    callStack.push(fn.name+":"+fn.line);
+    try{execBlock(local,fn.body);}
+    catch(r){callStack.pop();
+      if(r instanceof KReturn)return r.v===undefined?nilDefault(fn.rettype)
+        :kClone(convert(r.v,fn.rettype));
+      throw r;}
+    callStack.pop();
+    return nilDefault(fn.rettype);}
+
+  const S=x=>typeof x==="string"?x:kshanaFormat(x);
+  function jsonPath(doc,path){
+    let cur=doc;
+    if(path==="")return cur;
+    for(const part of String(path).split(".")){
+      if(Array.isArray(cur)){const i=parseInt(part,10);
+        if(String(i)!==part||i<0||i>=cur.length)return undefined; cur=cur[i];}
+      else if(cur&&typeof cur==="object"){
+        if(!(part in cur))return undefined; cur=cur[part];}
+      else return undefined;}
+    return cur;}
+  function jsonParse(s){try{return {ok:true,v:JSON.parse(s)};}catch(e){return {ok:false};}}
   const builtins={
-    abs:a=>kWrap(Math.abs(+a[0]),kIsFloat(a[0])), min:a=>a.reduce((x,y)=>+y<+x?y:x), max:a=>a.reduce((x,y)=>+y>+x?y:x),
-    sqrt:a=>kWrap(Math.sqrt(+a[0]),true), pow:a=>kWrap(Math.pow(+a[0],+a[1]),kIsFloat(a[0])||kIsFloat(a[1])),
-    floor:a=>Math.floor(a[0]), ceil:a=>Math.ceil(a[0]),
+    abs:a=>kWrap(Math.abs(+a[0]),kIsFloat(a[0])),
+    min:a=>+a[1]<+a[0]?a[1]:a[0], max:a=>+a[1]>+a[0]?a[1]:a[0],
+    sqrt:a=>kWrap(Math.sqrt(+a[0]),true),
+    pow:a=>kWrap(Math.pow(+a[0],+a[1]),kIsFloat(a[0])||kIsFloat(a[1])),
+    floor:a=>Math.floor(+a[0]), ceil:a=>Math.ceil(+a[0]),
+    sin:a=>kWrap(Math.sin(+a[0]),true), cos:a=>kWrap(Math.cos(+a[0]),true),
+    tan:a=>kWrap(Math.tan(+a[0]),true), log:a=>kWrap(Math.log(+a[0]),true),
+    log10:a=>kWrap(Math.log10(+a[0]),true),
+    asin:a=>kWrap(Math.asin(+a[0]),true), acos:a=>kWrap(Math.acos(+a[0]),true),
+    atan:a=>kWrap(Math.atan(+a[0]),true), sinh:a=>kWrap(Math.sinh(+a[0]),true),
+    cosh:a=>kWrap(Math.cosh(+a[0]),true), tanh:a=>kWrap(Math.tanh(+a[0]),true),
+    exp:a=>kWrap(Math.exp(+a[0]),true),
+    atan2:a=>kWrap(Math.atan2(+a[0],+a[1]),true),
+    hypot:a=>kWrap(Math.hypot(+a[0],+a[1]),true),
+    clamp:a=>{const v=+a[0];let lo=+a[1],hi=+a[2];if(lo>hi){const t=lo;lo=hi;hi=t;}
+      return kWrap(Math.min(hi,Math.max(lo,v)),kIsFloat(a[0])||kIsFloat(a[1])||kIsFloat(a[2]));},
+    sgn:a=>+a[0]>0?1:(+a[0]<0?-1:0),
     sort:a=>{a[0].sort((x,y)=>x<y?-1:x>y?1:0);return a[0];},
     rev:a=>{a[0].reverse();return a[0];},
     sum:a=>kWrap(a[0].reduce((x,y)=>x+(+y),0),a[0].some(kIsFloat)),
     pop:a=>a[0].pop(),
     sp:a=>String(a[0]).split(a[1]===undefined?" ":String(a[1])),
     jn:a=>a[0].map(x=>kshanaFormat(x)).join(a[1]===undefined?"":String(a[1])),
-    ts:a=>kshanaFormat(a[0]), ti:a=>Math.trunc(Number(a[0]))||0, tf:a=>kWrap(Number(a[0])||0,true),
-    up:a=>String(a[0]).toUpperCase(), lo:a=>String(a[0]).toLowerCase(), tr:a=>String(a[0]).trim(),
+    ts:a=>kshanaFormat(a[0]), ti:a=>Math.trunc(Number(a[0]))||0,
+    tf:a=>kWrap(Number(a[0])||0,true),
+    up:a=>String(a[0]).toUpperCase(), lo:a=>String(a[0]).toLowerCase(),
+    tr:a=>String(a[0]).trim(),
     has:a=>String(a[0]).includes(String(a[1])),
     pre:a=>String(a[0]).startsWith(String(a[1])),
     suf:a=>String(a[0]).endsWith(String(a[1])),
     rep:a=>String(a[0]).split(String(a[1])).join(String(a[2])),
-    idx:a=>Array.isArray(a[0])?a[0].findIndex(x=>kshanaEq(x,a[1])):String(a[0]).indexOf(String(a[1]))
+    idx:a=>Array.isArray(a[0])?a[0].findIndex(x=>kshanaEq(x,a[1])):String(a[0]).indexOf(String(a[1])),
+    padl:a=>String(a[0]).padStart(+a[1],a[2]===undefined||String(a[2])===""?" ":String(a[2])),
+    padr:a=>String(a[0]).padEnd(+a[1],a[2]===undefined||String(a[2])===""?" ":String(a[2])),
+    rpt:a=>String(a[0]).repeat(Math.max(0,Math.trunc(+a[1]))),
+    rvs:a=>String(a[0]).split("").reverse().join(""),
+    cnt:a=>String(a[1])===""?0:String(a[0]).split(String(a[1])).length-1,
+    cap:a=>{const s=String(a[0]);return s.charAt(0).toUpperCase()+s.slice(1).toLowerCase();},
+    ttl:a=>String(a[0]).toLowerCase().replace(/(^|\s)\S/g,c=>c.toUpperCase()),
+    ord:a=>String(a[0]).charCodeAt(a[1]===undefined?0:Math.trunc(+a[1]))||0,
+    chr:a=>String.fromCharCode(Math.trunc(+a[0])&0xff),
+    alp:a=>/[A-Za-z_]/.test(String(a[0]).charAt(0)),
+    dig:a=>/[0-9]/.test(String(a[0]).charAt(0)),
+    aln:a=>/[A-Za-z0-9]/.test(String(a[0]).charAt(0)),
+    spc:a=>/\s/.test(String(a[0]).charAt(0)),
+    mhas:a=>a[0] instanceof KMap&&a[0].m.has(String(a[1])),
+    mdel:a=>a[0] instanceof KMap?a[0].m.delete(String(a[1])):false,
+    mkeys:a=>a[0] instanceof KMap?[...a[0].m.keys()]:[],
+    mget:a=>a[0] instanceof KMap&&a[0].m.has(String(a[1]))?a[0].m.get(String(a[1])):a[2],
+    map:(a,node)=>a[0].map(x=>callNamed(a[1], [x], node)),
+    flt:(a,node)=>a[0].filter(x=>kshanaTruthy(callNamed(a[1],[x],node))),
+    red:(a,node)=>a[0].reduce((acc,x)=>callNamed(a[2],[acc,x],node),a[1]),
+    thr:a=>{throw kThrow(S(a[0]));},
+    ex:()=>lastEx,
+    trace:()=>lastTrace,
+    fe:()=>feMsg,
+    args:()=>[],
+    err:a=>undefined, // stderr: not shown in the playground output pane
+    now:()=>Math.floor(Date.now()/1000),
+    clock:()=>kWrap(performance.now()/1000,true),
+    today:()=>new Date().toISOString().slice(0,10),
+    date:a=>{const d=new Date();const pad=n=>String(n).padStart(2,"0");
+      return String(a[0]).replace(/%Y/g,d.getFullYear()).replace(/%m/g,pad(d.getMonth()+1))
+        .replace(/%d/g,pad(d.getDate())).replace(/%H/g,pad(d.getHours()))
+        .replace(/%M/g,pad(d.getMinutes())).replace(/%S/g,pad(d.getSeconds()));},
+    seed:a=>{rngState=BigInt(Math.trunc(+a[0]))||88172645463325252n;return undefined;},
+    rnd:()=>{rngState^=rngState<<13n;rngState^=rngState>>7n;rngState^=rngState<<17n;
+      rngState&=0xffffffffffffffffn;
+      return kWrap(Number(rngState>>11n)/9007199254740992,true);},
+    rndi:a=>{const lo=Math.trunc(+a[0]),hi=Math.trunc(+a[1]);
+      return lo+Math.floor(+builtins.rnd([])*(hi-lo+1));},
+    b64e:a=>btoa(unescape(encodeURIComponent(String(a[0])))),
+    b64d:a=>{try{let s=String(a[0]);while(s.length%4)s+="=";return decodeURIComponent(escape(atob(s)));}catch(e){feMsg="bad base64";return "";}},
+    hex:a=>[...String(a[0])].map(c=>c.charCodeAt(0).toString(16).padStart(2,"0")).join(""),
+    unhex:a=>{const s=String(a[0]);let r="";
+      for(let i=0;i+1<s.length;i+=2)r+=String.fromCharCode(parseInt(s.slice(i,i+2),16));
+      return r;},
+    uuid:()=>"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,c=>{
+      const r=Math.floor(Math.random()*16);return (c==="x"?r:(r&0x3)|0x8).toString(16);}),
+    base:a=>String(a[0]).replace(/\/+$/,"").split("/").pop()||"",
+    dir:a=>{const s=String(a[0]);const i=s.lastIndexOf("/");
+      return i<0?".":(i===0?"/":s.slice(0,i));},
+    ext:a=>{const b=builtins.base(a);const i=b.lastIndexOf(".");
+      return i<=0?"":b.slice(i+1);},
+    js:a=>jsonParse(String(a[0])).ok,
+    jget:a=>{const p=jsonParse(String(a[0]));if(!p.ok){feMsg="invalid JSON";return "";}
+      const v=jsonPath(p.v,String(a[1]));
+      if(v===undefined){feMsg="missing path: "+a[1];return "";}
+      feMsg="";
+      return typeof v==="string"?v:JSON.stringify(v);},
+    jnum:a=>{const p=jsonParse(String(a[0]));if(!p.ok){feMsg="invalid JSON";return kWrap(0,true);}
+      const v=jsonPath(p.v,String(a[1]));
+      feMsg=v===undefined?"missing path: "+a[1]:"";
+      return kWrap(typeof v==="number"?v:(Number(v)||0),true);},
+    jarr:a=>{const p=jsonParse(String(a[0]));if(!p.ok){feMsg="invalid JSON";return [];}
+      const v=jsonPath(p.v,String(a[1]));
+      if(!Array.isArray(v)){feMsg="not an array: "+a[1];return [];}
+      feMsg="";return v.map(x=>typeof x==="string"?x:JSON.stringify(x));},
+    jkeys:a=>{const p=jsonParse(String(a[0]));if(!p.ok){feMsg="invalid JSON";return [];}
+      const v=a[1]===undefined?p.v:jsonPath(p.v,String(a[1]));
+      if(!v||typeof v!=="object"||Array.isArray(v)){feMsg="not an object";return [];}
+      feMsg="";return Object.keys(v);},
+    jesc:a=>JSON.stringify(String(a[0])).slice(1,-1),
+    jobj:a=>{const o={};a[0].forEach((k,i)=>{const raw=String(a[1][i]);
+      const p=jsonParse(raw);
+      o[k]=(p.ok&&typeof p.v!=="string")?p.v:raw;});
+      return JSON.stringify(o);},
+    rxm:a=>{try{return new RegExp(String(a[1])).test(String(a[0]));}
+      catch(e){feMsg="bad regex";return false;}},
+    rxf:a=>{try{const m=String(a[0]).match(new RegExp(String(a[1])));
+      return m?m[0]:"";}catch(e){feMsg="bad regex";return "";}},
+    rxr:a=>{try{return String(a[0]).replace(new RegExp(String(a[1]),"g"),
+      (m)=>String(a[2]).replace(/\\&|&/g,x=>x==="&"?m:"&"));}
+      catch(e){feMsg="bad regex";return String(a[0]);}}
   };
+  function callNamed(nameVal,args,node){
+    // map/flt/red receive the function name as a bare name node value
+    const fn=funcs.get(nameVal);
+    if(!fn)throw new Error(node.line+":"+node.col+": undefined function '"+nameVal+"'");
+    return callUser(fn,args,node);}
 
   function lookup(env,name,node){
     if(env.vars.has(name))return env.vars.get(name);
     if(env.parent&&env.parent.vars.has(name))return env.parent.vars.get(name);
+    if(funcs.has(name))return name; // function reference for map/flt/red/Result.map
     throw new Error(node.line+":"+node.col+": undefined variable '"+name+"'");
   }
   function assign(env,name,value){
     if(env.vars.has(name)||!env.isFunc){env.vars.set(name,value);return;}
     if(env.globalNames.has(name)){globals.set(name,value);return;}
-    env.vars.set(name,value); // function-local, per SPEC
+    env.vars.set(name,value);
   }
   function applyOp(op,l,r,node){
     switch(op){
       case "+":
         if(typeof l==="string"||typeof r==="string")return kshanaFormat(l)+kshanaFormat(r);
         if(Array.isArray(l)&&Array.isArray(r))return l.concat(r);
-        return kWrap(+l+ +r,kIsFloat(l)||kIsFloat(r));
-      case "-":return kWrap(+l-+r,kIsFloat(l)||kIsFloat(r));
-      case "*":return kWrap(+l*+r,kIsFloat(l)||kIsFloat(r));
+        if(l instanceof KMap&&r instanceof KMap){const m=new KMap();
+          for(const [k,v] of l.m)m.m.set(k,v);
+          for(const [k,v] of r.m)m.m.set(k,v);
+          return m;}
+        if(!kIsFloat(l)&&!kIsFloat(r))
+          return Number(BigInt.asIntN(64,BigInt(Math.trunc(+l))+BigInt(Math.trunc(+r))));
+        return kWrap(+l+ +r,true);
+      case "-":
+        if(!kIsFloat(l)&&!kIsFloat(r))
+          return Number(BigInt.asIntN(64,BigInt(Math.trunc(+l))-BigInt(Math.trunc(+r))));
+        return kWrap(+l-+r,true);
+      case "*":
+        if(!kIsFloat(l)&&!kIsFloat(r))
+          return Number(BigInt.asIntN(64,BigInt(Math.trunc(+l))*BigInt(Math.trunc(+r))));
+        return kWrap(+l*+r,true);
+      case "**":return kWrap(Math.pow(+l,+r),
+        kIsFloat(l)||kIsFloat(r)||!Number.isInteger(Math.pow(+l,+r)));
       case "/":
         if(!kIsFloat(l)&&!kIsFloat(r)){
-          if(+r===0)throw new Error(node.line+":"+node.col+": division by zero");
+          if(+r===0)throw kThrow("division by zero");
           return Math.trunc(+l/+r);}
         return kWrap(+l/+r,true);
       case "%":
-        if(+r===0)throw new Error(node.line+":"+node.col+": division by zero");
+        if(+r===0)throw kThrow("division by zero");
         return Math.trunc(+l)%Math.trunc(+r);
       case "==":return kshanaEq(l,r); case "!=":return !kshanaEq(l,r);
       case "<":return l<r; case "<=":return l<=r; case ">":return l>r; case ">=":return l>=r;
@@ -352,8 +655,39 @@ function runKshana(src){
   }
   function normIndex(len,i,node){
     const j=i<0?len+i:i;
-    if(j<0||j>=len)throw new Error(node.line+":"+node.col+": index "+i+" out of bounds (length "+len+")");
+    if(j<0||j>=len)throw kThrow("index "+i+" out of bounds (length "+len+")");
     return j;
+  }
+  function evalTargetRef(env,target){
+    // returns {get,set} for name/index/field chains
+    if(target.k==="name")return {
+      get:()=>lookup(env,target.v,target),
+      set:v=>assign(env,target.v,kClone(v))};
+    if(target.k==="index"){
+      const a=evalExpr(env,target.a);const i=evalExpr(env,target.i);
+      if(a instanceof KMap){const key=String(i);return {
+        get:()=>{if(!a.m.has(key))throw kThrow("map key not found: "+key);
+          return a.m.get(key);},
+        set:v=>a.m.set(key,v)};}
+      if(Array.isArray(a)){const j=normIndex(a.length,Math.trunc(+i),target);return {
+        get:()=>a[j],set:v=>{a[j]=v;}};}
+      throw new Error(target.line+":"+target.col+": index assignment needs an array or map");}
+    if(target.k==="field"){
+      const a=evalExpr(env,target.a);
+      if(a instanceof KStruct){
+        if(structs.has(target.name)&&a.type!==target.name){
+          // d.Animal read/write of the embedded part
+          const names=flatFields(target.name);
+          return {get:()=>{const f=new Map();
+              for(const n of names)f.set(n,a.fields.get(n));
+              return new KStruct(target.name,f);},
+            set:v=>{for(const n of names)a.fields.set(n,v.fields.get(n));}};}
+        if(!a.fields.has(target.name))
+          throw new Error(target.line+":"+target.col+": struct "+a.type+" has no field '"+target.name+"'");
+        return {get:()=>a.fields.get(target.name),
+          set:v=>a.fields.set(target.name,v)};}
+      throw new Error(target.line+":"+target.col+": field assignment needs a struct");}
+    throw new Error(target.line+":"+target.col+": invalid assignment target");
   }
   function evalExpr(env,e){
     switch(e.k){
@@ -361,9 +695,20 @@ function runKshana(src){
       case "str":case "bool":return e.v;
       case "name":return lookup(env,e.v,e);
       case "arr":return e.items.map(x=>evalExpr(env,x));
+      case "map":{const m=new KMap();
+        for(const [k,v] of e.pairs)m.m.set(k,evalExpr(env,v));
+        return m;}
+      case "construct":{
+        const names=flatFields(e.name);
+        if(e.args.length!==names.length)
+          throw new Error(e.line+":"+e.col+": '"+e.name+"' takes "+names.length+" field(s), got "+e.args.length);
+        const f=new Map();
+        names.forEach((n,i)=>f.set(n,kClone(evalExpr(env,e.args[i]))));
+        return new KStruct(e.name,f);}
       case "len":{const v=evalExpr(env,e.v);
         if(Array.isArray(v)||typeof v==="string")return v.length;
-        throw new Error(e.line+":"+e.col+": |x| needs array or string");}
+        if(v instanceof KMap)return v.m.size;
+        throw new Error(e.line+":"+e.col+": |x| needs array, string or map");}
       case "un":{const v=evalExpr(env,e.v);
         return e.op==="-"?kWrap(-(+v),kIsFloat(v)):!kshanaTruthy(v);}
       case "bin":{
@@ -371,8 +716,11 @@ function runKshana(src){
         if(e.op==="||")return kshanaTruthy(evalExpr(env,e.l))||kshanaTruthy(evalExpr(env,e.r));
         return applyOp(e.op,evalExpr(env,e.l),evalExpr(env,e.r),e);}
       case "index":{const a=evalExpr(env,e.a);const i=evalExpr(env,e.i);
+        if(a instanceof KMap){const key=String(i);
+          if(!a.m.has(key))throw kThrow("map key not found: "+key);
+          return a.m.get(key);}
         if(Array.isArray(a)||typeof a==="string")return a[normIndex(a.length,Math.trunc(+i),e)];
-        throw new Error(e.line+":"+e.col+": indexing needs array or string");}
+        throw new Error(e.line+":"+e.col+": indexing needs array, string or map");}
       case "slice":{const a=evalExpr(env,e.a);
         if(!Array.isArray(a)&&typeof a!=="string")
           throw new Error(e.line+":"+e.col+": slice needs array or string");
@@ -381,20 +729,38 @@ function runKshana(src){
         const lo=clamp(e.lo?evalExpr(env,e.lo):null,0);
         const hi=clamp(e.hi?evalExpr(env,e.hi):null,a.length);
         return a.slice(lo,hi);}
-      case "call":{
-        tick(e);
+      case "field":{const a=evalExpr(env,e.a);
+        if(a instanceof KResult){
+          if(e.name==="ok")return a.ok;
+          if(e.name==="val")return a.ok?a.val:0;
+          if(e.name==="err")return a.ok?"":a.err;
+          throw new Error(e.line+":"+e.col+": Result has no field '"+e.name+"'");}
+        return evalTargetRef(env,e).get();}
+      case "method":{tick(e);
+        const a=evalExpr(env,e.a);
         const args=e.args.map(x=>evalExpr(env,x));
-        if(builtins[e.name])return builtins[e.name](args);
+        if(a instanceof KResult){
+          if(e.name==="orelse")return a.ok?a.val:args[0];
+          if(e.name==="map")return a.ok?new KResult(true,callNamed(args[0],[a.val],e),""):a;
+          if(e.name==="then")return a.ok?callNamed(args[0],[a.val],e):a;
+          if(e.name==="must"){if(a.ok)return a.val;throw kThrow(a.err);}
+          throw new Error(e.line+":"+e.col+": Result has no method '"+e.name+"'");}
+        if(a===KNIL)throw kThrow("nil interface method call: "+e.name);
+        if(a instanceof KStruct){
+          const fn=findMethod(a.type,e.name);
+          if(!fn)throw new Error(e.line+":"+e.col+": "+a.type+" has no method '"+e.name+"'");
+          return callUser(fn,args,e,a);}
+        throw new Error(e.line+":"+e.col+": method call needs a struct or Result");}
+      case "call":{tick(e);
+        if(e.name==="ok")return new KResult(true,evalExpr(env,e.args[0]),"");
+        if(e.name==="bad")return new KResult(false,undefined,S(evalExpr(env,e.args[0])));
+        const args=e.args.map(x=>evalExpr(env,x));
+        if(builtins[e.name])return builtins[e.name](args,e);
         if(KSHANA_UNSUPPORTED.has(e.name))
           throw new Error(e.line+":"+e.col+": '"+e.name+"()' is not in the playground subset — use the real compiler");
         const fn=funcs.get(e.name);
         if(!fn)throw new Error(e.line+":"+e.col+": undefined function '"+e.name+"'");
-        if(args.length!==fn.params.length)
-          throw new Error(e.line+":"+e.col+": '"+e.name+"' takes "+fn.params.length+" argument(s), got "+args.length);
-        const local={vars:new Map(),parent:{vars:globals},isFunc:true,globalNames:new Set()};
-        fn.params.forEach((pn,i)=>local.vars.set(pn,args[i]));
-        try{execBlock(local,fn.body);}catch(r){if(r instanceof KReturn)return r.v;throw r;}
-        return undefined;}
+        return callUser(fn,args,e);}
     }
     throw new Error(e.line+":"+e.col+": cannot evaluate");
   }
@@ -403,12 +769,28 @@ function runKshana(src){
     tick(s);
     switch(s.k){
       case "func":funcs.set(s.name,s);return;
+      case "struct":structs.set(s.name,s);return;
+      case "iface":ifaces.set(s.name,s);return;
+      case "method":if(!methods.has(s.owner))methods.set(s.owner,new Map());
+        methods.get(s.owner).set(s.name,s);return;
       case "global":s.names.forEach(n=>env.globalNames.add(n));return;
       case "print":out.push(s.args.map(a=>kshanaFormat(evalExpr(env,a))).join(" "));return;
       case "return":throw new KReturn(s.v?evalExpr(env,s.v):undefined);
       case "exit":throw new KExit(s.v?Math.trunc(+evalExpr(env,s.v)):0);
       case "break":throw new KBreak();
       case "continue":throw new KContinue();
+      case "try":
+        try{execBlock(env,s.body);}
+        catch(r){if(r instanceof KThrow){lastEx=r.msg;
+            lastTrace=r.stack||"main:1";
+            if(s.els)execBlock(env,s.els);return;}
+          throw r;}
+        return;
+      case "match":{const v=evalExpr(env,s.subj);
+        for(const c of s.cases){
+          if(c.pats.some(p=>kshanaEq(v,evalExpr(env,p)))){execBlock(env,c.body);return;}}
+        if(s.dflt)execBlock(env,s.dflt);
+        return;}
       case "if":
         if(kshanaTruthy(evalExpr(env,s.cond)))execBlock(env,s.then);
         else if(s.els)execBlock(env,s.els);
@@ -428,26 +810,23 @@ function runKshana(src){
         return;}
       case "each":{
         const a=evalExpr(env,s.arr);
-        if(!Array.isArray(a)&&typeof a!=="string")
-          throw new Error(s.line+":"+s.col+": for-each needs array or string");
-        const n=a.length; // snapshot length, per SPEC
-        for(let i=0;i<n;i++){tick(s);assign(env,s.name,a[i]);
+        let items;
+        if(a instanceof KMap)items=[...a.m.keys()];
+        else if(Array.isArray(a)||typeof a==="string")items=a.slice();
+        else throw new Error(s.line+":"+s.col+": for-each needs array, string or map");
+        for(const item of items){tick(s);assign(env,s.name,item);
           try{execBlock(env,s.body);}
           catch(r){if(r instanceof KBreak)break;if(r instanceof KContinue)continue;throw r;}}
         return;}
       case "assign":{
+        const ref=evalTargetRef(env,s.target);
         let v=evalExpr(env,s.v);
         if(s.op!==":="&&s.op!=="=")
-          v=applyOp(s.op[0],lookup(env,s.name,s),v,s);
-        assign(env,s.name,v);return;}
-      case "iassign":{
-        const a=evalExpr(env,s.target.a);const i=evalExpr(env,s.target.i);
-        if(!Array.isArray(a))throw new Error(s.line+":"+s.col+": index assignment needs an array");
-        const j=normIndex(a.length,Math.trunc(+i),s);let v=evalExpr(env,s.v);
-        if(s.op!==":="&&s.op!=="=")v=applyOp(s.op[0],a[j],v,s);
-        a[j]=v;return;}
+          v=applyOp(s.op[0],ref.get(),v,s);
+        ref.set(convert(v,s.ann));return;}
       case "push":{
-        const a=lookup(env,s.name,s);
+        const ref=evalTargetRef(env,s.target);
+        const a=ref.get();
         if(!Array.isArray(a))throw new Error(s.line+":"+s.col+": << push needs an array");
         a.push(evalExpr(env,s.v));return;}
       case "expr":evalExpr(env,s.v);return;
@@ -457,6 +836,7 @@ function runKshana(src){
   let exitCode=0;
   try{execBlock(top,program);}
   catch(r){if(r instanceof KExit)exitCode=r.code;
+    else if(r instanceof KThrow)throw new Error(r.msg);
     else if(r instanceof KReturn)throw new Error("return (^) outside a function");
     else if(r instanceof KBreak)throw new Error("break (!!) outside a loop");
     else if(r instanceof KContinue)throw new Error("continue (~~) outside a loop");
@@ -469,10 +849,14 @@ if(typeof module!=="undefined"&&module.exports)module.exports={runKshana};
 <script>
 const EXAMPLES={
   fib:"$fib(n){?n<2{^n}^fib(n-1)+fib(n-2)}!fib(20)",
-  arrays:"a:=[3,1,2];a<<4;a[0]:=9;!a,|a|,a[1],a[-1],pop(a),a\nb:=[10,20]+[30];!b,b[1:],b[:2],b==[10,20,30]",
+  arrays:"a:=[[1,2],[3,4]];a[0][1]:=9;a<<[5];a[1]<<6;!a,|a|,a[0]\ns:=0;@row:a{@v:row{s+=v}}!s",
+  maps:"m:={\"x\":1,\"y\":2};m[\"z\"]:=3;m[\"x\"]+=10\n!m,|m|,mget(m,\"no\",42)\n@k:m{!k,m[k]}",
+  structs:"%Animal{name:s,legs:i}\n$Animal.speak():s{^self.name+\" bolta hai\"}\n%Dog{+Animal,breed:s}\nd:=Dog{\"rex\",4,\"lab\"}\n!d,d.speak(),d.Animal",
+  iface:"%%Shape{area():i,name():s}\n%Rect:Shape{w:i,h:i}\n$Rect.area():i{^self.w*self.h}\n$Rect.name():s{^\"rect\"}\n%Circle:Shape{r:i}\n$Circle.area():i{^3*self.r*self.r}\n$Circle.name():s{^\"circle\"}\nshapes:aShape:=[Rect{3,4},Circle{2}]\n@s:shapes{!s.name(),s.area()}\n$divr(a:i,b:i):ri{?b==0{^bad(\"zero\")};^ok(a/b)}\n!divr(10,2),divr(1,0).orelse(-1)",
+  try:"??{thr(\"boom\")}:{!ex()}\nx:=10;??{x/=0}:{!ex()};!x\n@i:1..5{?=i%3{0{!\"div3\"}1{!\"one\"}:{!\"other\"}}}",
+  json:"j:=\"{\\\"name\\\":\\\"krishna\\\",\\\"age\\\":21,\\\"tags\\\":[\\\"ai\\\",\\\"code\\\"]}\"\n!js(j),jget(j,\"name\"),jnum(j,\"age\"),jget(j,\"tags.1\")\n!jkeys(j),jarr(j,\"tags\")",
   primes:"@n:2..30{p:=true;?n>3{@d:2..n-1{?n%d==0{p:=false;!!}}}?p{!n}}",
-  strings:"s:=\"hello world\";!|s|,s[0],s[-1],s[6:],s[:5]\nw:=sp(s,\" \");!w,jn(w,\"-\"),|w|",
-  grade:"$grade(m){?m>=90{^\"A\"}:?m>=75{^\"B\"}:?m>=60{^\"C\"}:^\"D\"}!grade(95);!grade(80);!grade(61);!grade(40)"
+  strings:"s:=\"hello world\";!|s|,s[0],s[-1],s[6:],s[:5]\nw:=sp(s,\" \");!w,jn(w,\"-\"),|w|,cap(s),ttl(s)"
 };
 const codeEl=document.getElementById("code"),outEl=document.getElementById("out");
 function setExample(){codeEl.value=EXAMPLES[document.getElementById("examples").value];run();}
