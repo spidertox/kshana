@@ -5,14 +5,14 @@
 &"analyze.ksh"
 &"codegen.ksh"
 &"fmtlib.ksh"
-VERSION:s:="6.3.0"
+VERSION:s:="6.4.0"
 clifile:s:=""
 jsonerr:b:=false
 $classify(msg:s):as{
 m:=lo(msg)
-needles:as:=["c compiler","index sirf","array nahi hai","builtin","reserved naam","khaali array","push sirf statement","define nahi hai","argument chahiye","nahi daal sakte","wapas karta hai","sirf int","string","argument","indent","string band nahi","unknown escape","expected tha","expected thi","samajh nahi aaya","sirf loop ke andar","sirf kaam","top level","do baar define","duplicate parameter","khaali hai","file nahi mili","struct","import","match pattern","constant"]
-codes:as:=["E900","E203","E203","E202","E205","E203","E204","E201","E202","E203","E203","E203","E203","E203","E101","E102","E102","E103","E103","E100","E204","E204","E204","E205","E205","E103","E901","E203","E206","E203","E205"]
-hints:as:=["The generated C failed to compile; report this as a compiler bug.","Index/slice bounds must be int: a[0], s[1:3].","Only arrays (ai/aai/...), maps (mi/mai/...) and strings can be indexed or iterated; push needs an array.","Check the built-in name and argument count in DESIGN-AI.md.","Built-in names (absp/min/max/sort/rd/...) cannot be redefined.","Annotate an empty array/map: a:ai:=[], m:mi:={}, or push an element so the type is inferred.","Use a<<value as a statement, not inside an expression.","Define it before use: name := value, or $name(...) { ... } for a function.","Call the function with exactly the declared number of arguments.","Assign a value of the variable's inferred/declared type.","Return a value of the function's return type.","Use int operands here (range bounds and % are int-only).","Check operand types; strings support +, ==/!=, </>, index, slice, sp/jn.","Pass an argument of the parameter's type.","Use { } blocks (symbol syntax) or consistent 4-space indent.","Close the string with the matching quote on the same line.","Valid escapes: \\n \\t \\r \\\\ \\\" \\' \\0.","Insert the expected symbol at this position; see DESIGN-AI.md symbol table.","End the statement with ; or a newline, or close the block with }.","Remove/replace this character; see DESIGN-AI.md for valid symbols.","!! (break) and ~~ (continue) are only valid inside @/~ loops.","^ (return) is only valid inside a $ function body.","Define $ functions only at file top level.","Rename or remove the duplicate definition.","Give each parameter a unique name.","A block needs at least one statement.","Check the source file path.","Structs: %Name{field:type} defines, Name{v,...} constructs, p.field reads.","Import with &\"path.ksh\" relative to the importing file; cycles are rejected.","Match patterns are literals of the subject type, or :{ } for default.","pi/tau/eu are reserved math constants and cannot be assigned."]
+needles:as:=["literal range","utf-8 nahi","nesting bahut gehri","string band nahi","unknown escape","c compiler","index sirf","array nahi hai","builtin","reserved naam","khaali array","push sirf statement","define nahi hai","argument chahiye","nahi daal sakte","wapas karta hai","sirf int","string","argument","indent","string band nahi","unknown escape","expected tha","expected thi","samajh nahi aaya","sirf loop ke andar","sirf kaam","top level","do baar define","duplicate parameter","khaali hai","file nahi mili","struct","import","match pattern","constant"]
+codes:as:=["E105","E100","E105","E102","E102","E900","E203","E203","E202","E205","E203","E204","E201","E202","E203","E203","E203","E203","E203","E101","E102","E102","E103","E103","E100","E204","E204","E204","E205","E205","E103","E901","E203","E206","E203","E205"]
+hints:as:=["Int literals fit in signed 64-bit (max 9223372036854775807; write INT64_MIN as -9223372036854775807-1) and float literals must be finite.","Source files must be UTF-8 text without NUL bytes.","Reduce expression/block nesting depth.","Close the string with the matching quote on the same line.","Valid escapes are backslash followed by n, t, r, backslash, quote or 0.","The generated C failed to compile; report this as a compiler bug.","Index/slice bounds must be int: a[0], s[1:3].","Only arrays (ai/aai/...), maps (mi/mai/...) and strings can be indexed or iterated; push needs an array.","Check the built-in name and argument count in DESIGN-AI.md.","Built-in names (absp/min/max/sort/rd/...) cannot be redefined.","Annotate an empty array/map: a:ai:=[], m:mi:={}, or push an element so the type is inferred.","Use a<<value as a statement, not inside an expression.","Define it before use: name := value, or $name(...) { ... } for a function.","Call the function with exactly the declared number of arguments.","Assign a value of the variable's inferred/declared type.","Return a value of the function's return type.","Use int operands here (range bounds and % are int-only).","Check operand types; strings support +, ==/!=, </>, index, slice, sp/jn.","Pass an argument of the parameter's type.","Use { } blocks (symbol syntax) or consistent 4-space indent.","Close the string with the matching quote on the same line.","Valid escapes: \\n \\t \\r \\\\ \\\" \\' \\0.","Insert the expected symbol at this position; see DESIGN-AI.md symbol table.","End the statement with ; or a newline, or close the block with }.","Remove/replace this character; see DESIGN-AI.md for valid symbols.","!! (break) and ~~ (continue) are only valid inside @/~ loops.","^ (return) is only valid inside a $ function body.","Define $ functions only at file top level.","Rename or remove the duplicate definition.","Give each parameter a unique name.","A block needs at least one statement.","Check the source file path.","Structs: %Name{field:type} defines, Name{v,...} constructs, p.field reads.","Import with &\"path.ksh\" relative to the importing file; cycles are rejected.","Match patterns are literals of the subject type, or :{ } for default.","pi/tau/eu are reserved math constants and cannot be assigned."]
 @k:0..|needles|-1{?has(m,needles[k]){^[codes[k],hints[k]]}}
 ^["E999","See DESIGN-AI.md / SPEC.md for the valid syntax."]
 }
@@ -78,6 +78,59 @@ seenpaths:as:=[]
 stackpaths:as:=[]
 loaderr:b:=false
 $pkgdir():s{^home()+"/.kshana/packages"}
+# --- security validation (v6.4): package names, git urls/refs, source text
+$validpkgname(name:s):b{
+?|name|==0||has(name,".."){^false}
+@k:0..|name|-1{c:=name[k];?!(aln(c)||c=="."||c=="-"||c=="_"){^false}}
+^aln(name[0])&&name[0]!="_"
+}
+$validgiturl(url:s):b{
+?url==""||pre(url,"-"){^false}
+low:=lo(url)
+?pre(low,"ext::")||pre(low,"fd::"){^false}
+?has(url,"://"){
+scheme:=lo(sp(url,"://")[0])
+^scheme=="https"||scheme=="http"||scheme=="git"||scheme=="ssh"||scheme=="git+ssh"||scheme=="file"
+}
+^true
+}
+$validref(ref:s):b{
+?ref==""||pre(ref,"-")||has(ref,"..")||suf(ref,"/")||suf(ref,".lock"){^false}
+@k:0..|ref|-1{?has(" ~^:?*[\\",ref[k]){^false}}
+^true
+}
+$validcommit(c:s):b{
+?|c|<7|| |c|>64{^false}
+@k:0..|c|-1{?!(dig(c[k])||has("abcdefABCDEF",c[k])){^false}}
+^true
+}
+$validutf8(src:s):b{
+k:=0;n:=|src|
+~k<n{
+b:=ord(src,k)
+?b<128{k+=1;~~}
+need:=0
+?b>=194&&b<=223{need:=1}:?b>=224&&b<=239{need:=2}:?b>=240&&b<=244{need:=3}:{^false}
+?k+need>=n{^false}
+@j:1..need{cb:=ord(src,k+j);?cb<128||cb>191{^false}
+?j==1&&b==224&&cb<160{^false}
+?j==1&&b==237&&cb>159{^false}
+?j==1&&b==240&&cb<144{^false}
+?j==1&&b==244&&cb>143{^false}}
+k+=need+1
+}
+^true
+}
+$readsource(path:s):s{
+*srcerr
+srcerr:=""
+src:=fr(path)
+?fe()!=""{srcerr:="file nahi mili: "+path;^""}
+?fsz(path)!=|src|{srcerr:="source file UTF-8 nahi hai (NUL byte mila)";^""}
+?!validutf8(src){srcerr:="source file UTF-8 nahi hai";^""}
+^src
+}
+srcerr:s:=""
 $pkgentry(name:s):s{
 basev:=pkgdir()+"/"+name
 cands:as:=[name+".ksh","main.ksh","lib.ksh","index.ksh"]
@@ -87,10 +140,19 @@ cands:as:=[name+".ksh","main.ksh","lib.ksh","index.ksh"]
 $resolveimport(path:s,fromfile:s):s{
 ?pre(path,"pkg:"){
 rest:=path[4:]
-?has(rest,"/"){^pkgdir()+"/"+rest}
-e:=pkgentry(rest)
+slash:=findch(rest,"/")
+name:=rest;sub:=""
+?slash>=0{name=rest[0:slash];sub=rest[slash+1:]}
+?!validpkgname(name){^pkgdir()+"/__invalid_pkg_name__"}
+?sub!=""{
+?has(sub,"\\")||pre(sub,"/"){^pkgdir()+"/__invalid_pkg_name__"}
+target:=normpath(pkgdir()+"/"+name+"/"+sub)
+?!pre(target,pkgdir()+"/"+name+"/")&&target!=pkgdir()+"/"+name{^pkgdir()+"/__invalid_pkg_name__"}
+^target
+}
+e:=pkgentry(name)
 ?e!=""{^e}
-^pkgdir()+"/"+rest+"/"+rest+".ksh"
+^pkgdir()+"/"+name+"/"+name+".ksh"
 }
 ^normpath(dirname(abspath(fromfile))+"/"+path)
 }
@@ -98,9 +160,9 @@ $loadprog(path:s):i{
 *seenpaths,stackpaths,loaderr,clifile
 absp:=abspath(path)
 seenpaths:=[absp];stackpaths:=[absp];loaderr:=false
-src:=fr(path)
-?fe()!=""{
-emiterror("file nahi mili: "+path,0,0,"","")
+src:=readsource(path)
+?srcerr!=""{
+emiterror(srcerr,0,0,"","")
 loaderr:=true;^-1
 }
 root:=parseprog(src)
@@ -130,7 +192,12 @@ emiterror("import file nahi mili: "+nv[c],nl[c],nc[c],"E901",hint)
 loaderr:=true;^-1
 }
 seenpaths<<target;stackpaths<<target
-sub:=parseprogkeep(fr(target))
+subsrc:=readsource(target)
+?srcerr!=""{
+emiterror(srcerr,0,0,"","")
+loaderr:=true;^-1
+}
+sub:=parseprogkeep(subsrc)
 ?pfailed{
 emiterror(perrmsg,perrline,perrcol,"","")
 loaderr:=true;^-1
@@ -152,7 +219,7 @@ $canonviolations(src:s,strict:b):i{
 words:as:=["kaam","wapas","agar","warna","jabtak","dohrao","in","bolo","sach","jhooth","aur","ya","nahi","roko","jaari","kadam","if","else","while","for","return","print","and","or","not","break","continue","fn","ret","exit","len","push","int","float","string","bool","void"]
 repl:as:=["$","^","?",":","~","@",":","!","true","false","&&","||","!","!!","~~",";step","?",":","~","@","^","!","&&","||","!","!!","~~","$","^","^^","|a|","a<<v","i","f","s","b","v"]
 ts2:=lexall(src)
-?failed{emiterror("lex error",0,0,"","");^1}
+?failed{emiterror(failmsg,failline,failcol,"","");^1}
 count:=0
 ?strict{
 @k:0..|sqline|-1{
@@ -620,7 +687,8 @@ $gittags(url:s):b{
 gtver=[];gttag=[];gterr=""
 tmpf:=tmpdir()+"/kshana-tags-"+ts(pid())
 tmpe:=tmpf+".err"
-rc:=shc("git ls-remote --tags "+shquote(url)+" > "+shquote(tmpf)+" 2> "+shquote(tmpe))
+?!validgiturl(url){gterr="unsafe git url: "+url;^false}
+rc:=shc("git ls-remote --tags -- "+shquote(url)+" > "+shquote(tmpf)+" 2> "+shquote(tmpe))
 ?rc!=0{
 gterr=tr(fr(tmpe))
 ^false
@@ -706,6 +774,8 @@ shc(cmd+" > "+shquote(tmpf)+" 2>/dev/null")
 $installone(name:s,source:s,constraint:s,branch:s,entryjson:s,force:b,lockedidx:i):s{
 *ioversion,ioref,iocommit,ioalready
 ioversion="";ioref=branch;iocommit="";ioalready=false
+?!validpkgname(name){^"bad package name '"+name+"'"}
+?branch!=""&&!validref(branch){^"bad branch/ref '"+branch+"'"}
 dest:=pkgdir()+"/"+name
 src:=source
 ?pre(src,"~/"){src=home()+src[1:]}
@@ -713,9 +783,14 @@ islocal:=isd(src)&&!((constraint!=""||branch!="")&&isd(src+"/.git"))
 url:=""
 ?has(source,"://")||pre(source,"git@"){url=source}
 :?isd(src)&&!islocal{url=src}
-:?cnt(source,"/")==1&&!islocal{url="https://github.com/"+source+".git"}
+:?cnt(source,"/")==1&&!islocal{
+parts:=sp(source,"/")
+?!validpkgname(parts[0])||!validpkgname(parts[1]){^"bad github spec '"+source+"' (user/repo)"}
+url="https://github.com/"+source+".git"
+}
 :?islocal{url=""}
 :{^"install spec hai <github-user/repo>, git URL, local directory, ya registry index ka naam"}
+?url!=""&&!validgiturl(url){^"unsafe git url: "+url}
 version:="";ref:=branch
 ?lockedidx>=0{
 version=lkversion[lockedidx]
@@ -762,19 +837,24 @@ rc:=sys("cp -r "+shquote(src)+" "+shquote(dest)+" && rm -rf "+shquote(dest+"/.gi
 ?rc!=0{^"copy fail hua"}
 }:{
 tmpe:=tmpdir()+"/kshana-clone-"+ts(pid())+".err"
+?ref!=""&&!validref(ref){^"bad branch/ref '"+ref+"'"}
 cmd:="git clone --depth 1 "
 ?ref!=""{cmd+="--branch "+shquote(ref)+" "}
-cmd+=shquote(url)+" "+shquote(dest)+" 2> "+shquote(tmpe)
+cmd+="-- "+shquote(url)+" "+shquote(dest)+" 2> "+shquote(tmpe)
 rc:=shc(cmd)
 ?rc!=0&&pre(ref,"v"){
 sys("rm -rf "+shquote(dest))
-cmd2:="git clone --depth 1 --branch "+shquote(ref[1:])+" "+shquote(url)+" "+shquote(dest)+" 2> "+shquote(tmpe)
+cmd2:="git clone --depth 1 --branch "+shquote(ref[1:])+" -- "+shquote(url)+" "+shquote(dest)+" 2> "+shquote(tmpe)
 rc=shc(cmd2)
 ?rc==0{ref=ref[1:]}
 }
 ?rc!=0{
 sys("rm -rf "+shquote(dest))
 ^"git clone fail hua:\n"+tr(fr(tmpe))
+}
+?lockedidx>=0&&lkcommit[lockedidx]!=""&&!validcommit(lkcommit[lockedidx]){
+sys("rm -rf "+shquote(dest))
+^"locked commit hex nahi hai"
 }
 ?lockedidx>=0&&lkcommit[lockedidx]!=""{
 head:=gitout("git -C "+shquote(dest)+" rev-parse HEAD")
@@ -855,8 +935,8 @@ source=jstr(entryjson,"source")
 ?source==""{^"index entry '"+name+"' mein source nahi hai"}
 }
 ?name==""{name=pkgnameof(source)}
-?name==""||name=="."||name==".."||has(name,"/"){
-^"bad package spec '"+spec+"'"
+?!validpkgname(name){
+^"bad package name '"+name+"' (spec '"+spec+"')"
 }
 ?constraint!=""{
 ci:=idx(cnname,name)
@@ -1120,6 +1200,10 @@ sort(names)
 }
 pkreset()
 @pkgname:names{
+?!validpkgname(pkgname){
+err("error: bad package name '"+pkgname+"'")
+^1
+}
 ?!isd(pkgdir()+"/"+pkgname){
 err("error: '"+pkgname+"' installed nahi hai")
 ^1
@@ -1176,7 +1260,7 @@ version:=jstr(metajson(n),"version")
 ^0
 }
 $pkgremove(name:s):i{
-?has(name,"/")||name==""||name=="."||name==".."{
+?!validpkgname(name){
 err("error: bad package name '"+name+"'")
 ^1
 }
@@ -1618,7 +1702,11 @@ clifile:=file
 emiterror("file nahi mili: "+file,0,0,"","")
 ^1
 }
-src:=fr(file)
+src:=readsource(file)
+?srcerr!=""{
+emiterror(srcerr,0,0,"","")
+^1
+}
 ?canonical||strictcanon{
 ?canonviolations(src,strictcanon)>0{^1}
 }

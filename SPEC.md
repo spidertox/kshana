@@ -17,7 +17,7 @@ regex `rxm rxf rxr`, capture `sh shc`, paths `ls mkd rm cp mv isd base dir ext`,
 `kshana fmt` rewrites any alias form into this canonical form.
 Hinglish/English/Unicode forms below are backward-compatible aliases for
 the same grammar; `kshana check --canonical` enforces the canonical form
-(E104). Errors carry stable codes E100-E104/E201-E205/E900-E901 and
+(E104). Errors carry stable codes E100-E105/E201-E205/E900-E901 and
 `--json-errors` emits {file,line,col,code,message,hint,expected,got}.
 
 Canonical grammar (EBNF):

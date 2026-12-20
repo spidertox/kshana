@@ -1,6 +1,6 @@
 # KSHANA Cheatsheet (one page)
 
-Canonical syntax, v6.3.0 — for AI agents generating KSHANA.
+Canonical syntax, v6.4.0 — for AI agents generating KSHANA.
 Symbols in depth: [SYMBOLS.md](SYMBOLS.md) · Learn it: [TUTORIAL.md](TUTORIAL.md) ·
 Full spec: `SPEC.md` in the repo (github.com/spidertox/kshana).
 
@@ -154,7 +154,7 @@ catchable with `??{ }:{ }` and always carry a `"stack"` in JSON.
 Warnings: `W201` unused var · `W202` unused function · `W203` missing return ·
 `W204` unreachable · `W205` shadows global.
 
-## Honest limitations (v6.3.0)
+## Honest limitations (v6.4.0)
 
 No classes/class inheritance (embedding + interfaces instead), lambdas,
 or socket/listen builtin (HTTP client only). Interface signature match
@@ -174,4 +174,8 @@ LSP positions are byte offsets, full-document sync only. Debugger
 commands share stdin with the program; `p` shows scalars fully,
 arrays/maps as `<ai len=N>`, structs/interfaces/Results as `<Type>`.
 macOS/Windows are untested (audit + guards only; see README matrix);
-Windows regex builtins error, MSVC unsupported.
+Windows regex builtins error, MSVC unsupported. Nesting depth is capped
+at 1000 (E105); int literals max 9223372036854775807, float literals
+must be finite (E105); source must be UTF-8 without NUL (E100). HTTP
+builtins speak http/https only. No sandbox: `sh`/`fr`/`fw` are
+deliberate capabilities (docs/SECURITY.md).

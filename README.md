@@ -132,6 +132,56 @@ Legacy keyword syntax (Hinglish, English, and Unicode aliases) still
 compiles for backward compatibility, but it is non-canonical; `kshana fmt`
 rewrites any alias form into the canonical symbol form.
 
+## What's new in v6.4.0
+
+A hardening release: fuzzing, sanitizers, a security audit, benchmarks
+and CI — in both compilers, fixpoint intact. Details:
+`docs/SECURITY.md`, `bench/README.md`, `docs/LLVM.md`, `ci/README.md`.
+Tests: `tests-symbol/run_v64_tests.py` (70 checks, both compilers) and
+`tests-symbol/fuzz_compiler.py` (seeded mutation fuzzing).
+
+- **Fuzz + ASan/UBSan**: 20,000 mutated programs through the Python
+  compiler and 2,400 through the self-hosted compiler under
+  ASan/UBSan, zero crashes/hangs after fixes. Bugs found and fixed:
+  `hex("")` returned unterminated garbage; `rpt()`/`padl()` size
+  overflow was a heap overflow (now R102); ~10k nested parens segfaulted
+  the self-hosted compiler and ~20k operator chains hung both —
+  nesting is now capped at depth 1000 with structured error **E105**;
+  int literals above int64 max and `1e999` are E105 instead of invalid
+  C or silent saturation; invalid UTF-8/NUL source is a clean E100 in
+  both compilers (was a traceback / silent truncation). Lex errors now
+  carry the same message and code from both compilers. The arena
+  allocator zero-fills.
+- **Security**: HTTP builtins only speak http/https
+  (`hget("file:///etc/passwd")` is blocked, redirects included), POST
+  bodies starting with `@` are sent literally (no curl file read),
+  CR/LF headers are rejected. Package names, git URLs/refs, locked
+  commits and GitHub shorthand are validated (no `../`, `ext::`,
+  option injection); `pkg:` imports cannot escape the packages
+  directory. Shell quoting of curl arguments was already correct and
+  is now regression-tested. `sh()`/`fr()` remain deliberate
+  capabilities — see the trust model in `docs/SECURITY.md`.
+- **Performance**: the self-hosted compiler's lexer was O(n²) on long
+  lines and AST child access O(n²) for many-child nodes:
+  `check self/cli.ksh` ~750–1460 ms → ~410–510 ms; a 5,000-element
+  array literal ~800 ms → ~63 ms. Runtime `sp()` splits into one
+  shared buffer and `jn()` no longer strcat-loops. Public bench suite
+  in `bench/` (`run_bench.py` prints the table): fib(35) 74 ms (21x
+  Python), sort 200k 44 ms, json 72 ms, string 89 ms (0.74x Python —
+  honest), thread 73 ms.
+- **LLVM**: assessed, not built — `CC=clang` already runs the
+  generated C through LLVM with mixed results vs gcc (within ~20%);
+  a direct IR backend would double codegen in both compilers.
+  Evidence and the future plan: `docs/LLVM.md`.
+- **CI**: a complete GitHub Actions workflow (all suites on gcc+clang,
+  fixpoint, fuzz smoke, ASan/UBSan job) is ready in
+  `ci/github-actions.yml`. It is not in `.github/workflows/` because
+  the maintaining automation lacks write permission there (403);
+  `ci/README.md` is the one-minute enable guide for the repo owner.
+- **Breaking**: `hget`/`hpost`/`hcode` on `file://` (or any
+  non-http/https URL) now fail; nesting deeper than 1000 and
+  out-of-range numeric literals are compile errors.
+
 ## What's new in v6.3.0
 
 An LSP server, a real interactive debugger, and a platform portability
@@ -163,7 +213,7 @@ both compilers).
   so clang no longer errors on implicit `realpath`, and POSIX
   `getline` replaced with a portable reader. Honest status below.
 
-### Platform matrix (v6.3.0, honest)
+### Platform matrix (v6.4.0, honest)
 
 | Platform | Status | Evidence |
 |---|---|---|
@@ -451,6 +501,8 @@ python3 tests-symbol/run_fmt_tests.py    # 45 formatter idempotence checks
 python3 tests-symbol/run_v6_tests.py     # 13 REPL/package/strict/debug/HTTP-header checks
 KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v62_tests.py  # 54 embedding/iface/Result/trace/package checks (both compilers)
 KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v63_tests.py  # 50 LSP/debugger/platform checks (both compilers)
+KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v64_tests.py  # 70 fuzz-regression/security/memory checks (both compilers)
+python3 tests-symbol/fuzz_compiler.py --cases 5000  # seeded mutation fuzzing (add KSHANA_BIN + --self-cases for the self compiler)
 python3 self/compare_lexer.py            # KSHANA lexer vs Python lexer, token-for-token
 python3 self/compare_expr.py             # KSHANA expression parser vs Python parser
 python3 self/compare_ast.py             # KSHANA parser vs Python parser, AST-for-AST
@@ -460,12 +512,16 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 ```
 
 Every test program is compiled to a native binary and verified against its
-expected output. Latest run (v6.3.0): **8/8 legacy, 37/37 canonical,
+expected output. Latest run (v6.4.0): **8/8 legacy, 37/37 canonical,
 45/45 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
 50/50 v6.3 LSP/debugger/platform (both compilers; mingw cross-compile
-skipped, no toolchain), lexer 75/75, expr 23/23, AST 75/75, fixpoint
-identical (Python/stage1/stage2 emit byte-identical C, 18,079 lines),
-120/120 under the self-compiler with emit-c byte-identical 69/69**.
+skipped, no toolchain), 70/70 v6.4 fuzz-regression/security/memory
+(both compilers, also under ASan/UBSan), lexer 81/81, expr 23/23,
+AST 81/81, fixpoint identical (Python/stage1/stage2 emit byte-identical
+C, 18,553 lines), 126/126 under the self-compiler with emit-c
+byte-identical 75/75**. Fuzzing: 20,000 mutated programs through the
+Python compiler, 2,400 through the self-hosted compiler under
+ASan/UBSan, zero crashes/hangs.
 fib(35) is ~75ms on the development machine with the always-on stack
 trace (24ms without trace support; see Benchmarks).
 

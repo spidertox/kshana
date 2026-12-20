@@ -1,0 +1,96 @@
+# KSHANA CI -- saari suites + bootstrap fixpoint + ASan/UBSan + fuzz smoke.
+#
+# NOTE: ye file ci/ mein hai kyunki automation ko .github/workflows/
+# mein write permission nahi hai (403). Enable karne ke liye is file ko
+# .github/workflows/ci.yml par move karo -- guide: ci/README.md
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: suites (${{ matrix.cc }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [gcc, clang]
+    env:
+      CC: ${{ matrix.cc }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install curl (HTTP stdlib) and clang
+        run: sudo apt-get update && sudo apt-get install -y curl clang
+      - name: Build native compiler (no Python, release/kshana.c)
+        run: ./install.sh && ./kshana-bin --version
+      - name: Legacy suite
+        run: python3 tests/run_tests.py
+      - name: Canonical suite
+        run: python3 tests-symbol/run_tests.py
+      - name: Formatter suite
+        run: python3 tests-symbol/run_fmt_tests.py
+      - name: v4 suite
+        run: python3 tests-symbol/run_v4_tests.py
+      - name: v6 suite
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v6_tests.py
+      - name: v6.2 suite (embedding/interfaces/Result/packages)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v62_tests.py
+      - name: v6.3 suite (LSP/debugger/platforms)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v63_tests.py
+      - name: v6.4 suite (fuzz regressions/security/memory)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v64_tests.py
+      - name: Self-hosted compiler suites + emit-c parity
+        run: python3 self/run_self_tests.py $PWD/kshana-bin
+      - name: Bootstrap fixpoint (Python == stage1 == stage2 C)
+        run: sh self/bootstrap.sh
+      - name: Fuzz smoke (seeded, both compilers)
+        run: >-
+          KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/fuzz_compiler.py
+          --cases 3000 --self-cases 200 --seed 12345
+
+  asan:
+    name: ASan/UBSan
+    runs-on: ubuntu-latest
+    env:
+      ASAN_OPTIONS: detect_leaks=0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install curl
+        run: sudo apt-get update && sudo apt-get install -y curl
+      - name: Build compiler with ASan/UBSan
+        run: |
+          gcc -fsanitize=address,undefined -fno-sanitize-recover=all -g -O1 \
+            -fwrapv -fno-omit-frame-pointer -fno-optimize-sibling-calls \
+            -std=c11 release/kshana.c -o /tmp/kshana-asan -lm -pthread
+          /tmp/kshana-asan --version
+      - name: CC wrapper so test programs also build with sanitizers
+        run: |
+          printf '#!/bin/sh\nexec gcc -fsanitize=address,undefined -fno-sanitize-recover=all -g "$@"\n' > /tmp/cc-asan
+          chmod +x /tmp/cc-asan
+      - name: Canonical suite under ASan/UBSan
+        env:
+          CC: /tmp/cc-asan
+          KSHANA_CACHE_DIR: /tmp/kshana-asan-cache
+        run: python3 tests-symbol/run_tests.py
+      - name: v6.4 suite under ASan/UBSan (both compilers)
+        env:
+          CC: /tmp/cc-asan
+          KSHANA_CACHE_DIR: /tmp/kshana-asan-cache
+          KSHANA_BIN: /tmp/kshana-asan
+        run: python3 tests-symbol/run_v64_tests.py
+      - name: Fuzz self compiler under ASan/UBSan
+        env:
+          KSHANA_BIN: /tmp/kshana-asan
+        run: >-
+          python3 tests-symbol/fuzz_compiler.py
+          --cases 0 --self-cases 500 --seed 31337

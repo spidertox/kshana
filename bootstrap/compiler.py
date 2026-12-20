@@ -13,7 +13,9 @@ from __future__ import annotations
 import argparse
 import difflib
 import json
+import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -22,7 +24,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-VERSION = "6.3.0"
+VERSION = "6.4.0"
+# Deeply nested (but valid) programs recurse in parser/analyzer/codegen;
+# CPython frames are heap-allocated, so a generous limit is safe and
+# matches the self-hosted compiler, which handles thousands of levels.
+sys.setrecursionlimit(100000)
 
 KEYWORDS = {
     "kaam": "KAAM", "wapas": "WAPAS", "agar": "AGAR", "warna": "WARNA",
@@ -148,11 +154,12 @@ def _classify_error(message: str) -> tuple[str, str]:
         ("nahi daal sakte", "E203", "Assign a value of the variable's inferred/declared type."),
         ("wapas karta hai", "E203", "Return a value of the function's return type."),
         ("sirf int", "E203", "Use int operands here (range bounds and % are int-only)."),
-        ("string", "E203", "Check operand types; strings support +, ==/!=, </>, index, slice, sp/jn."),
+
         ("argument", "E203", "Pass an argument of the parameter's type."),
-        ("indent", "E101", "Use { } blocks (symbol syntax) or consistent 4-space indent."),
         ("string band nahi", "E102", "Close the string with the matching quote on the same line."),
         ("unknown escape", "E102", "Valid escapes: \\n \\t \\r \\\\ \\\" \\' \\0."),
+        ("string", "E203", "Check operand types; strings support +, ==/!=, </>, index, slice, sp/jn."),
+        ("indent", "E101", "Use { } blocks (symbol syntax) or consistent 4-space indent."),
         ("expected tha", "E103", "Insert the expected symbol at this position; see DESIGN-AI.md symbol table."),
         ("expected thi", "E103", "End the statement with ; or a newline, or close the block with }."),
         ("samajh nahi aaya", "E100", "Remove/replace this character; see DESIGN-AI.md for valid symbols."),
@@ -167,6 +174,9 @@ def _classify_error(message: str) -> tuple[str, str]:
         ("struct", "E203", "Structs: %Name{field:type} defines, Name{v,...} constructs, p.field reads."),
         ("import", "E206", "Import with &\"path.ksh\" relative to the importing file; cycles are rejected."),
         ("match pattern", "E203", "Match patterns are literals of the subject type, or :{ } for default."),
+        ("literal range", "E105", "Int literals fit in signed 64-bit (max 9223372036854775807; write INT64_MIN as -9223372036854775807-1) and float literals must be finite."),
+        ("utf-8 nahi", "E100", "Source files must be UTF-8 text without NUL bytes."),
+        ("nesting bahut gehri", "E105", "Reduce expression/block nesting depth."),
         ("constant", "E205", "pi/tau/eu are reserved math constants and cannot be assigned."),
     ]
     for needle, code, hint in rules:
@@ -371,7 +381,17 @@ class Lexer:
                 if "_" in line[i:j]:
                     self.underscore_nums.append((lineno, col))
                 text = line[i:j].replace("_", "")
-                value = float(text) if seen_dot else int(text)
+                if seen_dot:
+                    value = float(text)
+                    if not math.isfinite(value):
+                        self.error("float literal range se bahar hai: "
+                                   + text, lineno, col)
+                else:
+                    value = int(text)
+                    if value > 9223372036854775807:
+                        self.error("int literal range se bahar hai "
+                                   "(max 9223372036854775807): " + text,
+                                   lineno, col)
                 self.tokens.append(Token("NUMBER", value, lineno, col))
                 i = j
                 continue
@@ -598,8 +618,16 @@ class Match(Node):
 # Parser (recursive descent)
 # --------------------------------------------------------------------------
 class Parser:
+    MAX_DEPTH = 1000
+
     def __init__(self, tokens, filename="<kshana>"):
         self.tokens, self.pos, self.filename = tokens, 0, filename
+        self.depth = 0
+
+    def _enter(self):
+        self.depth += 1
+        if self.depth > self.MAX_DEPTH:
+            self.error("nesting bahut gehri hai (limit 1000)")
 
     @property
     def cur(self) -> Token:
@@ -653,6 +681,13 @@ class Parser:
         return Program(body=body, line=1)
 
     def parse_block(self) -> list:
+        self._enter()
+        try:
+            return self._parse_block_inner()
+        finally:
+            self.depth -= 1
+
+    def _parse_block_inner(self) -> list:
         """{ } brace block (symbol syntax), indented block, or one statement."""
         if self.cur.kind == "{":
             self.advance()
@@ -1099,11 +1134,19 @@ class Parser:
 
     # -- expressions (precedence climbing) ---------------------------------
     def parse_expr(self):
-        return self.parse_or()
+        self._enter()
+        try:
+            return self.parse_or()
+        finally:
+            self.depth -= 1
 
     def _binary_level(self, sub, ops):
         left = sub()
+        chain = 0
         while self.cur.kind in ops:
+            chain += 1
+            if chain > self.MAX_DEPTH:
+                self.error("nesting bahut gehri hai (limit 1000)")
             op = self.advance()
             right = sub()
             left = BinOp(op=ops[op.kind], left=left, right=right,
@@ -1143,8 +1186,13 @@ class Parser:
         tok = self.cur
         if tok.kind in ("-", "NAHI", "!"):
             self.advance()
+            self._enter()
+            try:
+                operand = self.parse_unary()
+            finally:
+                self.depth -= 1
             return UnaryOp(op="-" if tok.kind == "-" else "!",
-                           operand=self.parse_unary(), line=tok.line, col=tok.col)
+                           operand=operand, line=tok.line, col=tok.col)
         return self.parse_power()
 
     def parse_atom(self):
@@ -1227,7 +1275,11 @@ class Parser:
 
     def _postfix(self, expr):
         """Field p.x, index a[i] and slice a[lo:hi] / s[lo:hi] chains."""
+        chain = 0
         while True:
+            chain += 1
+            if chain > self.MAX_DEPTH:
+                self.error("nesting bahut gehri hai (limit 1000)")
             if self.cur.kind == "." and self.peek().kind == "NAME":
                 self.advance()
                 f = self.advance()
@@ -3006,6 +3058,7 @@ class CodeGen:
         e('exit(1);', 1)
         e('}')
         e('static void *kshana_alloc(size_t n) {')
+        e('if (n > (size_t)-1 / 2) kshana_oom();', 1)
         e('pthread_mutex_lock(&kshana_rt_alloc_mu);', 1)
         e('size_t need = ((n ? n : 1) + 31) & ~(size_t)15;', 1)
         e('if (need > kshana_rt_chunk_left) {', 1)
@@ -3015,7 +3068,8 @@ class CodeGen:
         e('kshana_rt_chunks[kshana_rt_nchunks++] = kshana_rt_chunk; kshana_rt_chunk_left = cs;', 2)
         e('}', 1)
         e('char *raw = kshana_rt_chunk; kshana_rt_chunk += need; kshana_rt_chunk_left -= need;', 1)
-        e('*(size_t *)raw = n; pthread_mutex_unlock(&kshana_rt_alloc_mu); return raw + 16;', 1)
+        e('*(size_t *)raw = n; memset(raw + 16, 0, n);', 1)
+        e('pthread_mutex_unlock(&kshana_rt_alloc_mu); return raw + 16;', 1)
         e('}')
         e('static void *kshana_realloc(void *old, size_t n) {')
         e('if (!old) return kshana_alloc(n);', 1)
@@ -3150,23 +3204,31 @@ class CodeGen:
         e("char *r = (char *)kshana_alloc((size_t)(y - x) + 1);", 1)
         e("memcpy(r, s + x, (size_t)(y - x)); r[y - x] = 0; return r;", 1)
         e("}")
+        # Split into one shared buffer (separators become NULs) instead of
+        # allocating every part: strings are immutable, so sharing is safe
+        # and split-heavy code avoids an arena alloc per part.
         e("static kshana_arr_s *kshana_split(const char *s, const char *sep) {")
         e("kshana_arr_s *r = kshana_arr_s_new();", 1)
         e("size_t sl = strlen(sep);", 1)
         e("if (sl == 0) { kshana_push_s(r, s); return r; }", 1)
-        e("const char *p = s;", 1)
-        e("for (;;) { const char *q = strstr(p, sep);", 1)
-        e("if (!q) { kshana_push_s(r, p); break; }", 2)
-        e("char *part = (char *)kshana_alloc((size_t)(q - p) + 1);", 2)
-        e("memcpy(part, p, (size_t)(q - p)); part[q - p] = 0;", 2)
-        e("kshana_push_s(r, part); p = q + sl; }", 2)
+        e("long long count = 1; const char *p = s;", 1)
+        e("while ((p = strstr(p, sep)) != NULL) { count++; p += sl; }", 1)
+        e("char *buf = (char *)kshana_alloc(strlen(s) + 1); strcpy(buf, s);", 1)
+        e("r->data = (const char **)kshana_alloc(sizeof(const char *) * (size_t)count);", 1)
+        e("r->cap = count; r->len = 0;", 1)
+        e("char *w = buf;", 1)
+        e("for (;;) { char *q = strstr(w, sep);", 1)
+        e("if (!q) { r->data[r->len++] = w; break; }", 2)
+        e("*q = 0; r->data[r->len++] = w; w = q + sl; }", 2)
         e("return r;", 1)
         e("}")
         e("static const char *kshana_join(kshana_arr_s *a, const char *sep) {")
         e("size_t total = 1; long long n = a ? a->len : 0;", 1)
         e("for (long long k = 0; k < n; k++) total += strlen(a->data[k]) + strlen(sep);", 1)
-        e("char *r = (char *)kshana_alloc(total); r[0] = 0;", 1)
-        e("for (long long k = 0; k < n; k++) { if (k) strcat(r, sep); strcat(r, a->data[k]); }", 1)
+        e("char *r = (char *)kshana_alloc(total); char *w = r; size_t sl = strlen(sep);", 1)
+        e("for (long long k = 0; k < n; k++) { size_t m = strlen(a->data[k]);", 1)
+        e("if (k) { memcpy(w, sep, sl); w += sl; } memcpy(w, a->data[k], m); w += m; }", 2)
+        e("*w = 0;", 1)
         e("return r;", 1)
         e("}")
         # conversions + min/max
@@ -3662,7 +3724,7 @@ class CodeGen:
         e('}')
         e('static const char *kshana_hget(const char *url) {')
         e('    kshana_sb b = {0, 0, 0};')
-        e('    kshana_sb_puts(&b, "curl -sS -L -m 30 -- ");')
+        e('    kshana_sb_puts(&b, "curl -g -sS -L -m 30 --proto \'=http,https\' --proto-redir \'=http,https\' -- ");')
         e('    kshana_sb_puts(&b, kshana_shq(url));')
         e('    kshana_sb_puts(&b, " 2>/dev/null");')
         e('    long long code = 0;')
@@ -3672,7 +3734,7 @@ class CodeGen:
         e('}')
         e('static const char *kshana_hpost(const char *url, const char *body) {')
         e('    kshana_sb b = {0, 0, 0};')
-        e('    kshana_sb_puts(&b, "curl -sS -L -m 30 -H \'Content-Type: application/json\' --data-binary ");')
+        e('    kshana_sb_puts(&b, "curl -g -sS -L -m 30 --proto \'=http,https\' --proto-redir \'=http,https\' -H \'Content-Type: application/json\' --data-raw ");')
         e('    kshana_sb_puts(&b, kshana_shq(body));')
         e('    kshana_sb_puts(&b, " -- ");')
         e('    kshana_sb_puts(&b, kshana_shq(url));')
@@ -3684,7 +3746,7 @@ class CodeGen:
         e('}')
         e('static long long kshana_hcode(const char *url) {')
         e('    kshana_sb b = {0, 0, 0};')
-        e('    kshana_sb_puts(&b, "curl -s -L -m 30 -o /dev/null -w \'%{http_code}\' -- ");')
+        e('    kshana_sb_puts(&b, "curl -g -s -L -m 30 --proto \'=http,https\' --proto-redir \'=http,https\' -o /dev/null -w \'%{http_code}\' -- ");')
         e('    kshana_sb_puts(&b, kshana_shq(url));')
         e('    kshana_sb_puts(&b, " 2>/dev/null");')
         e('    long long code = 0;')
@@ -4251,6 +4313,7 @@ class CodeGen:
         e('static const char *kshana_padl(const char *s, long long w, const char *c) {')
         e('    long long n = (long long)strlen(s);')
         e('    if (w <= n) return s;')
+        e('    if (w > (long long)((size_t)-1 / 2)) kshana_oom();')
         e("    char ch = c[0] ? c[0] : ' ';")
         e('    char *r = (char *)kshana_alloc((size_t)w + 1);')
         e('    memset(r, ch, (size_t)(w - n));')
@@ -4260,6 +4323,7 @@ class CodeGen:
         e('static const char *kshana_padr(const char *s, long long w, const char *c) {')
         e('    long long n = (long long)strlen(s);')
         e('    if (w <= n) return s;')
+        e('    if (w > (long long)((size_t)-1 / 2)) kshana_oom();')
         e("    char ch = c[0] ? c[0] : ' ';")
         e('    char *r = (char *)kshana_alloc((size_t)w + 1);')
         e('    memcpy(r, s, (size_t)n);')
@@ -4270,6 +4334,7 @@ class CodeGen:
         e('static const char *kshana_rpt(const char *s, long long count) {')
         e('    if (count <= 0) return "";')
         e('    size_t n = strlen(s);')
+        e('    if (n && (size_t)count > ((size_t)-1 / 2) / n) kshana_oom();')
         e('    char *r = (char *)kshana_alloc(n * (size_t)count + 1);')
         e('    for (long long k = 0; k < count; k++) memcpy(r + (size_t)k * n, s, n);')
         e('    r[n * (size_t)count] = 0;')
@@ -4390,16 +4455,18 @@ class CodeGen:
         e('/* ---- v6 HTTP with headers (curl subprocess) ---- */')
         e('static const char *kshana_http_h(const char *url, const char *body, int is_post, kshana_arr_s *headers, int head_only) {')
         e('    kshana_sb b = {0, 0, 0};')
-        e('    kshana_sb_puts(&b, "curl -sS -L -m 30");')
+        e('    kshana_sb_puts(&b, "curl -g -sS -L -m 30 --proto \'=http,https\' --proto-redir \'=http,https\'");')
         e('    if (head_only) kshana_sb_puts(&b, " -I");')
         e('    if (headers) {')
         e('        for (long long k = 0; k < headers->len; k++) {')
+        e('            if (strchr(headers->data[k], 13) || strchr(headers->data[k], 10)) {')
+        e('                kshana_rt_file_err = "invalid header (CR/LF)"; return ""; }')
         e('            kshana_sb_puts(&b, " -H ");')
         e('            kshana_sb_puts(&b, kshana_shq(headers->data[k]));')
         e('        }')
         e('    }')
         e('    if (is_post) {')
-        e('        kshana_sb_puts(&b, " --data-binary ");')
+        e('        kshana_sb_puts(&b, " --data-raw ");')
         e('        kshana_sb_puts(&b, kshana_shq(body));')
         e('    }')
         e('    kshana_sb_puts(&b, " -- ");')
@@ -4544,6 +4611,7 @@ class CodeGen:
         e('    size_t n = strlen(s);')
         e('    char *r = (char *)kshana_alloc(n * 2 + 1);')
         e('    for (size_t k = 0; k < n; k++) snprintf(r + 2*k, 3, "%02x", (unsigned char)s[k]);')
+        e('    r[n * 2] = 0;')
         e('    kshana_rt_file_err = "";')
         e('    return r;')
         e('}')
@@ -6460,6 +6528,20 @@ def _fmt_stmt(stmt) -> str:
     raise AssertionError(f"cannot format {stmt!r}")
 
 
+def _read_source(path) -> str:
+    try:
+        data = Path(path).read_bytes()
+    except OSError:
+        raise KshanaError(f"file nahi mili: {path}", filename=str(path))
+    if b"\x00" in data:
+        raise KshanaError("source file UTF-8 nahi hai (NUL byte mila)",
+                          filename=str(path))
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise KshanaError("source file UTF-8 nahi hai", filename=str(path))
+
+
 def _pkg_entry(name: str):
     home = os.environ.get("HOME", "")
     if not home:
@@ -6471,18 +6553,34 @@ def _pkg_entry(name: str):
     return None
 
 
+_PKG_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+
+def _valid_pkg_name(name: str) -> bool:
+    return bool(_PKG_NAME_RE.match(name or "")) and ".." not in name
+
+
 def _resolve_import(path: str, base: Path):
     if path.startswith("pkg:"):
         rest = path[4:]
         name, _, sub = rest.partition("/")
+        home = os.environ.get("HOME", "")
+        pkg_root = (Path(home) / ".kshana" / "packages").resolve()
+        if not _valid_pkg_name(name):
+            return pkg_root / "__invalid_pkg_name__"
         if sub:
-            home = os.environ.get("HOME", "")
-            return Path(home) / ".kshana" / "packages" / name / sub
+            # sub-path must stay inside the package directory
+            if "\\" in sub or sub.startswith("/"):
+                return pkg_root / "__invalid_pkg_name__"
+            target = (pkg_root / name / sub).resolve()
+            if pkg_root / name not in target.parents and \
+                    target != pkg_root / name:
+                return pkg_root / "__invalid_pkg_name__"
+            return target
         entry = _pkg_entry(name)
         if entry is not None:
             return entry
-        home = os.environ.get("HOME", "")
-        return Path(home) / ".kshana" / "packages" / name / f"{name}.ksh"
+        return pkg_root / name / f"{name}.ksh"
     return (base / path).resolve()
 
 
@@ -6513,7 +6611,7 @@ def _expand_imports(program: Program, filename: str,
                                   stmt.line, stmt.col, filename, code="E901",
                                   hint=hint)
             seen.add(target)
-            sub_src = target.read_text(encoding="utf-8")
+            sub_src = _read_source(target)
             sub = Parser(Lexer(sub_src, str(target)).tokenize(),
                          str(target)).parse_program()
             body.extend(_expand_imports(sub, str(target), seen,
@@ -6739,7 +6837,7 @@ def build(source_path: Path, output: Optional[Path] = None,
           keep_c: bool = False, cc: Optional[str] = None,
           use_cache: bool = True, debug: bool = False) -> Path:
     cc = cc or default_cc()
-    source = source_path.read_text(encoding="utf-8")
+    source = _read_source(source_path)
     c_code = compile_to_c(source, str(source_path), debug=debug)
     output = output or source_path.with_suffix("")
     if str(output) == str(source_path):
@@ -7509,8 +7607,30 @@ def _load_index(index_path=None):
     return {}
 
 
+def _valid_git_url(url: str) -> bool:
+    # Reject option injection (-...), ext::/fd:: command transports and
+    # non-allowlisted schemes. Local paths and scp-style git@host:path ok.
+    if not url or url.startswith("-"):
+        return False
+    low = url.lower()
+    if low.startswith(("ext::", "fd::")):
+        return False
+    if "://" in url:
+        return low.split("://", 1)[0] in ("https", "http", "git", "ssh",
+                                           "git+ssh", "file")
+    return True
+
+
+def _valid_ref(ref: str) -> bool:
+    return bool(ref) and not ref.startswith("-") and ".." not in ref \
+        and not any(c in ref for c in " ~^:?*[\\") \
+        and not ref.endswith(("/", ".lock"))
+
+
 def _git_tags(url):
-    result = subprocess.run(["git", "ls-remote", "--tags", url],
+    if not _valid_git_url(url):
+        return None, f"unsafe git url: {url}"
+    result = subprocess.run(["git", "ls-remote", "--tags", "--", url],
                             capture_output=True, text=True)
     if result.returncode != 0:
         return None, result.stderr.strip()
@@ -7554,6 +7674,10 @@ def _resolve_version(source, url, constraint, index_entry):
 def _install_one(name, source, constraint, branch, index_entry,
                  force=False, locked=None):
     """Install a single package (no deps). Returns (info, error)."""
+    if not _valid_pkg_name(name):
+        return None, f"bad package name {name!r}"
+    if branch and not _valid_ref(branch):
+        return None, f"bad branch/ref {branch!r}"
     dest = _pkg_dir() / name
     local = Path(source).expanduser()
     # local git repo + constraint/branch -> clone at resolved ref,
@@ -7565,12 +7689,17 @@ def _install_one(name, source, constraint, branch, index_entry,
     elif local.is_dir() and not is_local:
         url = str(local)          # local git repo: clone from path
     elif source.count("/") == 1 and not is_local:
+        user, _, repo = source.partition("/")
+        if not (_valid_pkg_name(user) and _valid_pkg_name(repo)):
+            return None, f"bad github spec {source!r} (user/repo)"
         url = f"https://github.com/{source}.git"
     elif is_local:
         url = ""
     else:
         return None, ("install spec hai <github-user/repo>, git URL, "
                       "local directory, ya registry index ka naam")
+    if url and not _valid_git_url(url):
+        return None, f"unsafe git url: {url}"
     version, ref = "", branch
     if locked:
         version, ref = locked.get("version", ""), locked.get("ref", "")
@@ -7605,10 +7734,12 @@ def _install_one(name, source, constraint, branch, index_entry,
         shutil.copytree(local, dest,
                         ignore=shutil.ignore_patterns(".git", "__pycache__"))
     else:
+        if ref and not _valid_ref(ref):
+            return None, f"bad branch/ref {ref!r}"
         cmd = ["git", "clone", "--depth", "1"]
         if ref:
             cmd += ["--branch", ref]
-        cmd += [url, str(dest)]
+        cmd += ["--", url, str(dest)]
         result = subprocess.run(cmd, capture_output=True, text=True)
         if result.returncode != 0 and ref.startswith("v"):
             # index guessed a v-prefixed tag; try the bare version tag
@@ -7620,6 +7751,10 @@ def _install_one(name, source, constraint, branch, index_entry,
         if result.returncode != 0:
             shutil.rmtree(dest, ignore_errors=True)
             return None, f"git clone fail hua:\n{result.stderr.strip()}"
+        if locked and locked.get("commit") and \
+                not re.fullmatch(r"[0-9a-fA-F]{7,64}", locked["commit"]):
+            shutil.rmtree(dest, ignore_errors=True)
+            return None, "locked commit hex nahi hai"
         if locked and locked.get("commit"):
             head = subprocess.run(["git", "-C", str(dest), "rev-parse", "HEAD"],
                                   capture_output=True, text=True).stdout.strip()
@@ -7688,8 +7823,8 @@ def _install_with_deps(specs, index, force=False, locked_map=None):
                 return installed, f"index entry '{name}' mein source nahi hai"
         if not name:
             name = _pkg_name_of(source)
-        if not name or name in (".", "..") or "/" in name:
-            return installed, f"bad package spec {spec!r}"
+        if not _valid_pkg_name(name):
+            return installed, f"bad package name {name!r} (spec {spec!r})"
         if constraint:
             constraints.setdefault(name, []).append(constraint)
         combined = ",".join(constraints.get(name, []))
@@ -7812,6 +7947,9 @@ def pkg_update(name=None, index_path=None) -> int:
         return 0
     installed = {}
     for pkg_name in names:
+        if not _valid_pkg_name(pkg_name):
+            print(f"error: bad package name {pkg_name!r}", file=sys.stderr)
+            return 1
         if not (base / pkg_name).is_dir():
             print(f"error: '{pkg_name}' installed nahi hai", file=sys.stderr)
             return 1
@@ -7869,7 +8007,7 @@ def pkg_list() -> int:
 
 
 def pkg_remove(name: str) -> int:
-    if "/" in name or name in ("", ".", ".."):
+    if not _valid_pkg_name(name):
         print(f"error: bad package name {name!r}", file=sys.stderr)
         return 1
     dest = _pkg_dir() / name
@@ -8019,7 +8157,7 @@ def main(argv=None) -> int:
                                 filename=str(source_path)), json_errors)
         return 1
     try:
-        source = source_path.read_text(encoding="utf-8")
+        source = _read_source(source_path)
         if getattr(args, "canonical", False) or \
                 getattr(args, "strict_canonical", False):
             violations = canonical_violations(
@@ -8092,6 +8230,11 @@ def main(argv=None) -> int:
                 return result.returncode
     except KshanaError as exc:
         _emit_error(exc, json_errors)
+        return 1
+    except RecursionError:
+        _emit_error(KshanaError(
+            "nesting bahut gehri hai (expression/block depth limit)",
+            filename=str(source_path)), json_errors)
         return 1
     return 0
 

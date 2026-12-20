@@ -9,32 +9,43 @@ nl:ai:=[]
 nc:ai:=[]
 nkid:ai:=[]
 nnext:ai:=[]
+nlast:ai:=[]
+nkidcount:ai:=[]
+kcnode:i:=-1
+kck:i:=0
+kcchild:i:=-1
 ptoks:aTok:=[]
 ppos:i:=0
 pfailed:b:=false
 perrmsg:s:=""
 perrline:i:=0
 perrcol:i:=0
+pdepth:i:=0
 $mk(kind:s,val:s,aux:s,aux2:s,line:i,col:i):i{
-*nk,nv,naux,naux2,nl,nc,nkid,nnext
-nk<<kind;nv<<val;naux<<aux;naux2<<aux2;nl<<line;nc<<col;nkid<<-1;nnext<<-1
+*nk,nv,naux,naux2,nl,nc,nkid,nnext,nlast,nkidcount
+nk<<kind;nv<<val;naux<<aux;naux2<<aux2;nl<<line;nc<<col;nkid<<-1;nnext<<-1;nlast<<-1;nkidcount<<0
 ^|nk|-1
 }
 $addkid(p:i,c:i){
+*nkid,nnext,nlast,nkidcount
 ?c<0{^}
-?nkid[p]==-1{nkid[p]:=c;^}
-x:=nkid[p]
-~nnext[x]!=-1{x:=nnext[x]}
-nnext[x]:=c
+nkidcount[p]+=1
+nnext[c]:=-1
+?nkid[p]==-1{nkid[p]:=c;nlast[p]:=c;^}
+nnext[nlast[p]]:=c
+nlast[p]:=c
 }
-$nkids(p:i):i{
-n:=0;c:=nkid[p]
-~c!=-1{n+=1;c:=nnext[c]}
-^n
-}
+$nkids(p:i):i{^nkidcount[p]}
+# kidat with a sequential-access cache: loops over children in order
+# (array literals, top-level statements) stay O(n) instead of O(n^2).
 $kidat(p:i,ix:i):i{
+*kcnode,kck,kcchild
 c:=nkid[p];k:=0
-~c!=-1{?k==ix{^c};k+=1;c:=nnext[c]}
+?kcnode==p&&kck<=ix&&kcchild!=-1{c:=kcchild;k:=kck}
+~c!=-1{
+?k==ix{kcnode:=p;kck:=k;kcchild:=c;^c}
+k+=1;c:=nnext[c]
+}
 ^-1
 }
 $pcur():Tok{^ptoks[min(ppos,|ptoks|-1)]}
@@ -92,7 +103,20 @@ okv:=has(" int float string bool void ai af as ab "," "+ann+" ")||istypename(t.v
 ?!okv{perr("unknown type '"+t.val+"'; i/f/s/b/ai/aai/mi/mai ya StructName use karo",t)}
 ^ann
 }
+$penter():b{
+*pdepth
+pdepth+=1
+?pdepth>1000{perr("nesting bahut gehri hai (limit 1000)",pcur());^false}
+^true
+}
 $parseblock():i{
+*pdepth
+?!penter(){pdepth-=1;^mk("Block","","","",1,1)}
+r:=parseblockinner()
+pdepth-=1
+^r
+}
+$parseblockinner():i{
 t:=pcur()
 ?pkind()=="{"{
 padv();b:=mk("Block","","","",t.line,t.col);pskipnl()
@@ -413,45 +437,61 @@ nxt:=ppeek(1)
 e:=parseexpr();pendstmt()
 n:=mk("ExprStmt","","","",tok.line,tok.col);addkid(n,e);^n
 }
-$parseexpr():i{^parseor()}
+$parseexpr():i{
+*pdepth
+?!penter(){pdepth-=1;^mk("Literal","0","int","",pcur().line,pcur().col)}
+r:=parseor()
+pdepth-=1
+^r
+}
 $binlevel(sub:s,ops:as,vals:as):i{
 ^0
 }
 $parseor():i{
 l:=parseand()
-~pkind()=="YA"{op:=padv();r:=parseand();n:=mk("BinOp","||","","",op.line,op.col);addkid(n,l);addkid(n,r);l:=n}
+chain:=0
+~pkind()=="YA"{chain+=1;?chain>1000{perr("nesting bahut gehri hai (limit 1000)",pcur());^l};op:=padv();r:=parseand();n:=mk("BinOp","||","","",op.line,op.col);addkid(n,l);addkid(n,r);l:=n}
 ^l
 }
 $parseand():i{
 l:=parseeq()
-~pkind()=="AUR"{op:=padv();r:=parseeq();n:=mk("BinOp","&&","","",op.line,op.col);addkid(n,l);addkid(n,r);l:=n}
+chain:=0
+~pkind()=="AUR"{chain+=1;?chain>1000{perr("nesting bahut gehri hai (limit 1000)",pcur());^l};op:=padv();r:=parseeq();n:=mk("BinOp","&&","","",op.line,op.col);addkid(n,l);addkid(n,r);l:=n}
 ^l
 }
 $parseeq():i{
 l:=parsecmp()
-~(pkind()=="==")||(pkind()=="!="){op:=padv();r:=parsecmp();n:=mk("BinOp",op.kind,"","",op.line,op.col);addkid(n,l);addkid(n,r);l:=n}
+chain:=0
+~(pkind()=="==")||(pkind()=="!="){chain+=1;?chain>1000{perr("nesting bahut gehri hai (limit 1000)",pcur());^l};op:=padv();r:=parsecmp();n:=mk("BinOp",op.kind,"","",op.line,op.col);addkid(n,l);addkid(n,r);l:=n}
 ^l
 }
 $parsecmp():i{
 l:=parseadd()
-~has(" < <= > >= "," "+pkind()+" "){op:=padv();r:=parseadd();n:=mk("BinOp",op.kind,"","",op.line,op.col);addkid(n,l);addkid(n,r);l:=n}
+chain:=0
+~has(" < <= > >= "," "+pkind()+" "){chain+=1;?chain>1000{perr("nesting bahut gehri hai (limit 1000)",pcur());^l};op:=padv();r:=parseadd();n:=mk("BinOp",op.kind,"","",op.line,op.col);addkid(n,l);addkid(n,r);l:=n}
 ^l
 }
 $parseadd():i{
 l:=parsemul()
-~(pkind()=="+")||(pkind()=="-"){op:=padv();r:=parsemul();n:=mk("BinOp",op.kind,"","",op.line,op.col);addkid(n,l);addkid(n,r);l:=n}
+chain:=0
+~(pkind()=="+")||(pkind()=="-"){chain+=1;?chain>1000{perr("nesting bahut gehri hai (limit 1000)",pcur());^l};op:=padv();r:=parsemul();n:=mk("BinOp",op.kind,"","",op.line,op.col);addkid(n,l);addkid(n,r);l:=n}
 ^l
 }
 $parsemul():i{
 l:=parseunary()
-~has(" * / % "," "+pkind()+" "){op:=padv();r:=parseunary();n:=mk("BinOp",op.kind,"","",op.line,op.col);addkid(n,l);addkid(n,r);l:=n}
+chain:=0
+~has(" * / % "," "+pkind()+" "){chain+=1;?chain>1000{perr("nesting bahut gehri hai (limit 1000)",pcur());^l};op:=padv();r:=parseunary();n:=mk("BinOp",op.kind,"","",op.line,op.col);addkid(n,l);addkid(n,r);l:=n}
 ^l
 }
 $parseunary():i{
 t:=pcur()
 ?(t.kind=="-")||(t.kind=="NAHI")||(t.kind=="!"){
 padv();op:="!";?t.kind=="-"{op:="-"}
-n:=mk("UnaryOp",op,"","",t.line,t.col);addkid(n,parseunary());^n
+*pdepth
+?!penter(){pdepth-=1;^mk("Literal","0","int","",t.line,t.col)}
+inner:=parseunary()
+pdepth-=1
+n:=mk("UnaryOp",op,"","",t.line,t.col);addkid(n,inner);^n
 }
 ^parsepower()
 }
@@ -471,7 +511,9 @@ addkid(parent,parseexpr())
 pexpect(close,"")
 }
 $postfix(e:i):i{
+chain:=0
 ~true{
+chain+=1;?chain>1000{perr("nesting bahut gehri hai (limit 1000)",pcur());^e}
 ?(pkind()==".")&&(ppeek(1).kind=="NAME"){
 padv();f:=padv()
 ?pkind()=="("{
@@ -545,16 +587,19 @@ padv()
 ^mk("Literal","0","int","",t.line,t.col)
 }
 $parseprog(src:s):i{
-*nk,nv,naux,naux2,nl,nc,nkid,nnext
-nk:=[];nv:=[];naux:=[];naux2:=[];nl:=[];nc:=[];nkid:=[];nnext:=[]
+*nk,nv,naux,naux2,nl,nc,nkid,nnext,nlast,nkidcount,kcnode,kcchild
+nk:=[];nv:=[];naux:=[];naux2:=[];nl:=[];nc:=[];nkid:=[];nnext:=[];nlast:=[];nkidcount:=[];kcnode:=-1;kcchild:=-1
 ^parseprogkeep(src)
 }
 $parseprogkeep(src:s):i{
-*ptoks,ppos,pfailed,perrmsg,perrline,perrcol
-pfailed:=false;perrmsg:="";perrline:=0;perrcol:=0
+*ptoks,ppos,pfailed,perrmsg,perrline,perrcol,lexquiet,pdepth
+pfailed:=false;perrmsg:="";perrline:=0;perrcol:=0;pdepth:=0
+lexquiet:=true
 ptoks:=lexall(src)
 ?failed{
-pfailed:=true;perrmsg:="lex error";^mk("Program","","","",1,1)
+pfailed:=true;perrmsg:=failmsg;perrline:=failline;perrcol:=failcol
+?perrmsg==""{perrmsg:="lex error"}
+^mk("Program","","","",1,1)
 }
 ppos:=0
 root:=mk("Program","","","",1,1)
