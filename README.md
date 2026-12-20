@@ -98,8 +98,11 @@ tasks:=[Task{"design",true,30},Task{"code",false,90}]
 | `a**b` | power operator | `sin cos log exp atan2 hypot clamp sgn` | math (v6) |
 | `padl padr rpt rvs cnt cap ttl` | string ops (v6) | `sha256 md5 b64e b64d hex unhex uuid` | crypto/encoding |
 | `hgeth hposth hhead` | HTTP with headers | `spn join nproc slp` | pthreads |
-| `&"pkg:name"` | package import | `kshana repl` / `install` / `--debug` | REPL, packages, trace |
-| `self/` | **compiler written in KSHANA (v5)** | `self/bootstrap.sh` | fixpoint test |
+| `aai aas aaName` | nested arrays (recursive `a<elem>`) | `mi mai mName` `{"k":1}` | string-key maps (recursive `m<value>`) |
+| `mhas mdel mkeys mget` | map ops | `lnew lock unlock ltry` | errorcheck mutex locks |
+| `chnew chsend chrecv chclose` | int channels (+ timed variants) | `&"pkg:name"` | package import |
+| `kshana repl` / `install` / `--debug` | REPL, packages, trace | `self/bootstrap.sh` | fixpoint test |
+| `self/` | **compiler written in KSHANA (v5)** | `release/kshana.c` | compiler as single-file C |
 
 ## Agent standard library (v5.1)
 
@@ -124,6 +127,37 @@ else is quoted/escaped.
 Legacy keyword syntax (Hinglish, English, and Unicode aliases) still
 compiles for backward compatibility, but it is non-canonical; `kshana fmt`
 rewrites any alias form into the canonical symbol form.
+
+## What's new in v6.1.0
+
+Nested arrays, string-key maps, and locks/channels — in both compilers,
+fixpoint (byte-identical emitted C) intact. Demo in `examples/v6.ksh`;
+full semantics in [SPEC.md](SPEC.md#10-v61-additions--nested-arrays-maps-lockschannels).
+
+```kshana
+a:=[[1,2],[3,4]];a[0][1]:=9;a[1]<<6;!a
+m:={"x":1};m["z"]:=3;!m,|m|,mget(m,"no",42)
+lk:=lnew();lock(lk);unlock(lk)
+ch:=chnew(2);chsend(ch,7);!chrecv(ch)
+```
+
+- **Nested arrays**: recursive type spelling `a<elem>` — `aai`, `aas`,
+  `aaPoint`, `ami`. Literal/index/assign/push/length/iterate/print/
+  equality/slice all compose; write-through chains (`a[0][1]:=v`,
+  `a[0]<<v`, `a[0].x:=v`) and structured bounds errors (R101) included.
+- **Maps**: recursive `m<value>` — `mi`, `ms`, `mai`, `mPoint`, `mmi`.
+  String keys, insertion-order iteration/print, `+` merge (right wins),
+  key-based equality, `mhas/mdel/mkeys/mget`; missing key is catchable
+  R104. Empty map needs annotation: `m:mi:={}`.
+- **Locks**: `lnew/lock/unlock/ltry` on error-checking pthreads mutexes —
+  recursive lock / foreign unlock is catchable R106 instead of a silent
+  deadlock. (Multi-lock ordering deadlock can still block; `ltry` is the
+  escape hatch.)
+- **Channels**: `chnew(cap)` (0 = rendezvous), `chsend/chrecv`, timed
+  `chsendt/chrecvt` (false / `[0,0]` + `fe()` on timeout), `chclose`
+  wakes everyone (senders R107, receivers drain then R107). Int values,
+  matching `spn`'s `(int)->int` thread model.
+- Try/catch, `fe()`, RNG and call-stack state are now per-thread.
 
 ## What's new in v6.0.0
 
@@ -150,7 +184,7 @@ a:=spn(sq,7);b:=spn(sq,8);!join(a),join(b)
   `ex()` is the message. Uncaught errors are one JSON line with
   code/severity/message/line/stack.
 - **Concurrency**: `spn(f,arg)`/`join(h)` on real pthreads for
-  `$f(i):i` functions. No locks/channels yet; shared mutable state races.
+  `$f(i):i` functions. (Locks/channels arrived in v6.1.0, above.)
 - **Stdlib**: trig/log/exp, `clamp`, `**`, string pad/repeat/reverse/
   count/capitalize/title, file size/mtime/abs-path, HTTP with custom
   headers (`hgeth`/`hposth`/`hhead`), SHA-256/MD5 (own C code, no
@@ -298,8 +332,8 @@ freed at process exit; out-of-memory is a structured `R102` error.
 
 ```bash
 python3 tests/run_tests.py               # 8 legacy-syntax tests
-python3 tests-symbol/run_tests.py        # 32 canonical tests (structs, match, modules, v6, ...)
-python3 tests-symbol/run_fmt_tests.py    # 40 formatter idempotence checks
+python3 tests-symbol/run_tests.py        # 35 canonical tests (structs, match, modules, v6, maps, ...)
+python3 tests-symbol/run_fmt_tests.py    # 43 formatter idempotence checks
 python3 tests-symbol/run_v6_tests.py     # 13 REPL/package/strict/debug/HTTP-header checks
 python3 self/compare_lexer.py            # KSHANA lexer vs Python lexer, token-for-token
 python3 self/compare_expr.py             # KSHANA expression parser vs Python parser
@@ -310,10 +344,11 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 ```
 
 Every test program is compiled to a native binary and verified against its
-expected output. Latest run (v6.0.0): **8/8 legacy, 32/32 canonical,
-40/40 formatter, 8/8 v4, 13/13 v6, fixpoint identical (Python/stage1/stage2
-emit byte-identical C, 11,977 lines), 108/108 under the self-compiler with
-emit-c byte-identical 62/62**. fib(35) is unchanged at ~24ms on the
+expected output. Latest run (v6.1.0): **8/8 legacy, 35/35 canonical,
+43/43 formatter, 8/8 v4, 13/13 v6, lexer 71/71, expr 23/23, AST 71/71,
+fixpoint identical (Python/stage1/stage2 emit byte-identical C, 13,365
+lines), 114/114 under the self-compiler with emit-c byte-identical 65/65,
+tutorial examples 20/20 re-run**. fib(35) is unchanged at ~24ms on the
 development machine (call-stack tracking is opt-in, see above).
 
 **v5.2.0** — Termux/Android fixes (temp files under `$TMPDIR`, default C
@@ -351,23 +386,26 @@ wrong C type. Regression coverage: `tests-symbol/26_regressions.ksh`.
 
 Stated plainly:
 
-- No nested arrays or classes/inheritance (structs have methods since
-  v6, but no vtables; arrays of structs are supported).
+- No classes/inheritance (structs have methods since v6, but no vtables).
+  Maps have string keys only; `sort` is primitive arrays only.
 - Memory is arena-allocated and freed at process exit — no per-object
   free during the run, so long-running servers would grow.
 - String indexing and case mapping are byte/ASCII-based, not
   Unicode-codepoint-based.
 - Integer overflow wraps (defined, `-fwrapv`); division/modulo by zero is
   a structured R103 error, catchable with `??{ }:{ }`.
-- Threads (`spn`/`join`) have no locks/channels; racing on shared mutable
-  globals/arrays is undefined. Spawn is `(int)->int` only.
+- Threads: spawn is `(int)->int` only and channels carry ints. Lock/
+  channel handles are plain ints (max 256 each); multi-lock ordering
+  deadlock can still block. Racing on shared mutable state without a
+  lock/channel is undefined.
 - The package manager has no version resolution or lockfile; the REPL
   reruns the session per entry, so earlier side effects repeat.
-- `sort` works on primitive arrays only, not arrays of structs.
+- `sort` works on primitive arrays only, not nested arrays or arrays of
+  structs.
 
 ## Roadmap
 
-1. Nested arrays; locks/channels for threads; result type
+1. Result/option type; generic channel values
 2. LLVM backend (direct LLVM IR instead of C)
 3. MCP server so agents can call the compiler as a structured tool
 4. Package versions/lockfile; KSHANA playground inside the Intelli AI app

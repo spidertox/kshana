@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-VERSION = "6.0.0"
+VERSION = "6.1.0"
 
 KEYWORDS = {
     "kaam": "KAAM", "wapas": "WAPAS", "agar": "AGAR", "warna": "WARNA",
@@ -41,13 +41,35 @@ TYPE_NAMES = {"int", "float", "string", "bool", "void"}
 # One-glyph type symbols: ℤ int, ℝ float, 𝕋 text/string, 𝔹 bool, ∅ void.
 TYPE_SYMBOLS = {"ℤ": "int", "ℝ": "float", "𝕋": "string", "𝔹": "bool", "∅": "void"}
 # Canonical ASCII type letters: i int, f float, s string, b bool, v void.
-# Array types: ai/af/as/ab = array of int/float/string/bool.
+# Array types are recursive: ai/af/as/ab, aai (array of ai), aaPoint.
+# Map types (string keys) are recursive too: mi/ms/mf/mb, mai, mPoint.
+# Internal type strings keep the same spelling: "aai", "mi", "aPoint";
+# primitives are int/float/string/bool/void, structs their Capital name.
 TYPE_ALIASES = {"i": "int", "f": "float", "s": "string", "b": "bool", "v": "void",
                 "ai": "ai", "af": "af", "as": "as", "ab": "ab"}
 ARRAY_TYPES = {"ai", "af", "as", "ab"}
-ELEM_TYPE = {"ai": "int", "af": "float", "as": "string", "ab": "bool"}
+ELEM_TYPE = {"ai": "int", "af": "float", "as": "string", "ab": "bool",
+             "mi": "int", "mf": "float", "ms": "string", "mb": "bool"}
 TYPE_CODE = {"int": "i", "float": "f", "string": "s", "bool": "b", "void": "v",
              "ai": "ai", "af": "af", "as": "as", "ab": "ab"}
+
+
+def _valid_type_word(word) -> bool:
+    """Syntactic type spelling: i/f/s/b/v, int/..., StructName, or a
+    recursive a<elem>/m<value> composite (aai, mai, ami, aaPoint, mPoint)."""
+    if not isinstance(word, str) or not word:
+        return False
+    if word in TYPE_NAMES or word in TYPE_ALIASES:
+        return True
+    if word[:1].isupper():
+        return True
+    if word[:1] in ("a", "m") and len(word) >= 2:
+        rest = word[1:]
+        if rest in ("i", "f", "s", "b") or rest[:1].isupper():
+            return True
+        return len(rest) >= 2 and rest[:1] in ("a", "m") \
+            and _valid_type_word(rest)
+    return False
 # Built-in (stdlib) functions: name -> (min_args, max_args).  These names are
 # reserved.  len/push are non-canonical aliases for |a| and a<<v.
 BUILTINS = {"abs": (1, 1), "min": (2, 2), "max": (2, 2), "sqrt": (1, 1),
@@ -76,7 +98,12 @@ BUILTINS = {"abs": (1, 1), "min": (2, 2), "max": (2, 2), "sqrt": (1, 1),
             # v6 stdlib: math/string/file/http-headers/crypto/base64/
             # try-catch (thr/ex) / concurrency (spn/join) -- see SPEC.md
             "sin": (1, 1), "cos": (1, 1), "tan": (1, 1), "asin": (1, 1), "acos": (1, 1), "atan": (1, 1), "atan2": (2, 2), "log": (1, 1), "log10": (1, 1), "exp": (1, 1), "sinh": (1, 1), "cosh": (1, 1), "tanh": (1, 1), "hypot": (2, 2), "sgn": (1, 1), "clamp": (3, 3), "padl": (3, 3), "padr": (3, 3), "rpt": (2, 2), "rvs": (1, 1), "cap": (1, 1), "ttl": (1, 1), "cnt": (2, 2), "fsz": (1, 1), "fmtm": (1, 1), "apth": (1, 1), "home": (0, 0), "tmpd": (0, 0), "exe": (0, 0), "slp": (1, 1), "hgeth": (2, 2), "hposth": (3, 3), "hhead": (1, 1), "sha256": (1, 1), "md5": (1, 1), "b64e": (1, 1), "b64d": (1, 1), "hex": (1, 1), "unhex": (1, 1), "uuid": (0, 0), "thr": (1, 1), "ex": (0, 0), "spn": (2, 2), "join": (1, 1), "nproc": (0, 0),
-            "rln": (0, 0), "tty": (0, 0), "out": (1, 1)}
+            "rln": (0, 0), "tty": (0, 0), "out": (1, 1),
+            # v6.1: maps + locks/channels
+            "mhas": (2, 2), "mdel": (2, 2), "mkeys": (1, 1), "mget": (3, 3),
+            "lnew": (0, 0), "lock": (1, 1), "unlock": (1, 1), "ltry": (1, 1),
+            "chnew": (1, 1), "chsend": (2, 2), "chrecv": (1, 1),
+            "chsendt": (3, 3), "chrecvt": (2, 2), "chclose": (1, 1)}
 # Math constants (predefined float names, shadowable): pi, tau, eu.
 CONSTANTS = {"pi": "3.141592653589793", "tau": "6.283185307179586",
              "eu": "2.718281828459045"}
@@ -107,10 +134,11 @@ def _classify_error(message: str) -> tuple[str, str]:
     rules = [
         ("c compiler", "E900", "The generated C failed to compile; report this as a compiler bug."),
         ("index sirf", "E203", "Index/slice bounds must be int: a[0], s[1:3]."),
-        ("array nahi hai", "E203", "Only arrays (ai/af/as/ab) and strings can be indexed, pushed or iterated."),
+        ("array nahi hai", "E203", "Only arrays (ai/af/as/ab/aai/...), maps (mi/ms/...) and strings can be indexed or iterated; push needs an array."),
+        ("map nahi hai", "E203", "Maps are mi/ms/mai/... (string keys): m[\"k\"], |m|, @k:m{...}, mhas/mdel/mkeys/mget."),
         ("builtin", "E202", "Check the built-in name and argument count in DESIGN-AI.md."),
         ("reserved naam", "E205", "Built-in names (abs/min/max/sort/rd/...) cannot be redefined."),
-        ("khaali array", "E203", "Annotate an empty array: a:ai:=[], or push an element so the type is inferred."),
+        ("khaali array", "E203", "Annotate an empty array/map: a:ai:=[], m:mi:={}, or push/assign so the type is inferred."),
         ("push sirf statement", "E204", "Use a<<value as a statement, not inside an expression."),
         ("define nahi hai", "E201", "Define it before use: name := value, or $name(...) { ... } for a function."),
         ("argument chahiye", "E202", "Call the function with exactly the declared number of arguments."),
@@ -459,14 +487,14 @@ class ForEach(Node):
 
 @dataclass
 class IndexAssign(Node):
-    base: object = None        # Name node
+    base: object = None        # container expr (Name/Index/Field)
     index: object = None
     value: object = None
     op: str = "="
 
 @dataclass
 class PushStmt(Node):
-    base: object = None        # Name node
+    base: object = None        # container expr (Name/Index/Field)
     value: object = None
 
 @dataclass
@@ -501,6 +529,11 @@ class Call(Node):
 @dataclass
 class ArrayLit(Node):
     elements: list = field(default_factory=list)
+
+@dataclass
+class MapLit(Node):
+    keys: list = field(default_factory=list)      # string-key expressions
+    values: list = field(default_factory=list)
 
 @dataclass
 class Index(Node):
@@ -598,17 +631,13 @@ class Parser:
 
     @staticmethod
     def _is_type_name(word) -> bool:
-        return word in TYPE_NAMES or word in TYPE_ALIASES or \
-            (isinstance(word, str) and word[:1].isupper()) or \
-            (isinstance(word, str) and word[:1] == "a" and word[1:2].isupper())
+        return _valid_type_word(word)
 
     def _parse_type(self, what="type"):
         t = self.expect("NAME", what)
         ann = TYPE_ALIASES.get(t.value, t.value)
-        if ann not in TYPE_NAMES and ann not in ARRAY_TYPES \
-                and not t.value[:1].isupper() \
-                and not (t.value[:1] == "a" and t.value[1:2].isupper()):
-            self.error(f"unknown type {t.value!r}; i/f/s/b/ai/af/as/ab ya StructName use karo", t)
+        if not _valid_type_word(t.value):
+            self.error(f"unknown type {t.value!r}; i/f/s/b/ai/aai/mi/mai ya StructName use karo", t)
         return ann
 
     # -- program / statements ---------------------------------------------
@@ -758,48 +787,56 @@ class Parser:
             self.end_of_statement()
             return PushStmt(base=Name(id=tok.value, line=tok.line, col=tok.col),
                             value=value, line=tok.line, col=tok.col)
-        if tok.kind == "NAME" and self.peek().kind == ".":
+        if tok.kind == "NAME" and self.peek().kind in (".", "["):
+            # Lvalue chain: p.x / a[i] / a[i][j] / m["k"] / p.tags[i] / a[i].x
+            # followed by :=, +=, ++, ... or << (push into nested array).
             save = self.pos
             target = Name(id=tok.value, line=tok.line, col=tok.col)
             self.advance()
             ok = True
-            while self.cur.kind == "." and self.peek().kind == "NAME":
+            while ok:
+                if self.cur.kind == "." and self.peek().kind == "NAME":
+                    self.advance()
+                    f = self.advance()
+                    target = Field(base=target, field_name=f.value,
+                                   line=f.line, col=f.col)
+                elif self.cur.kind == "[":
+                    bracket = self.advance()
+                    try:
+                        idx = self.parse_expr()
+                    except KshanaError:
+                        ok = False
+                        break
+                    if self.cur.kind != "]":
+                        ok = False
+                        break
+                    self.advance()
+                    target = Index(base=target, index=idx,
+                                   line=bracket.line, col=bracket.col)
+                else:
+                    break
+            if ok and self.cur.kind == "<<":
                 self.advance()
-                f = self.advance()
-                target = Field(base=target, field_name=f.value,
-                               line=f.line, col=f.col)
-            if self.cur.kind in ("=", "+=", "-=", "*=", "/=", "%=", "++", "--"):
+                value = self.parse_expr()
+                self.end_of_statement()
+                return PushStmt(base=target, value=value,
+                                line=tok.line, col=tok.col)
+            if ok and self.cur.kind in ("=", "+=", "-=", "*=", "/=", "%=",
+                                         "++", "--"):
                 op = self.advance().kind
                 if op in ("++", "--"):
-                    value = Literal(value=1, type_name="int", line=tok.line, col=tok.col)
+                    value = Literal(value=1, type_name="int",
+                                    line=tok.line, col=tok.col)
                     op = "+=" if op == "++" else "-="
                 else:
                     value = self.parse_expr()
                 self.end_of_statement()
-                return FieldAssign(target=target, value=value, op=op,
-                                   line=tok.line, col=tok.col)
-            self.pos = save
-        if tok.kind == "NAME" and self.peek().kind == "[":
-            # a[i] := v / a[i] += v / a[i]++  (only if an assign op follows ']')
-            save = self.pos
-            self.advance(); self.advance()
-            try:
-                idx = self.parse_expr()
-                if self.cur.kind == "]" and self.peek().kind in (
-                        "=", "+=", "-=", "*=", "/=", "%=", "++", "--"):
-                    self.advance()
-                    op = self.advance().kind
-                    if op in ("++", "--"):
-                        value = Literal(value=1, type_name="int", line=tok.line, col=tok.col)
-                        op = "+=" if op == "++" else "-="
-                    else:
-                        value = self.parse_expr()
-                    self.end_of_statement()
-                    return IndexAssign(base=Name(id=tok.value, line=tok.line, col=tok.col),
-                                       index=idx, value=value, op=op,
+                if isinstance(target, Field):
+                    return FieldAssign(target=target, value=value, op=op,
                                        line=tok.line, col=tok.col)
-            except KshanaError:
-                pass
+                return IndexAssign(base=target.base, index=target.index,
+                                   value=value, op=op,
+                                   line=tok.line, col=tok.col)
             self.pos = save
         if tok.kind == "NAME":
             nxt = self.peek()
@@ -1099,6 +1136,22 @@ class Parser:
             operand = self.parse_expr()
             self.expect("|", "length ke ant mein '|' (|a|)")
             return self._postfix(Length(operand=operand, line=tok.line, col=tok.col))
+        if tok.kind == "{":
+            # Map literal {"key": value, ...}; {} needs a type annotation.
+            self.advance()
+            keys, values = [], []
+            if self.cur.kind != "}":
+                while True:
+                    keys.append(self.parse_expr())
+                    self.expect(":", 'map literal mein "key": value')
+                    values.append(self.parse_expr())
+                    if not self.match(","):
+                        break
+                    if self.cur.kind == "}":
+                        break
+            self.expect("}", "map literal ke baad '}'")
+            return self._postfix(MapLit(keys=keys, values=values,
+                                        line=tok.line, col=tok.col))
         if tok.kind == "NAME":
             self.advance()
             if tok.value[:1].isupper() and self.cur.kind == "{":
@@ -1182,6 +1235,14 @@ def unify(old: str, new: str) -> str:
         return "float"
     if {old, new} == {"ai", "af"}:
         return "af"
+    # Recursive composites: aai+aaf -> aaf, mi+mf -> mf, mai+maf -> maf.
+    if len(old) >= 2 and len(new) >= 2 and old[0] == new[0] \
+            and old[0] in ("a", "m"):
+        eo = ELEM_TYPE.get(old, old[1:])
+        en = ELEM_TYPE.get(new, new[1:])
+        merged = unify(eo, en)
+        if merged != eo:
+            return old[0] + TYPE_CODE.get(merged, merged)
     return old  # conflict is reported in the checking pass
 
 
@@ -1198,15 +1259,47 @@ class Analyzer:
     def is_struct(self, t) -> bool:
         return t in self.structs
 
+    def _valid_composite(self, t) -> bool:
+        if not isinstance(t, str) or len(t) < 2 or t[0] not in ("a", "m"):
+            return False
+        rest = t[1:]
+        if rest in ("i", "f", "s", "b"):
+            return True
+        if rest in self.structs:
+            return True
+        return self._valid_composite(rest)
+
     def is_array(self, t) -> bool:
-        return t in ARRAY_TYPES or \
-            (isinstance(t, str) and t[:1] == "a" and t[1:] in self.structs)
+        return isinstance(t, str) and t[:1] == "a" \
+            and self._valid_composite(t)
+
+    def is_map(self, t) -> bool:
+        return isinstance(t, str) and t[:1] == "m" \
+            and self._valid_composite(t)
+
+    def is_composite(self, t) -> bool:
+        return self.is_array(t) or self.is_map(t)
 
     def elem_of(self, t) -> str:
+        """Array element type, or map value type."""
         if t in ELEM_TYPE:
             return ELEM_TYPE[t]
-        if self.is_array(t):
+        if self.is_composite(t):
             return t[1:]
+        return "unknown"
+
+    def arrtype_of(self, elem: str) -> str:
+        if elem in ("int", "float", "string", "bool"):
+            return "a" + TYPE_CODE[elem]
+        if elem in self.structs or self.is_composite(elem):
+            return "a" + elem
+        return "unknown"
+
+    def maptype_of(self, val: str) -> str:
+        if val in ("int", "float", "string", "bool"):
+            return "m" + TYPE_CODE[val]
+        if val in self.structs or self.is_composite(val):
+            return "m" + val
         return "unknown"
 
     def warn(self, code, message, node, hint=""):
@@ -1238,7 +1331,7 @@ class Analyzer:
                 self.structs[stmt.name] = stmt
         for stmt in self.structs.values():
             for fname, ftype in stmt.fields:
-                if ftype not in TYPE_NAMES and not self.is_array(ftype) \
+                if ftype not in TYPE_NAMES and not self.is_composite(ftype) \
                         and ftype not in self.structs:
                     self.error(f"struct '{stmt.name}' ke field '{fname}' ka type "
                                f"'{ftype}' define nahi hai (struct)", stmt)
@@ -1396,15 +1489,20 @@ class Analyzer:
                 changed |= self._infer_body(stmt.body, scope, fn, upd, skip)
             elif isinstance(stmt, ForEach):
                 it = self.type_of(stmt.iterable, scope)
-                elem = self.elem_of(it) if self.is_array(it) else ELEM_TYPE.get(it, "string" if it == "string" else "unknown")
+                if self.is_array(it):
+                    elem = self.elem_of(it)
+                elif self.is_map(it) or it == "string":
+                    elem = "string"   # map iteration yields keys
+                else:
+                    elem = "unknown"
                 upd(scope, stmt.var, elem)
                 changed |= self._infer_body(stmt.body, scope, fn, upd, skip)
-            elif isinstance(stmt, PushStmt) and stmt.base.id not in skip:
+            elif isinstance(stmt, PushStmt) and isinstance(stmt.base, Name) \
+                    and stmt.base.id not in skip:
                 et = self.type_of(stmt.value, scope)
-                if et in ("int", "float", "string", "bool"):
-                    upd(scope, stmt.base.id, "a" + TYPE_CODE[et])
-                elif et in self.structs:
-                    upd(scope, stmt.base.id, "a" + et)
+                at = self.arrtype_of(et)
+                if at != "unknown":
+                    upd(scope, stmt.base.id, at)
             elif isinstance(stmt, IndexAssign):
                 pass  # element type comes from the array itself
             elif isinstance(stmt, If):
@@ -1455,8 +1553,8 @@ class Analyzer:
             return "float"
         if op in ("&&", "||", "==", "!=", "<", "<=", ">", ">="):
             return "bool"
-        if self.is_array(lt) or self.is_array(rt):
-            if op == "+" and self.is_array(lt) and self.is_array(rt):
+        if self.is_composite(lt) or self.is_composite(rt):
+            if op == "+" and self.is_composite(lt) and lt[:1] == rt[:1]:
                 return unify(lt, rt)
             return "unknown"
         if lt == "string" or rt == "string":
@@ -1505,14 +1603,17 @@ class Analyzer:
             elem = "unknown"
             for e in expr.elements:
                 elem = unify(elem, self.type_of(e, scope))
-            if elem in ("int", "float", "string", "bool"):
-                return "a" + TYPE_CODE[elem]
-            if elem in self.structs:
-                return "a" + elem
-            return "unknown"
+            return self.arrtype_of(elem)
+        if isinstance(expr, MapLit):
+            if not expr.values:
+                return "unknown"
+            val = "unknown"
+            for e in expr.values:
+                val = unify(val, self.type_of(e, scope))
+            return self.maptype_of(val)
         if isinstance(expr, Index):
             bt = self.type_of(expr.base, scope)
-            if self.is_array(bt):
+            if self.is_composite(bt):
                 return self.elem_of(bt)
             return "string" if bt == "string" else "unknown"
         if isinstance(expr, Slice):
@@ -1534,8 +1635,15 @@ class Analyzer:
                     "asin", "acos", "atan", "atan2", "log", "log10", "exp",
                     "sinh", "cosh", "tanh", "hypot"):
             return "float"
-        if name in ("sort", "rev", "push", "err", "seed", "slp", "thr", "out"):
+        if name in ("sort", "rev", "push", "err", "seed", "slp", "thr", "out",
+                    "lock", "unlock", "chsend", "chclose"):
             return "void"
+        if name == "mget":
+            return self.elem_of(arg_t[0]) if arg_t else "unknown"
+        if name == "mkeys":
+            return "as"
+        if name == "chrecvt":
+            return "ai"
         if name == "sum":
             return "float" if arg_t and arg_t[0] == "af" else "int"
         if name == "pop":
@@ -1551,12 +1659,13 @@ class Analyzer:
             return "string"
         if name in ("rdi", "ti", "len", "ord", "sys", "pid", "hcode", "now",
                     "rndi", "shc", "cnt", "fsz", "fmtm", "sgn", "join",
-                    "nproc", "spn"):
+                    "nproc", "spn", "lnew", "chnew", "chrecv"):
             return "int"
         if name in ("tf", "jnum", "clock", "rnd"):
             return "float"
         if name in ("eof", "fw", "fa", "fx", "has", "pre", "suf", "alp", "dig",
-                    "aln", "spc", "js", "rxm", "mkd", "rm", "cp", "mv", "isd", "tty"):
+                    "aln", "spc", "js", "rxm", "mkd", "rm", "cp", "mv", "isd",
+                    "tty", "mhas", "mdel", "ltry", "chsendt"):
             return "bool"
         if name in ("fr", "fe", "up", "lo", "tr", "rep"):
             return "string"
@@ -1566,12 +1675,7 @@ class Analyzer:
             fn = self.functions.get(args[-1].id) if args and isinstance(args[-1], Name) else None
             if fn is None:
                 return "unknown"
-            rt = fn.return_type
-            if rt in ("int", "float", "string", "bool"):
-                return "a" + TYPE_CODE[rt]
-            if rt in self.structs:
-                return "a" + rt
-            return "unknown"
+            return self.arrtype_of(fn.return_type)
         if name == "red":
             return arg_t[1] if len(arg_t) > 1 else "unknown"
         if name == "idx":
@@ -1593,6 +1697,18 @@ class Analyzer:
         return target == source or (target == "float" and source == "int") \
             or (target == "int" and source == "bool") or (target == "bool" and source == "int")
 
+    def _compatible_value(self, target, expr, scope):
+        """Like _compatible, but a literal may adapt to the expected
+        composite type: aaf := [[1]] and m:mf := {"k":1} are fine because
+        codegen emits the literal at the expected element type."""
+        if isinstance(expr, ArrayLit) and self.is_array(target):
+            return all(self._compatible_value(self.elem_of(target), e, scope)
+                       for e in expr.elements)
+        if isinstance(expr, MapLit) and self.is_map(target):
+            return all(self._compatible_value(self.elem_of(target), e, scope)
+                       for e in expr.values)
+        return self._compatible(target, self.type_of(expr, scope))
+
     def _check_body(self, body, scope, fn, loop_depth):
         for stmt in body:
             if isinstance(stmt, (StructDef, Import, GlobalDecl)):
@@ -1600,7 +1716,7 @@ class Analyzer:
             if isinstance(stmt, Match):
                 self._check_expr(stmt.subject, scope)
                 st = self.type_of(stmt.subject, scope)
-                if self.is_array(st) or self.is_struct(st) or st == "void":
+                if self.is_composite(st) or self.is_struct(st) or st == "void":
                     self.error("match subject sirf int/float/string/bool ho sakta hai (match pattern)", stmt)
                 for patterns, body in stmt.cases:
                     for pat in patterns:
@@ -1616,32 +1732,47 @@ class Analyzer:
                 vt = self.type_of(stmt.value, scope)
                 if stmt.op == "%=" and ft == "float":
                     self.error("'%' sirf int par chalta hai", stmt)
-                if stmt.op != "=" and (self.is_struct(ft) or self.is_array(ft)):
+                if stmt.op not in ("=", "+=") and (self.is_struct(ft)
+                                                   or self.is_composite(ft)):
                     self.error("struct/array field par augmented assignment nahi chalta (struct)", stmt)
-                if not self._compatible(ft, vt):
-                    self.error(f"field {ft} hai, usme {vt} nahi daal sakte (struct)", stmt)
+                if stmt.op == "+=" and self.is_composite(ft) \
+                        and not self._compatible_value(ft, stmt.value, scope):
+                    self.error(f"field {ft} hai, usme {vt} nahi jod sakte (struct)", stmt)
+                elif stmt.op != "+=" or not self.is_composite(ft):
+                    if not self._compatible_value(ft, stmt.value, scope):
+                        self.error(f"field {ft} hai, usme {vt} nahi daal sakte (struct)", stmt)
             elif isinstance(stmt, Assign):
                 if stmt.name in BUILTINS:
                     self.error(f"'{stmt.name}' reserved naam hai (built-in function)", stmt)
                 t = self.type_of(stmt.value, scope)
                 self._check_expr(stmt.value, scope)
+                cur = scope.get(stmt.name,
+                                self.global_types.get(stmt.name, "unknown"))
                 if isinstance(stmt.value, ArrayLit) and not stmt.value.elements \
-                        and not stmt.annotation \
-                        and not self.is_array(scope.get(stmt.name, self.global_types.get(stmt.name, "unknown"))):
+                        and not stmt.annotation and not self.is_array(cur):
                     self.error("khaali array ka type samajh nahi aaya", stmt)
+                if isinstance(stmt.value, MapLit) and not stmt.value.values \
+                        and not stmt.annotation and not self.is_map(cur):
+                    self.error("khaali array/map ka type samajh nahi aaya "
+                               "(m:mi:={} likho)", stmt)
                 target = scope.get(stmt.name, self.global_types.get(stmt.name, "int"))
                 if stmt.op == "%=" and (target == "float" or t == "float"):
                     self.error("'%' sirf int par chalta hai", stmt)
-                if t == "unknown" and isinstance(stmt.value, ArrayLit) \
-                        and self.is_array(target):
+                if stmt.op not in ("=", "+=") and self.is_composite(target):
+                    self.error(f"'{stmt.name}' {target} hai, us par sirf "
+                               f":= ya += (concat/merge) chalta hai", stmt)
+                if t == "unknown" and isinstance(stmt.value, (ArrayLit, MapLit)) \
+                        and self.is_composite(target):
                     pass
-                elif not self._compatible(target, t):
+                elif not self._compatible_value(target, stmt.value, scope):
                     self.error(f"'{stmt.name}' {target} hai, usme {t} nahi daal sakte", stmt)
             elif isinstance(stmt, Print):
                 for v in stmt.values:
                     self._check_expr(v, scope)
                     if self.type_of(v, scope) == "void":
                         self.error("void function ka result bolo nahi kar sakte", v)
+                    if self.type_of(v, scope) == "unknown":
+                        self.error("khaali array/map ka type samajh nahi aaya", v)
             elif isinstance(stmt, If):
                 self._check_cond(stmt.cond, scope)
                 self._check_body(stmt.then_body, scope, fn, loop_depth)
@@ -1662,31 +1793,41 @@ class Analyzer:
             elif isinstance(stmt, ForEach):
                 self._check_expr(stmt.iterable, scope)
                 it = self.type_of(stmt.iterable, scope)
-                if not self.is_array(it) and it != "string":
-                    self.error(f"@x:... for-each sirf array/string par chalta hai, {it} array nahi hai", stmt)
+                if not self.is_composite(it) and it != "string":
+                    self.error(f"@x:... for-each sirf array/map/string par chalta hai, {it} array nahi hai", stmt)
                 self._check_body(stmt.body, scope, fn, loop_depth + 1)
             elif isinstance(stmt, PushStmt):
                 self._check_expr(stmt.base, scope)
                 self._check_expr(stmt.value, scope)
-                bt = scope.get(stmt.base.id, self.global_types.get(stmt.base.id, "unknown"))
+                bt = self.type_of(stmt.base, scope)
                 if not self.is_array(bt):
-                    self.error(f"'{stmt.base.id}' array nahi hai, usme << push nahi ho sakta", stmt)
+                    self.error(f"{bt} array nahi hai, usme << push nahi ho sakta", stmt)
                 et = self.type_of(stmt.value, scope)
-                if not self._compatible(self.elem_of(bt), et):
+                if not self._compatible_value(self.elem_of(bt),
+                                              stmt.value, scope):
                     self.error(f"array {bt} mein {et} nahi daal sakte", stmt)
             elif isinstance(stmt, IndexAssign):
                 self._check_expr(stmt.base, scope)
                 self._check_expr(stmt.index, scope)
                 self._check_expr(stmt.value, scope)
-                bt = scope.get(stmt.base.id, self.global_types.get(stmt.base.id, "unknown"))
-                if not self.is_array(bt):
-                    self.error(f"'{stmt.base.id}' array nahi hai, index assignment nahi ho sakta", stmt)
-                if self.type_of(stmt.index, scope) not in ("int", "bool"):
+                bt = self.type_of(stmt.base, scope)
+                if not self.is_composite(bt):
+                    self.error(f"{bt} array/map nahi hai, index assignment nahi ho sakta", stmt)
+                it = self.type_of(stmt.index, scope)
+                if self.is_map(bt) and it != "string":
+                    self.error("map ki key sirf string hoti hai (index sirf "
+                               "string map ke liye)", stmt.index)
+                if self.is_array(bt) and it not in ("int", "bool"):
                     self.error("index sirf int hota hai", stmt.index)
                 et = self.type_of(stmt.value, scope)
                 if stmt.op == "%=" and self.elem_of(bt) == "float":
                     self.error("'%' sirf int par chalta hai", stmt)
-                if not self._compatible(self.elem_of(bt), et):
+                if stmt.op not in ("=", "+=") and \
+                        self.is_composite(self.elem_of(bt)):
+                    self.error(f"array {bt} ke element par sirf := ya += "
+                               f"chalta hai", stmt)
+                if not self._compatible_value(self.elem_of(bt),
+                                              stmt.value, scope):
                     self.error(f"array {bt} ke element mein {et} nahi daal sakte", stmt)
             elif isinstance(stmt, Return):
                 if fn is None:
@@ -1696,7 +1837,8 @@ class Analyzer:
                     t = self.type_of(stmt.value, scope)
                     if fn.return_type == "void":
                         self.error(f"function '{fn.name}' void hai, value wapas nahi kar sakta", stmt)
-                    if not self._compatible(fn.return_type, t):
+                    if not self._compatible_value(fn.return_type,
+                                                  stmt.value, scope):
                         self.error(f"function '{fn.name}' {fn.return_type} wapas karta hai, {t} nahi", stmt)
                 elif fn.return_type != "void":
                     self.error(f"function '{fn.name}' ko {fn.return_type} value wapas karni hai", stmt)
@@ -1749,20 +1891,22 @@ class Analyzer:
         elif name == "jn":
             need(arg_t == ["as", "string"], "jn(as array, separator) chahiye")
         elif name == "len":
-            need(self.is_array(arg_t[0]) or arg_t[0] == "string",
-                 "array/string chahiye")
+            need(self.is_composite(arg_t[0]) or arg_t[0] == "string",
+                 "array/map/string chahiye")
         elif name == "push":
             need(self.is_array(arg_t[0]), "pehla argument array chahiye")
             need(isinstance(expr.args[0], Name), "push sirf variable par chalta hai")
             if self.is_array(arg_t[0]):
-                need(self._compatible(self.elem_of(arg_t[0]), arg_t[1]),
+                need(self._compatible_value(self.elem_of(arg_t[0]),
+                                            expr.args[1], scope),
                      f"array {arg_t[0]} mein {arg_t[1]} nahi daal sakte")
         elif name in ("ti", "tf"):
             need(arg_t[0] in ("int", "float", "bool", "string"),
                  "number/string chahiye")
         elif name == "ts":
-            need(arg_t[0] != "void" and not self.is_struct(arg_t[0]),
-                 "void/struct ko string nahi bana sakte")
+            need(arg_t[0] != "void" and not self.is_struct(arg_t[0])
+                 and not self.is_composite(arg_t[0]),
+                 "void/struct/array/map ko string nahi bana sakte")
         elif name in ("fr", "fx"):
             need(arg_t == ["string"], f"{name}(path) chahiye")
         elif name in ("fw", "fa"):
@@ -1776,7 +1920,8 @@ class Analyzer:
         elif name == "idx":
             need(self.is_array(arg_t[0]), "idx(array, value) chahiye")
             if self.is_array(arg_t[0]):
-                need(self._compatible(self.elem_of(arg_t[0]), arg_t[1]),
+                need(self._compatible_value(self.elem_of(arg_t[0]),
+                                            expr.args[1], scope),
                      "idx value ka type array element jaisa hona chahiye")
         elif name == "err":
             need(arg_t == ["string"], "err(string) chahiye")
@@ -1837,6 +1982,29 @@ class Analyzer:
                  and self._compatible("int", fn.return_type),
                  f"spn function '{fn.name}' ko (int)->int hona chahiye")
             need(arg_t[1] in ("int", "bool"), "spn(f, int arg) chahiye")
+        elif name in ("mhas", "mdel"):
+            need(self.is_map(arg_t[0]) and arg_t[1] == "string",
+                 f"{name}(map, string key) chahiye")
+        elif name == "mkeys":
+            need(self.is_map(arg_t[0]), "mkeys(map) chahiye")
+        elif name == "mget":
+            need(self.is_map(arg_t[0]) and arg_t[1] == "string",
+                 "mget(map, string key, default) chahiye")
+            if self.is_map(arg_t[0]):
+                need(self._compatible_value(self.elem_of(arg_t[0]),
+                                            expr.args[2], scope),
+                     "mget default ka type map value jaisa hona chahiye")
+        elif name in ("lock", "unlock", "ltry", "chnew", "chrecv", "chclose"):
+            need(arg_t[0] in ("int", "bool"), f"{name}(int handle) chahiye")
+        elif name == "chsend":
+            need(all(t in ("int", "bool") for t in arg_t),
+                 "chsend(channel, int value) chahiye")
+        elif name == "chsendt":
+            need(all(t in ("int", "bool") for t in arg_t),
+                 "chsendt(channel, int value, int timeout_ms) chahiye")
+        elif name == "chrecvt":
+            need(all(t in ("int", "bool") for t in arg_t),
+                 "chrecvt(channel, int timeout_ms) chahiye")
         elif name in ("map", "flt", "red"):
             self._check_higher_order(expr, scope, arg_t)
 
@@ -1854,8 +2022,8 @@ class Analyzer:
             if len(fn.params) != 1 or not self._compatible(fn.param_types[0], elem):
                 self.error(f"builtin '{name}': function '{fn.name}' ko 1 {elem} argument chahiye", expr)
             if name == "map":
-                if fn.return_type == "void" or self.is_array(fn.return_type):
-                    self.error(f"builtin 'map': function '{fn.name}' scalar/struct "
+                if fn.return_type == "void":
+                    self.error(f"builtin 'map': function '{fn.name}' value "
                                f"wapas kare, {fn.return_type} karta hai", expr)
             elif fn.return_type not in ("bool", "int"):
                 self.error(f"builtin 'flt': function '{fn.name}' bool wapas kare, "
@@ -1968,7 +2136,7 @@ class Analyzer:
     def _check_cond(self, cond, scope):
         self._check_expr(cond, scope)
         if self.type_of(cond, scope) == "string" \
-                or self.is_array(self.type_of(cond, scope)) \
+                or self.is_composite(self.type_of(cond, scope)) \
                 or self.is_struct(self.type_of(cond, scope)):
             self.error("condition string/array nahi ho sakti (sach/jhooth chahiye)", cond)
 
@@ -1986,9 +2154,11 @@ class Analyzer:
             for v, (fname, ftype) in zip(expr.values, sd.fields):
                 self._check_expr(v, scope)
                 vt = self.type_of(v, scope)
-                if isinstance(v, ArrayLit) and not v.elements and self.is_array(ftype):
+                if isinstance(v, (ArrayLit, MapLit)) and not getattr(
+                        v, "elements", getattr(v, "values", [])) \
+                        and self.is_composite(ftype):
                     continue
-                if not self._compatible(ftype, vt):
+                if not self._compatible_value(ftype, v, scope):
                     self.error(f"struct '{expr.name}' ka field '{fname}' {ftype} hai, {vt} diya", v)
         elif isinstance(expr, Field):
             self._check_expr(expr.base, scope)
@@ -2015,26 +2185,47 @@ class Analyzer:
             for e in expr.elements:
                 self._check_expr(e, scope)
                 et = self.type_of(e, scope)
-                if self.is_array(et) or et == "void":
-                    self.error("array ke andar array/void abhi nahi hai", e)
+                if et == "void":
+                    self.error("array ke andar void nahi hai", e)
                 merged = unify(elem, et)
                 if elem != "unknown" and et != "unknown" and merged == elem \
-                        and not self._compatible(elem, et) and not self._compatible(et, elem):
+                        and not self._compatible(elem, et) and not self._compatible(et, elem) \
+                        and not self._compatible_value(elem, e, scope):
                     self.error(f"array mein {elem} aur {et} mix nahi ho sakte", e)
                 elem = merged
+        elif isinstance(expr, MapLit):
+            val = "unknown"
+            for k, e in zip(expr.keys, expr.values):
+                self._check_expr(k, scope)
+                if self.type_of(k, scope) != "string":
+                    self.error("map ki key sirf string hoti hai", k)
+                self._check_expr(e, scope)
+                et = self.type_of(e, scope)
+                if et == "void":
+                    self.error("map ke andar void nahi hai", e)
+                merged = unify(val, et)
+                if val != "unknown" and et != "unknown" and merged == val \
+                        and not self._compatible(val, et) and not self._compatible(et, val) \
+                        and not self._compatible_value(val, e, scope):
+                    self.error(f"map mein {val} aur {et} mix nahi ho sakte", e)
+                val = merged
         elif isinstance(expr, Index):
             self._check_expr(expr.base, scope)
             self._check_expr(expr.index, scope)
             bt = self.type_of(expr.base, scope)
-            if not self.is_array(bt) and bt != "string":
-                self.error(f"{bt} array nahi hai, index nahi ho sakta", expr)
-            if self.type_of(expr.index, scope) not in ("int", "bool"):
+            if not self.is_composite(bt) and bt != "string":
+                self.error(f"{bt} array/map nahi hai, index nahi ho sakta", expr)
+            it = self.type_of(expr.index, scope)
+            if self.is_map(bt) and it != "string":
+                self.error("map ki key sirf string hoti hai (index sirf "
+                           "string map ke liye)", expr.index)
+            if not self.is_map(bt) and it not in ("int", "bool"):
                 self.error("index sirf int hota hai", expr.index)
         elif isinstance(expr, Slice):
             self._check_expr(expr.base, scope)
             bt = self.type_of(expr.base, scope)
             if not self.is_array(bt) and bt != "string":
-                self.error(f"{bt} array nahi hai, slice nahi ho sakta", expr)
+                self.error(f"{bt} array nahi hai, slice nahi ho sakta (map ka slice nahi hota)", expr)
             for bound in (expr.lo, expr.hi):
                 if bound is not None:
                     self._check_expr(bound, scope)
@@ -2043,8 +2234,8 @@ class Analyzer:
         elif isinstance(expr, Length):
             self._check_expr(expr.operand, scope)
             bt = self.type_of(expr.operand, scope)
-            if not self.is_array(bt) and bt != "string":
-                self.error(f"|...| length sirf array/string ki hoti hai, {bt} array nahi hai", expr)
+            if not self.is_composite(bt) and bt != "string":
+                self.error(f"|...| length sirf array/map/string ki hoti hai, {bt} array nahi hai", expr)
         elif isinstance(expr, Call):
             if expr.func in BUILTINS:
                 self._check_builtin(expr, scope)
@@ -2065,7 +2256,7 @@ class Analyzer:
                 for arg, ptype in zip(expr.args[1:], fn.param_types[1:]):
                     self._check_expr(arg, scope)
                     t = self.type_of(arg, scope)
-                    if not self._compatible(ptype, t):
+                    if not self._compatible_value(ptype, arg, scope):
                         self.error(f"method '{bt}{expr.func}' ka argument "
                                    f"{ptype} hai, {t} diya", arg)
                 return
@@ -2080,7 +2271,7 @@ class Analyzer:
             for arg, ptype in zip(expr.args, fn.param_types):
                 self._check_expr(arg, scope)
                 t = self.type_of(arg, scope)
-                if not self._compatible(ptype, t):
+                if not self._compatible_value(ptype, arg, scope):
                     self.error(f"function '{expr.func}' ka argument {ptype} hai, {t} diya", arg)
         elif isinstance(expr, BinOp):
             self._check_expr(expr.left, scope)
@@ -2088,14 +2279,20 @@ class Analyzer:
             lt, rt = self.type_of(expr.left, scope), self.type_of(expr.right, scope)
             if expr.op == "%" and (lt == "float" or rt == "float"):
                 self.error("'%' sirf int par chalta hai", expr)
-            if (self.is_array(lt) or self.is_array(rt)):
-                if expr.op == "+" and self.is_array(lt) and self.is_array(rt) \
-                        and unify(lt, rt) not in (lt, rt):
-                    self.error(f"{lt} aur {rt} array nahi jod sakte", expr)
-                elif expr.op not in ("+", "==", "!="):
-                    self.error(f"array par '{expr.op}' nahi chalta (sirf +, ==, !=)", expr)
-                elif expr.op == "+" and not (self.is_array(lt) and self.is_array(rt)):
-                    self.error("array ke saath sirf array jod sakte ho; ek element ke liye a<<v", expr)
+            if self.is_composite(lt) or self.is_composite(rt):
+                both = self.is_composite(lt) and self.is_composite(rt) \
+                    and lt[:1] == rt[:1]
+                lit = isinstance(expr.left, (ArrayLit, MapLit)) or \
+                    isinstance(expr.right, (ArrayLit, MapLit))
+                if expr.op not in ("+", "==", "!="):
+                    self.error(f"array/map par '{expr.op}' nahi chalta (sirf +, ==, !=)", expr)
+                elif not both:
+                    self.error("array ke saath sirf array, map ke saath sirf "
+                               "map jod/tulna sakte ho; ek element ke liye a<<v", expr)
+                elif lt != rt and not lit:
+                    self.error(f"{lt} aur {rt} array/map nahi jod sakte", expr)
+                elif unify(lt, rt) not in (lt, rt):
+                    self.error(f"{lt} aur {rt} array/map nahi jod sakte", expr)
             if self.is_struct(lt) or self.is_struct(rt):
                 if expr.op not in ("==", "!=") or lt != rt:
                     self.error(f"struct par sirf ==/!= chalta hai, woh bhi same struct se (struct)", expr)
@@ -2108,8 +2305,10 @@ class Analyzer:
                 self.error("string ki tulna sirf string se hoti hai", expr)
         elif isinstance(expr, UnaryOp):
             self._check_expr(expr.operand, scope)
-            if expr.op == "-" and self.type_of(expr.operand, scope) == "string":
-                self.error("string par '-' nahi chalta", expr)
+            ot = self.type_of(expr.operand, scope)
+            if expr.op == "-" and (ot == "string" or self.is_composite(ot)
+                                   or self.is_struct(ot)):
+                self.error("string/array/map par '-' nahi chalta", expr)
 
 
 # --------------------------------------------------------------------------
@@ -2145,26 +2344,113 @@ class CodeGen:
         self.try_ct = 0          # compile-time ?? nesting (for break/return)
         self.loop_try: list = []  # try_ct at each enclosing loop entry
         self.fn_has_try = False
+        self.ret_type = "void"
+        self.comp_types: list = []
 
     def c_type(self, t: str) -> str:
         if t in self.an.structs:
             return f"ks_{t}"
         if self.an.is_array(t):
             return f"kshana_arr_{self.arr_code(t)} *"
+        if self.an.is_map(t):
+            return f"kshana_map_{self.arr_code(t)} *"
         return C_TYPES[t]
 
     def c_default(self, t: str) -> str:
         if t in self.an.structs:
             return "{0}"
-        if self.an.is_array(t):
+        if self.an.is_composite(t):
             return "NULL"
         return C_DEFAULTS[t]
 
     def arr_code(self, t: str) -> str:
-        """Runtime suffix: ai->i, aTask->Task."""
-        if t in ARRAY_TYPES:
-            return TYPE_CODE[t][-1]
+        """Runtime suffix: ai->i, aTask->Task, aai->ai, mi->i, mai->ai."""
         return t[1:]
+
+    def print_fn(self, t: str) -> str:
+        if t in self.an.structs:
+            return f"kshana_print_{t}"
+        if self.an.is_map(t):
+            return f"kshana_print_map_{self.arr_code(t)}"
+        if t in ARRAY_TYPES:
+            return f"kshana_print_{self.arr_code(t)}"
+        return f"kshana_print_arr_{self.arr_code(t)}"
+
+    def eq_fn(self, t: str) -> str:
+        if t in self.an.structs:
+            return f"kshana_eq_{t}"
+        if self.an.is_map(t):
+            return f"kshana_eq_map_{self.arr_code(t)}"
+        if t in ARRAY_TYPES:
+            return f"kshana_eq_{self.arr_code(t)}"
+        return f"kshana_eq_arr_{self.arr_code(t)}"
+
+    def eq_expr(self, t: str, a: str, b: str) -> str:
+        if t == "string":
+            return f"strcmp({a}, {b}) == 0"
+        if t in self.an.structs or self.an.is_composite(t):
+            return f"{self.eq_fn(t)}({a}, {b})"
+        return f"{a} == {b}"
+
+    def cast(self, t: str, code: str) -> str:
+        if t in self.an.structs:
+            return code
+        return f"({self.c_type(t)})({code})"
+
+    def collect_types(self) -> list:
+        """Every composite (array/map) type the program uses, sorted by
+        (length, name) so subtypes are emitted before their containers.
+        Sources are exactly the ones the KSHANA-written compiler can see:
+        globals, params/returns, struct fields, annotations, and the
+        type of every AST node."""
+        found = set()
+        def add(t):
+            if self.an.is_composite(t):
+                found.add(t)
+        for t in self.an.global_types.values():
+            add(t)
+        for fn in self.an.functions.values():
+            add(fn.return_type)
+            for t in fn.param_types:
+                add(t)
+        for sd in self.an.structs.values():
+            for _, ft in sd.fields:
+                add(ft)
+        def walk(node, scope):
+            if isinstance(node, Assign) and node.annotation:
+                add(node.annotation)
+            try:
+                add(self.an.type_of(node, scope))
+            except Exception:
+                pass
+            for v in vars(node).values() if hasattr(node, "__dict__") else []:
+                if isinstance(v, Node):
+                    walk(v, scope)
+                elif isinstance(v, list):
+                    for item in v:
+                        if isinstance(item, Node):
+                            walk(item, scope)
+                        elif isinstance(item, tuple):
+                            for sub in item:
+                                if isinstance(sub, Node):
+                                    walk(sub, scope)
+                                elif isinstance(sub, list):
+                                    for s2 in sub:
+                                        if isinstance(s2, Node):
+                                            walk(s2, scope)
+        for stmt in self.program.body:
+            scope = (self.an.local_types[id(stmt)]
+                     if isinstance(stmt, FuncDef) else self.an.main_types)
+            walk(stmt, scope)
+        changed = True
+        while changed:
+            changed = False
+            for t in list(found):
+                e = self.an.elem_of(t)
+                if self.an.is_composite(e) and e not in found:
+                    found.add(e)
+                    changed = True
+        return sorted(found, key=lambda t: (len(t), t))
 
     def emit(self, text="", indent=0):
         self.lines.append("    " * indent + text)
@@ -2487,7 +2773,7 @@ class CodeGen:
           " return v ? v : \"\"; }")
         # v4 file I/O: error-as-value.  fr -> "" + fe() message on error;
         # fw/fa -> bool; fe() returns "" when the last file op succeeded.
-        e('static const char *kshana_rt_file_err = "";')
+        e('static _Thread_local const char *kshana_rt_file_err = "";')
         e("static const char *kshana_fe(void) { return kshana_rt_file_err; }")
         e("static const char *kshana_fr(const char *path) {")
         e('FILE *f = fopen(path, "rb");', 1)
@@ -2882,7 +3168,7 @@ class CodeGen:
         e('    return b;')
         e('}')
         e('static const char *kshana_today(void) { return kshana_date("%Y-%m-%d"); }')
-        e('static unsigned long long kshana_rt_rng_state = 0;')
+        e('static _Thread_local unsigned long long kshana_rt_rng_state = 0;')
         e('static void kshana_seed(long long n) {')
         e('    kshana_rt_rng_state = n ? (unsigned long long)n * 2685821657736338717ULL')
         e('                         : 88172645463325252ULL;')
@@ -3041,14 +3327,14 @@ class CodeGen:
         e('    return dot + 1;')
         e('}')
         e('/* ---- v6: call stack, try/catch (setjmp), debug trace ---- */')
-        e('static const char *kshana_rt_stack_fn[256];')
-        e('static int kshana_rt_stack_line[256];')
-        e('static int kshana_rt_stack_depth = 0;')
+        e('static _Thread_local const char *kshana_rt_stack_fn[256];')
+        e('static _Thread_local int kshana_rt_stack_line[256];')
+        e('static _Thread_local int kshana_rt_stack_depth = 0;')
         e('static int kshana_rt_debug = -1;')
-        e('static const char *kshana_rt_ex = "";')
-        e('static jmp_buf kshana_try_stack[64];')
-        e('static int kshana_try_depth = 0;')
-        e('static int kshana_rt_stack_at_try[64];')
+        e('static _Thread_local const char *kshana_rt_ex = "";')
+        e('static _Thread_local jmp_buf kshana_try_stack[64];')
+        e('static _Thread_local int kshana_try_depth = 0;')
+        e('static _Thread_local int kshana_rt_stack_at_try[64];')
         e('static void kshana_trace_enter(const char *fn, int line) {')
         e('    fprintf(stderr, "DBG enter %s (line %d) depth %d\\n", fn, line, kshana_rt_stack_depth);')
         e('}')
@@ -3470,6 +3756,210 @@ class CodeGen:
         e('    kshana_rt_file_err = "";')
         e('    return kshana_spn_slots[id].result;')
         e('}')
+        e('/* ---- v6.1 locks + channels (pthreads) ----')
+        e('   Locks are ERRORCHECK mutexes: recursive lock / foreign unlock is a')
+        e('   structured R106 instead of a silent deadlock. Channels are bounded')
+        e('   (cap > 0) or rendezvous (cap == 0), int values, close wakes everyone:')
+        e('   blocked/future senders get R107, receivers drain then get R107.')
+        e('   Timeout variants return false / [0,0] with fe() set instead. */')
+        e('static pthread_mutex_t kshana_sync_mu = PTHREAD_MUTEX_INITIALIZER;')
+        e('typedef struct { pthread_mutex_t mu; int used; } kshana_lock_slot;')
+        e('static kshana_lock_slot kshana_locks[256];')
+        e('static long long kshana_lnew(void) {')
+        e('    pthread_mutex_lock(&kshana_sync_mu);')
+        e('    for (int k = 0; k < 256; k++) if (!kshana_locks[k].used) {')
+        e('        pthread_mutexattr_t at; pthread_mutexattr_init(&at);')
+        e('        pthread_mutexattr_settype(&at, PTHREAD_MUTEX_ERRORCHECK);')
+        e('        pthread_mutex_init(&kshana_locks[k].mu, &at);')
+        e('        pthread_mutexattr_destroy(&at);')
+        e('        kshana_locks[k].used = 1;')
+        e('        pthread_mutex_unlock(&kshana_sync_mu);')
+        e('        kshana_rt_file_err = ""; return k;')
+        e('    }')
+        e('    pthread_mutex_unlock(&kshana_sync_mu);')
+        e('    kshana_rt_file_err = "too many locks (max 256)"; return -1;')
+        e('}')
+        e('static kshana_lock_slot *kshana_lock_at(long long id, int line) {')
+        e('    if (id < 0 || id >= 256 || !kshana_locks[id].used)')
+        e('        kshana_rt_error("R105", "invalid lock handle", line);')
+        e('    return &kshana_locks[id];')
+        e('}')
+        e('static void kshana_lock(long long id, int line) {')
+        e('    if (pthread_mutex_lock(&kshana_lock_at(id, line)->mu) != 0)')
+        e('        kshana_rt_error("R106", "deadlock: lock already held by this thread", line);')
+        e('}')
+        e('static void kshana_unlock(long long id, int line) {')
+        e('    if (pthread_mutex_unlock(&kshana_lock_at(id, line)->mu) != 0)')
+        e('        kshana_rt_error("R106", "unlock of a lock not held by this thread", line);')
+        e('}')
+        e('static int kshana_ltry(long long id) {')
+        e('    if (id < 0 || id >= 256 || !kshana_locks[id].used) {')
+        e('        kshana_rt_file_err = "invalid lock handle"; return 0;')
+        e('    }')
+        e('    if (pthread_mutex_trylock(&kshana_locks[id].mu) == 0) {')
+        e('        kshana_rt_file_err = ""; return 1;')
+        e('    }')
+        e('    kshana_rt_file_err = "lock is held"; return 0;')
+        e('}')
+        e('typedef struct { pthread_mutex_t mu; pthread_cond_t not_full; pthread_cond_t not_empty; long long *buf; long long cap; long long head; long long len; long long slot; long long gen; int has_slot; int used; int closed; } kshana_chan;')
+        e('static kshana_chan kshana_chans[256];')
+        e('static long long kshana_chnew(long long cap, int line) {')
+        e('    if (cap < 0 || cap > 1000000)')
+        e('        kshana_rt_error("R105", "channel capacity must be between 0 and 1000000", line);')
+        e('    pthread_mutex_lock(&kshana_sync_mu);')
+        e('    for (int k = 0; k < 256; k++) if (!kshana_chans[k].used) {')
+        e('        kshana_chan *c = &kshana_chans[k];')
+        e('        pthread_mutex_init(&c->mu, NULL);')
+        e('        pthread_cond_init(&c->not_full, NULL);')
+        e('        pthread_cond_init(&c->not_empty, NULL);')
+        e('        c->buf = cap ? (long long *)kshana_alloc(sizeof(long long) * (size_t)cap) : NULL;')
+        e('        c->cap = cap; c->head = 0; c->len = 0; c->slot = 0; c->gen = 0;')
+        e('        c->has_slot = 0; c->closed = 0; c->used = 1;')
+        e('        pthread_mutex_unlock(&kshana_sync_mu);')
+        e('        kshana_rt_file_err = ""; return k;')
+        e('    }')
+        e('    pthread_mutex_unlock(&kshana_sync_mu);')
+        e('    kshana_rt_file_err = "too many channels (max 256)"; return -1;')
+        e('}')
+        e('static kshana_chan *kshana_chan_at(long long id, int line) {')
+        e('    if (id < 0 || id >= 256 || !kshana_chans[id].used)')
+        e('        kshana_rt_error("R105", "invalid channel handle", line);')
+        e('    return &kshana_chans[id];')
+        e('}')
+        e('static struct timespec kshana_deadline(long long ms) {')
+        e('    struct timespec ts; clock_gettime(CLOCK_REALTIME, &ts);')
+        e('    if (ms < 0) ms = 0;')
+        e('    ts.tv_sec += ms / 1000;')
+        e('    ts.tv_nsec += (ms % 1000) * 1000000L;')
+        e('    if (ts.tv_nsec >= 1000000000L) { ts.tv_sec++; ts.tv_nsec -= 1000000000L; }')
+        e('    return ts;')
+        e('}')
+        e('static int kshana_chsend2(long long id, long long v, long long ms, int timed, int line) {')
+        e('    kshana_chan *c = kshana_chan_at(id, line);')
+        e('    struct timespec dl = kshana_deadline(ms);')
+        e('    pthread_mutex_lock(&c->mu);')
+        e('    if (c->cap > 0) {')
+        e('        while (c->len == c->cap && !c->closed) {')
+        e('            int r = timed ? pthread_cond_timedwait(&c->not_full, &c->mu, &dl)')
+        e('                          : pthread_cond_wait(&c->not_full, &c->mu);')
+        e('            if (timed && r == ETIMEDOUT && c->len == c->cap && !c->closed) {')
+        e('                pthread_mutex_unlock(&c->mu);')
+        e('                kshana_rt_file_err = "channel send timed out"; return 0;')
+        e('            }')
+        e('        }')
+        e('        if (c->closed) {')
+        e('            pthread_mutex_unlock(&c->mu);')
+        e('            kshana_rt_file_err = "send on closed channel";')
+        e('            if (timed) return 0;')
+        e('            kshana_rt_error("R107", "send on closed channel", line);')
+        e('        }')
+        e('        c->buf[(c->head + c->len) % c->cap] = v; c->len++;')
+        e('        pthread_cond_signal(&c->not_empty);')
+        e('        pthread_mutex_unlock(&c->mu);')
+        e('        kshana_rt_file_err = ""; return 1;')
+        e('    }')
+        e('    while (c->has_slot && !c->closed) {')
+        e('        int r = timed ? pthread_cond_timedwait(&c->not_full, &c->mu, &dl)')
+        e('                      : pthread_cond_wait(&c->not_full, &c->mu);')
+        e('        if (timed && r == ETIMEDOUT && c->has_slot && !c->closed) {')
+        e('            pthread_mutex_unlock(&c->mu);')
+        e('            kshana_rt_file_err = "channel send timed out"; return 0;')
+        e('        }')
+        e('    }')
+        e('    if (c->closed) {')
+        e('        pthread_mutex_unlock(&c->mu);')
+        e('        kshana_rt_file_err = "send on closed channel";')
+        e('        if (timed) return 0;')
+        e('        kshana_rt_error("R107", "send on closed channel", line);')
+        e('    }')
+        e('    c->slot = v; c->has_slot = 1; long long mygen = ++c->gen;')
+        e('    pthread_cond_signal(&c->not_empty);')
+        e('    while (c->has_slot && c->gen == mygen && !c->closed) {')
+        e('        int r = timed ? pthread_cond_timedwait(&c->not_full, &c->mu, &dl)')
+        e('                      : pthread_cond_wait(&c->not_full, &c->mu);')
+        e('        if (timed && r == ETIMEDOUT && c->has_slot && c->gen == mygen && !c->closed) {')
+        e('            c->has_slot = 0;')
+        e('            pthread_cond_broadcast(&c->not_empty);')
+        e('            pthread_mutex_unlock(&c->mu);')
+        e('            kshana_rt_file_err = "channel send timed out"; return 0;')
+        e('        }')
+        e('    }')
+        e('    if (c->has_slot && c->gen == mygen) {')
+        e('        c->has_slot = 0;')
+        e('        pthread_mutex_unlock(&c->mu);')
+        e('        kshana_rt_file_err = "send on closed channel";')
+        e('        if (timed) return 0;')
+        e('        kshana_rt_error("R107", "send on closed channel", line);')
+        e('    }')
+        e('    pthread_mutex_unlock(&c->mu);')
+        e('    kshana_rt_file_err = ""; return 1;')
+        e('}')
+        e('static int kshana_chrecv2(long long id, long long ms, int timed, int line, long long *out) {')
+        e('    kshana_chan *c = kshana_chan_at(id, line);')
+        e('    struct timespec dl = kshana_deadline(ms);')
+        e('    pthread_mutex_lock(&c->mu);')
+        e('    if (c->cap > 0) {')
+        e('        while (c->len == 0 && !c->closed) {')
+        e('            int r = timed ? pthread_cond_timedwait(&c->not_empty, &c->mu, &dl)')
+        e('                          : pthread_cond_wait(&c->not_empty, &c->mu);')
+        e('            if (timed && r == ETIMEDOUT && c->len == 0 && !c->closed) {')
+        e('                pthread_mutex_unlock(&c->mu);')
+        e('                kshana_rt_file_err = "channel receive timed out"; return 0;')
+        e('            }')
+        e('        }')
+        e('        if (c->len == 0) {')
+        e('            pthread_mutex_unlock(&c->mu);')
+        e('            kshana_rt_file_err = "receive on closed channel";')
+        e('            if (timed) return 0;')
+        e('            kshana_rt_error("R107", "receive on closed channel", line);')
+        e('        }')
+        e('        *out = c->buf[c->head]; c->head = (c->head + 1) % c->cap; c->len--;')
+        e('        pthread_cond_signal(&c->not_full);')
+        e('        pthread_mutex_unlock(&c->mu);')
+        e('        kshana_rt_file_err = ""; return 1;')
+        e('    }')
+        e('    while (!c->has_slot && !c->closed) {')
+        e('        int r = timed ? pthread_cond_timedwait(&c->not_empty, &c->mu, &dl)')
+        e('                      : pthread_cond_wait(&c->not_empty, &c->mu);')
+        e('        if (timed && r == ETIMEDOUT && !c->has_slot && !c->closed) {')
+        e('            pthread_mutex_unlock(&c->mu);')
+        e('            kshana_rt_file_err = "channel receive timed out"; return 0;')
+        e('        }')
+        e('    }')
+        e('    if (!c->has_slot) {')
+        e('        pthread_mutex_unlock(&c->mu);')
+        e('        kshana_rt_file_err = "receive on closed channel";')
+        e('        if (timed) return 0;')
+        e('        kshana_rt_error("R107", "receive on closed channel", line);')
+        e('    }')
+        e('    *out = c->slot; c->has_slot = 0;')
+        e('    pthread_cond_signal(&c->not_full);')
+        e('    pthread_mutex_unlock(&c->mu);')
+        e('    kshana_rt_file_err = ""; return 1;')
+        e('}')
+        e('static void kshana_chsend(long long id, long long v, int line) {')
+        e('    kshana_chsend2(id, v, 0, 0, line);')
+        e('}')
+        e('static int kshana_chsendt(long long id, long long v, long long ms, int line) {')
+        e('    return kshana_chsend2(id, v, ms, 1, line);')
+        e('}')
+        e('static long long kshana_chrecv(long long id, int line) {')
+        e('    long long v = 0; kshana_chrecv2(id, 0, 0, line, &v); return v;')
+        e('}')
+        e('static kshana_arr_i *kshana_chrecvt(long long id, long long ms, int line) {')
+        e('    long long v = 0;')
+        e('    int ok = kshana_chrecv2(id, ms, 1, line, &v);')
+        e('    return kshana_arr_i_of(2, (long long)ok, v);')
+        e('}')
+        e('static void kshana_chclose(long long id, int line) {')
+        e('    kshana_chan *c = kshana_chan_at(id, line);')
+        e('    pthread_mutex_lock(&c->mu);')
+        e('    c->closed = 1;')
+        e('    pthread_cond_broadcast(&c->not_full);')
+        e('    pthread_cond_broadcast(&c->not_empty);')
+        e('    pthread_mutex_unlock(&c->mu);')
+        e('    kshana_rt_file_err = "";')
+        e('}')
         e()
         e('/* kshana:runtime-end */')
 
@@ -3503,7 +3993,16 @@ class CodeGen:
         self.emit("}")
         self.emit()
         self._emit_runtime()
+        self.comp_types = self.collect_types()
+        forwards = [t for t in self.comp_types if t not in ARRAY_TYPES]
+        for t in forwards:
+            kind = "map" if self.an.is_map(t) else "arr"
+            self.emit(f"typedef struct kshana_{kind}_{self.arr_code(t)} "
+                      f"kshana_{kind}_{self.arr_code(t)};")
+        if forwards:
+            self.emit()
         self._emit_structs()
+        self._emit_composites()
         # Globals (top-level variables)
         for name, t in self.an.global_types.items():
             self.emit(f"static {self.c_type(t)} ku_{name} = {self.c_default(t)};")
@@ -3546,6 +4045,19 @@ class CodeGen:
             self.emit(f"typedef struct ks_{name} {{ {fields} }} ks_{name};")
         if self.an.structs:
             self.emit()
+        # Prototypes: struct print/eq may reference array/map helpers
+        # that are defined below (aPoint/aai/mi fields).
+        for name in self._struct_order():
+            self.emit(f"static void kshana_print_{name}(ks_{name} v);")
+            self.emit(f"static int kshana_eq_{name}(ks_{name} a, ks_{name} b);")
+        for t in self.comp_types:
+            if t in ARRAY_TYPES:
+                continue
+            self.emit(f"static void {self.print_fn(t)}({self.c_type(t)} v);")
+            self.emit(f"static int {self.eq_fn(t)}"
+                      f"({self.c_type(t)} a, {self.c_type(t)} b);")
+        if self.an.structs:
+            self.emit()
         for name in self._struct_order():
             sd = self.an.structs[name]
             self.emit(f"static void kshana_print_{name}(ks_{name} v) {{")
@@ -3560,10 +4072,8 @@ class CodeGen:
             for fname, ftype in sd.fields:
                 if ftype == "string":
                     conds.append(f"strcmp(a.f_{fname}, b.f_{fname}) == 0")
-                elif self.an.is_array(ftype):
-                    eq_fn = (f"kshana_eq_arr_{ftype[1:]}" if ftype not in ARRAY_TYPES
-                             else f"kshana_eq_{TYPE_CODE[ftype][-1]}")
-                    conds.append(f"{eq_fn}(a.f_{fname}, b.f_{fname})")
+                elif self.an.is_composite(ftype):
+                    conds.append(f"{self.eq_fn(ftype)}(a.f_{fname}, b.f_{fname})")
                 elif ftype in self.an.structs:
                     conds.append(f"kshana_eq_{ftype}(a.f_{fname}, b.f_{fname})")
                 else:
@@ -3650,13 +4160,172 @@ class CodeGen:
         if self.an.structs:
             self.emit()
 
+    def _emit_composites(self):
+        """Runtime for nested arrays (aai/aaPoint/ami...) and maps
+        (mi/mai/mPoint...), one block per used type. Primitive arrays
+        live in the fixed runtime; aStruct in _emit_structs."""
+        todo = [t for t in self.comp_types
+                if t not in ARRAY_TYPES
+                and not (self.an.is_array(t)
+                         and self.an.elem_of(t) in self.an.structs)]
+        for t in todo:
+            if self.an.is_array(t):
+                self._emit_nested_array(t)
+            else:
+                self._emit_map(t)
+        if todo:
+            self.emit()
+
+    def _emit_nested_array(self, t):
+        code = self.arr_code(t)
+        elem = self.an.elem_of(t)
+        arr = f"kshana_arr_{code}"
+        ect = self.c_type(elem)
+        e = self.emit
+        e(f"typedef struct {arr} {{ long long len; long long cap; {ect} *data; }} {arr};")
+        e(f"static {arr} *kshana_arr_{code}_new(void) {{")
+        e(f"{arr} *a = ({arr} *)kshana_alloc(sizeof({arr}));", 1)
+        e("a->len = 0; a->cap = 0; a->data = NULL; return a;", 1)
+        e("}")
+        e(f"static {arr} *kshana_push_{code}({arr} *a, {ect} v) {{")
+        e(f"if (!a) a = kshana_arr_{code}_new();", 1)
+        e("if (a->len == a->cap) { a->cap = a->cap ? a->cap * 2 : 8;", 1)
+        e(f"a->data = ({ect} *)kshana_realloc(a->data, sizeof({ect}) * (size_t)a->cap); }}", 2)
+        e("a->data[a->len++] = v; return a;", 1)
+        e("}")
+        e(f"static {arr} *kshana_arr_{code}_of(int n, ...) {{")
+        e(f"{arr} *a = kshana_arr_{code}_new(); va_list ap; va_start(ap, n);", 1)
+        e(f"for (int k = 0; k < n; k++) kshana_push_{code}(a, va_arg(ap, {ect}));", 1)
+        e("va_end(ap); return a;", 1)
+        e("}")
+        e(f"static {ect} kshana_get_{code}({arr} *a, long long idx, int line) {{")
+        e("long long len = a ? a->len : 0;", 1)
+        e("return a->data[kshana_norm(idx, len, line)];", 1)
+        e("}")
+        e(f"static void kshana_set_{code}({arr} *a, long long idx, {ect} v, int line) {{")
+        e("long long len = a ? a->len : 0;", 1)
+        e("a->data[kshana_norm(idx, len, line)] = v;", 1)
+        e("}")
+        e(f"static {ect} kshana_pop_{code}({arr} *a, int line) {{")
+        e("if (!a || a->len == 0) kshana_oob(-1, 0, line);", 1)
+        e("return a->data[--a->len];", 1)
+        e("}")
+        e(f"static {arr} *kshana_slice_{code}({arr} *a, long long lo, int has_lo, long long hi, int has_hi) {{")
+        e(f"{arr} *r = kshana_arr_{code}_new(); long long len = a ? a->len : 0;", 1)
+        e("long long x, y; kshana_slice_bounds(len, lo, has_lo, hi, has_hi, &x, &y);", 1)
+        e(f"for (long long k = x; k < y; k++) kshana_push_{code}(r, a->data[k]);", 1)
+        e("return r;", 1)
+        e("}")
+        e(f"static {arr} *kshana_cat_{code}({arr} *a, {arr} *b) {{")
+        e(f"{arr} *r = kshana_arr_{code}_new();", 1)
+        e(f"if (a) for (long long k = 0; k < a->len; k++) kshana_push_{code}(r, a->data[k]);", 1)
+        e(f"if (b) for (long long k = 0; k < b->len; k++) kshana_push_{code}(r, b->data[k]);", 1)
+        e("return r;", 1)
+        e("}")
+        e(f"static int kshana_eq_arr_{code}({arr} *a, {arr} *b) {{")
+        e("long long la = a ? a->len : 0, lb = b ? b->len : 0;", 1)
+        e("if (la != lb) return 0;", 1)
+        eq = self.eq_expr(elem, "a->data[k]", "b->data[k]")
+        e(f"for (long long k = 0; k < la; k++) if (!({eq})) return 0;", 1)
+        e("return 1;", 1)
+        e("}")
+        e(f"static void kshana_rev_{code}({arr} *a) {{")
+        e("if (!a) return;", 1)
+        e(f"for (long long k = 0; k < a->len / 2; k++) {{ {ect} t = a->data[k];", 1)
+        e("a->data[k] = a->data[a->len - 1 - k]; a->data[a->len - 1 - k] = t; }", 2)
+        e("}")
+        e(f"static void kshana_print_arr_{code}({arr} *a) {{")
+        e('printf("[");', 1)
+        e("if (a) for (long long k = 0; k < a->len; k++) {", 1)
+        e('if (k) printf(", ");', 2)
+        self._emit_print_value(elem, "a->data[k]", 2)
+        e("}", 1)
+        e('printf("]");', 1)
+        e("}")
+
+    def _emit_map(self, t):
+        code = self.arr_code(t)
+        val = self.an.elem_of(t)
+        mp = f"kshana_map_{code}"
+        vct = self.c_type(val)
+        e = self.emit
+        e(f"typedef struct {mp} {{ long long len; long long cap; const char **keys; {vct} *vals; }} {mp};")
+        e(f"static {mp} *kshana_map_{code}_new(void) {{")
+        e(f"{mp} *m = ({mp} *)kshana_alloc(sizeof({mp}));", 1)
+        e("m->len = 0; m->cap = 0; m->keys = NULL; m->vals = NULL; return m;", 1)
+        e("}")
+        e(f"static long long kshana_mfind_{code}({mp} *m, const char *k) {{")
+        e("if (!m) return -1;", 1)
+        e("for (long long i = 0; i < m->len; i++) if (strcmp(m->keys[i], k) == 0) return i;", 1)
+        e("return -1;", 1)
+        e("}")
+        e(f"static {vct} kshana_mget_{code}({mp} *m, const char *k, int line) {{")
+        e(f"long long i = kshana_mfind_{code}(m, k);", 1)
+        e("if (i < 0) {", 1)
+        e("static _Thread_local char buf[256];", 2)
+        e('snprintf(buf, sizeof(buf), "map key not found: %s", k);', 2)
+        e('kshana_rt_error("R104", buf, line);', 2)
+        e("}", 1)
+        e("return m->vals[i];", 1)
+        e("}")
+        e(f"static {vct} kshana_mgetd_{code}({mp} *m, const char *k, {vct} dflt) {{")
+        e(f"long long i = kshana_mfind_{code}(m, k);", 1)
+        e("return i < 0 ? dflt : m->vals[i];", 1)
+        e("}")
+        e(f"static {mp} *kshana_mset_{code}({mp} *m, const char *k, {vct} v) {{")
+        e(f"if (!m) m = kshana_map_{code}_new();", 1)
+        e(f"long long i = kshana_mfind_{code}(m, k);", 1)
+        e("if (i >= 0) { m->vals[i] = v; return m; }", 1)
+        e("if (m->len == m->cap) { m->cap = m->cap ? m->cap * 2 : 8;", 1)
+        e("m->keys = (const char **)kshana_realloc(m->keys, sizeof(const char *) * (size_t)m->cap);", 2)
+        e(f"m->vals = ({vct} *)kshana_realloc(m->vals, sizeof({vct}) * (size_t)m->cap); }}", 2)
+        e("m->keys[m->len] = k; m->vals[m->len] = v; m->len++; return m;", 1)
+        e("}")
+        e(f"static int kshana_mhas_{code}({mp} *m, const char *k) {{")
+        e(f"return kshana_mfind_{code}(m, k) >= 0;", 1)
+        e("}")
+        e(f"static int kshana_mdel_{code}({mp} *m, const char *k) {{")
+        e(f"long long i = kshana_mfind_{code}(m, k);", 1)
+        e("if (i < 0) return 0;", 1)
+        e("for (long long j = i + 1; j < m->len; j++) { m->keys[j - 1] = m->keys[j]; m->vals[j - 1] = m->vals[j]; }", 1)
+        e("m->len--; return 1;", 1)
+        e("}")
+        e(f"static kshana_arr_s *kshana_mkeys_{code}({mp} *m) {{")
+        e("kshana_arr_s *r = kshana_arr_s_new();", 1)
+        e("if (m) for (long long i = 0; i < m->len; i++) kshana_push_s(r, m->keys[i]);", 1)
+        e("return r;", 1)
+        e("}")
+        e(f"static {mp} *kshana_mcat_{code}({mp} *a, {mp} *b) {{")
+        e(f"{mp} *r = kshana_map_{code}_new();", 1)
+        e(f"if (a) for (long long i = 0; i < a->len; i++) kshana_mset_{code}(r, a->keys[i], a->vals[i]);", 1)
+        e(f"if (b) for (long long i = 0; i < b->len; i++) kshana_mset_{code}(r, b->keys[i], b->vals[i]);", 1)
+        e("return r;", 1)
+        e("}")
+        e(f"static int kshana_eq_map_{code}({mp} *a, {mp} *b) {{")
+        e("long long la = a ? a->len : 0, lb = b ? b->len : 0;", 1)
+        e("if (la != lb) return 0;", 1)
+        e("for (long long i = 0; i < la; i++) {", 1)
+        e(f"long long j = kshana_mfind_{code}(b, a->keys[i]);", 2)
+        eq = self.eq_expr(val, "a->vals[i]", "b->vals[j]")
+        e(f"if (j < 0 || !({eq})) return 0;", 2)
+        e("}", 1)
+        e("return 1;", 1)
+        e("}")
+        e(f"static void kshana_print_map_{code}({mp} *m) {{")
+        e('printf("{");', 1)
+        e("if (m) for (long long k = 0; k < m->len; k++) {", 1)
+        e('printf("%s\\"%s\\": ", k ? ", " : "", m->keys[k]);', 2)
+        if val == "string":
+            e('printf("\\"%s\\"", m->vals[k]);', 2)
+        else:
+            self._emit_print_value(val, "m->vals[k]", 2)
+        e("}", 1)
+        e('printf("}");', 1)
+        e("}")
+
     def _emit_print_value(self, t, code, indent):
-        if t in self.an.structs:
-            self.emit(f"kshana_print_{t}({code});", indent)
-        elif self.an.is_array(t):
-            fn = (f"kshana_print_arr_{t[1:]}" if t not in ARRAY_TYPES
-                  else f"kshana_print_{TYPE_CODE[t][-1]}")
-            self.emit(f"{fn}({code});", indent)
+        if t in self.an.structs or self.an.is_composite(t):
+            self.emit(f"{self.print_fn(t)}({code});", indent)
         elif t == "float":
             self.emit(f'printf("%.15g", {code});', indent)
         elif t == "bool":
@@ -3709,7 +4378,7 @@ class CodeGen:
             arr_c = self.c_type(arr_t)
             if kind == "map":
                 rt = self.an.functions[fn_name].return_type
-                res_t = ("a" + TYPE_CODE[rt]) if rt in TYPE_CODE else ("a" + rt)
+                res_t = self.an.arrtype_of(rt)
                 res_c, res_code = self.c_type(res_t), self.arr_code(res_t)
                 self.emit(f"static {res_c} {helper}({arr_c} a) {{")
                 self.emit(f"{res_c} r = kshana_arr_{res_code}_new();", 1)
@@ -3770,6 +4439,7 @@ class CodeGen:
 
     def gen_function(self, fn: FuncDef):
         self.scope = self.an.local_types[id(fn)]
+        self.ret_type = fn.return_type
         self.in_function = True
         self.fn_has_try = self._has_try(fn.body)
         self.try_ct = 0
@@ -3809,6 +4479,7 @@ class CodeGen:
 
     def gen_main(self):
         self.scope = self.an.main_types
+        self.ret_type = "void"
         self.in_function = False
         self.fn_has_try = self._has_try(
             [s for s in self.program.body if not isinstance(s, FuncDef)])
@@ -3845,6 +4516,128 @@ class CodeGen:
             self.emit(";", indent)
         for stmt in body:
             self.gen_stmt(stmt, indent)
+
+    def _addressable(self, expr) -> bool:
+        """C lvalue without a call: a variable, or a field of one."""
+        if isinstance(expr, Name):
+            return True
+        if isinstance(expr, Field):
+            return self._addressable(expr.base)
+        return False
+
+    def _rhs(self, op, ft, lhs, val, line) -> str:
+        if op == "=":
+            return val
+        if op in ("/=", "%=") and ft in ("int", "bool"):
+            fn = "kshana_idiv" if op == "/=" else "kshana_imod"
+            return f"{fn}({lhs}, {val}, {line})"
+        if op == "+=" and ft == "string":
+            return f"kshana_concat({lhs}, {val})"
+        if op == "+=" and self.an.is_array(ft):
+            return f"kshana_cat_{self.arr_code(ft)}({lhs}, {val})"
+        if op == "+=" and self.an.is_map(ft):
+            return f"kshana_mcat_{self.arr_code(ft)}({lhs}, {val})"
+        return f"{lhs} {op[0]} ({val})"
+
+    def emit_lvalue_assign(self, target, op, val, line, indent):
+        """Assign to a Field/Index chain, with setback when the container
+        is a struct copy (a[0].x) or a possibly-NULL map (a[0]["k"])."""
+        if isinstance(target, Field):
+            ft = self.an.type_of(target, self.scope)
+            if self._addressable(target.base):
+                lhs = self.gen_expr(target)
+                self.emit(f"{lhs} = {self._rhs(op, ft, lhs, val, line)};",
+                          indent)
+                return
+            bt = self.an.type_of(target.base, self.scope)
+            self.temp_id += 1
+            tmp = f"kshana_lv{self.temp_id}"
+            self.emit("{", indent)
+            self.emit(f"{self.c_type(bt)} {tmp} = "
+                      f"{self.gen_expr(target.base)};", indent + 1)
+            lhs = f"{tmp}.f_{target.field_name}"
+            self.emit(f"{lhs} = {self._rhs(op, ft, lhs, val, line)};",
+                      indent + 1)
+            self.emit_lvalue_assign(target.base, "=", tmp, line, indent + 1)
+            self.emit("}", indent)
+            return
+        # Index target
+        bt = self.an.type_of(target.base, self.scope)
+        elem = self.an.elem_of(bt)
+        code = self.arr_code(bt)
+        idx = self.gen_expr(target.index)
+        if not self.an.is_map(bt) and isinstance(target.base, Name):
+            var = f"ku_{target.base.id}"
+            if op == "=":
+                self.emit(f"kshana_set_{code}({var}, {idx}, {val}, {line});",
+                          indent)
+            else:
+                self.temp_id += 1
+                iv = f"kshana_ix{self.temp_id}"
+                cur = f"kshana_get_{code}({var}, {iv}, {line})"
+                rhs = self._rhs(op, elem, cur, val, line)
+                self.emit(f"{{ long long {iv} = {idx}; "
+                          f"kshana_set_{code}({var}, {iv}, {rhs}, {line}); }}",
+                          indent)
+            return
+        self.temp_id += 1
+        cv = f"kshana_lc{self.temp_id}"
+        iv = f"kshana_ix{self.temp_id}"
+        self.emit("{", indent)
+        self.emit(f"{self.c_type(bt)}{cv} = {self.gen_expr(target.base)};",
+                  indent + 1)
+        itype = "const char *" if self.an.is_map(bt) else "long long"
+        self.emit(f"{itype} {iv} = {idx};", indent + 1)
+        if op == "=":
+            newval = val
+        elif self.an.is_map(bt):
+            cur = f"kshana_mget_{code}({cv}, {iv}, {line})"
+            newval = self._rhs(op, elem, cur, val, line)
+        else:
+            cur = f"kshana_get_{code}({cv}, {iv}, {line})"
+            newval = self._rhs(op, elem, cur, val, line)
+        if self.an.is_map(bt):
+            self.emit(f"{cv} = kshana_mset_{code}({cv}, {iv}, {newval});",
+                      indent + 1)
+            if self._addressable(target.base):
+                self.emit(f"{self.gen_expr(target.base)} = {cv};", indent + 1)
+            else:
+                self.emit_lvalue_assign(target.base, "=", cv, line,
+                                        indent + 1)
+        else:
+            self.emit(f"kshana_set_{code}({cv}, {iv}, {newval}, {line});",
+                      indent + 1)
+        self.emit("}", indent)
+
+    def gen_typed(self, expr, expected) -> str:
+        """Generate expr at an expected composite type so empty/nested
+        literals get the right element type: aaf := [[1]], m:mi := {}."""
+        if isinstance(expr, ArrayLit) and self.an.is_array(expected):
+            return self.gen_array_lit(expr, expected)
+        if isinstance(expr, MapLit) and self.an.is_map(expected):
+            return self.gen_map_lit(expr, expected)
+        return self.gen_expr(expr)
+
+    def gen_array_lit(self, expr, t) -> str:
+        code = self.arr_code(t)
+        if not expr.elements:
+            return f"kshana_arr_{code}_new()"
+        elem = self.an.elem_of(t)
+        elems = ", ".join(self.cast(elem, self.gen_typed(e, elem))
+                          for e in expr.elements)
+        return f"kshana_arr_{code}_of({len(expr.elements)}, {elems})"
+
+    def gen_map_lit(self, expr, t) -> str:
+        code = self.arr_code(t)
+        val = self.an.elem_of(t)
+        self.temp_id += 1
+        tmp = f"kshana_ml{self.temp_id}"
+        parts = [f"{self.c_type(t)}{tmp} = kshana_map_{code}_new()"]
+        for k, v in zip(expr.keys, expr.values):
+            parts.append(f"kshana_mset_{code}({tmp}, {self.gen_expr(k)}, "
+                         f"{self.cast(val, self.gen_typed(v, val))})")
+        parts.append(tmp)
+        return "({ " + "; ".join(parts) + "; })"
 
     def gen_stmt(self, stmt, indent):
         if isinstance(stmt, (StructDef, Import, GlobalDecl)):
@@ -3896,38 +4689,28 @@ class CodeGen:
                     self.emit("}", indent + 1)
             self.emit("}", indent)
         elif isinstance(stmt, FieldAssign):
-            target = self.gen_expr(stmt.target)
             ft = self.an.type_of(stmt.target, self.scope)
-            if stmt.op == "=":
-                self.emit(f"{target} = {self.gen_expr(stmt.value)};", indent)
-            elif stmt.op in ("/=", "%=") and ft in ("int", "bool"):
-                fn = "kshana_idiv" if stmt.op == "/=" else "kshana_imod"
-                self.emit(f"{target} = {fn}({target}, "
-                          f"{self.gen_expr(stmt.value)}, {stmt.line});", indent)
-            elif stmt.op == "+=" and ft == "string":
-                self.emit(f"{target} = kshana_concat({target}, "
-                          f"{self.gen_expr(stmt.value)});", indent)
-            else:
-                self.emit(f"{target} {stmt.op} {self.gen_expr(stmt.value)};", indent)
+            val = self.gen_typed(stmt.value, ft)
+            self.emit_lvalue_assign(stmt.target, stmt.op, val,
+                                    stmt.line, indent)
         elif isinstance(stmt, Assign):
-            if isinstance(stmt.value, ArrayLit) and not stmt.value.elements:
-                # Empty literal: use the target's array type, not default ai
-                # (ps:as:=[] must create an arr_s, not arr_i).
-                tt = stmt.annotation or self.scope.get(
-                    stmt.name, self.an.global_types.get(stmt.name, "ai"))
-                value = f"kshana_arr_{self.arr_code(tt)}_new()" \
-                    if self.an.is_array(tt) else self.gen_expr(stmt.value)
-            else:
-                value = self.gen_expr(stmt.value)
+            tt = stmt.annotation or self.scope.get(
+                stmt.name, self.an.global_types.get(stmt.name, "int"))
+            value = self.gen_typed(stmt.value, tt)
             if stmt.op == "=":
                 self.emit(f"ku_{stmt.name} = {value};", indent)
-            elif stmt.op in ("/=", "%=") and self.scope.get(
-                    stmt.name, self.an.global_types.get(stmt.name)) in ("int", "bool"):
+            elif stmt.op in ("/=", "%=") and tt in ("int", "bool"):
                 fn = "kshana_idiv" if stmt.op == "/=" else "kshana_imod"
                 self.emit(f"ku_{stmt.name} = {fn}(ku_{stmt.name}, {value}, "
                           f"{stmt.line});", indent)
-            elif stmt.op == "+=" and self.scope.get(stmt.name, self.an.global_types.get(stmt.name)) == "string":
+            elif stmt.op == "+=" and tt == "string":
                 self.emit(f"ku_{stmt.name} = kshana_concat(ku_{stmt.name}, {value});", indent)
+            elif stmt.op == "+=" and self.an.is_array(tt):
+                self.emit(f"ku_{stmt.name} = kshana_cat_{self.arr_code(tt)}"
+                          f"(ku_{stmt.name}, {value});", indent)
+            elif stmt.op == "+=" and self.an.is_map(tt):
+                self.emit(f"ku_{stmt.name} = kshana_mcat_{self.arr_code(tt)}"
+                          f"(ku_{stmt.name}, {value});", indent)
             else:
                 self.emit(f"ku_{stmt.name} {stmt.op} {value};", indent)
         elif isinstance(stmt, Print):
@@ -3939,12 +4722,8 @@ class CodeGen:
                     self.emit('printf(" ");', indent)
                 t = self.an.type_of(v, self.scope)
                 code = self.gen_expr(v)
-                if t in self.an.structs:
-                    self.emit(f"kshana_print_{t}({code});", indent)
-                elif self.an.is_array(t):
-                    fn = (f"kshana_print_arr_{t[1:]}" if t not in ARRAY_TYPES
-                          else f"kshana_print_{TYPE_CODE[t][-1]}")
-                    self.emit(f"{fn}({code});", indent)
+                if t in self.an.structs or self.an.is_composite(t):
+                    self.emit(f"{self.print_fn(t)}({code});", indent)
                 elif t == "float":
                     self.emit(f'printf("%.15g", {code});', indent)
                 elif t == "bool":
@@ -4005,6 +4784,15 @@ class CodeGen:
                 self.emit(f"for (long long {k} = 0; {k} < {n}; {k}++) {{", indent)
                 self.emit(f"ku_{stmt.var} = kshana_str_at({src}, {k}, {stmt.line});",
                           indent + 1)
+            elif self.an.is_map(it):
+                # Iterate a snapshot of the keys (insertion order).
+                keys = f"kshana_fk{self.temp_id}"
+                self.emit(f"{self.c_type(it)}{src} = {code};", indent)
+                self.emit(f"kshana_arr_s *{keys} = "
+                          f"kshana_mkeys_{self.arr_code(it)}({src});", indent)
+                self.emit(f"long long {n} = {keys}->len;", indent)
+                self.emit(f"for (long long {k} = 0; {k} < {n}; {k}++) {{", indent)
+                self.emit(f"ku_{stmt.var} = {keys}->data[{k}];", indent + 1)
             else:
                 ct = self.c_type(it)
                 self.emit(f"{ct}{src} = {code};", indent)
@@ -4016,41 +4804,38 @@ class CodeGen:
             self.loop_try.pop()
             self.emit("}", indent)
         elif isinstance(stmt, PushStmt):
-            bt = self.scope.get(stmt.base.id,
-                                self.an.global_types.get(stmt.base.id, "ai"))
+            bt = self.an.type_of(stmt.base, self.scope)
             code = self.arr_code(bt)
-            self.emit(f"ku_{stmt.base.id} = kshana_push_{code}"
-                      f"(ku_{stmt.base.id}, {self.gen_expr(stmt.value)});", indent)
-        elif isinstance(stmt, IndexAssign):
-            bt = self.scope.get(stmt.base.id,
-                                self.an.global_types.get(stmt.base.id, "ai"))
-            code = self.arr_code(bt)
-            idx = self.gen_expr(stmt.index)
-            if stmt.op == "=":
-                self.emit(f"kshana_set_{code}(ku_{stmt.base.id}, {idx}, "
-                          f"{self.gen_expr(stmt.value)}, {stmt.line});", indent)
-            else:
-                # Evaluate the index exactly once: a[expr()] += v must not
-                # call expr() twice (side effects / wrong bucket).
-                self.temp_id += 1
-                iv = f"kshana_ix{self.temp_id}"
-                val = self.gen_expr(stmt.value)
-                if stmt.op == "+=" and self.an.elem_of(bt) == "string":
-                    rhs = (f"kshana_concat(kshana_get_{code}(ku_{stmt.base.id}, {iv}, {stmt.line}), "
-                           f"{val})")
-                elif stmt.op in ("/=", "%=") and self.an.elem_of(bt) in ("int", "bool"):
-                    fn = "kshana_idiv" if stmt.op == "/=" else "kshana_imod"
-                    rhs = (f"{fn}(kshana_get_{code}(ku_{stmt.base.id}, {iv}, "
-                           f"{stmt.line}), {val}, {stmt.line})")
-                else:
-                    rhs = (f"kshana_get_{code}(ku_{stmt.base.id}, {iv}, {stmt.line}) "
-                           f"{stmt.op[0]} ({val})")
-                self.emit(f"{{ long long {iv} = {idx}; "
-                          f"kshana_set_{code}(ku_{stmt.base.id}, {iv}, {rhs}, {stmt.line}); }}",
+            val = self.gen_typed(stmt.value, self.an.elem_of(bt))
+            if isinstance(stmt.base, Name):
+                self.emit(f"ku_{stmt.base.id} = kshana_push_{code}"
+                          f"(ku_{stmt.base.id}, {val});", indent)
+            elif self._addressable(stmt.base):
+                lhs = self.gen_expr(stmt.base)
+                self.emit(f"{lhs} = kshana_push_{code}({lhs}, {val});",
                           indent)
+            else:
+                self.temp_id += 1
+                cv = f"kshana_lc{self.temp_id}"
+                self.emit("{", indent)
+                self.emit(f"{self.c_type(bt)}{cv} = "
+                          f"{self.gen_expr(stmt.base)};", indent + 1)
+                self.emit(f"{cv} = kshana_push_{code}({cv}, {val});",
+                          indent + 1)
+                self.emit_lvalue_assign(stmt.base, "=", cv, stmt.line,
+                                        indent + 1)
+                self.emit("}", indent)
+        elif isinstance(stmt, IndexAssign):
+            bt = self.an.type_of(stmt.base, self.scope)
+            val = self.gen_typed(stmt.value, self.an.elem_of(bt))
+            target = Index(base=stmt.base, index=stmt.index,
+                           line=stmt.line, col=stmt.col)
+            self.emit_lvalue_assign(target, stmt.op, val, stmt.line, indent)
         elif isinstance(stmt, Return):
             if stmt.value is not None:
-                self.emit(f"kshana_ret = {self.gen_expr(stmt.value)};", indent)
+                self.emit(f"kshana_ret = "
+                          f"{self.gen_typed(stmt.value, self.ret_type)};",
+                          indent)
             if self.fn_has_try:
                 self.emit("kshana_try_depth = kshana_try_save;", indent)
             if self.track:
@@ -4087,7 +4872,13 @@ class CodeGen:
                 return CONSTANTS[expr.id]
             return f"ku_{expr.id}"
         if isinstance(expr, StructLit):
-            vals = ", ".join(self.gen_expr(v) for v in expr.values)
+            sd = self.an.structs.get(expr.name)
+            if sd:
+                vals = ", ".join(
+                    self.cast(ft, self.gen_typed(v, ft))
+                    for v, (_, ft) in zip(expr.values, sd.fields))
+            else:
+                vals = ", ".join(self.gen_expr(v) for v in expr.values)
             return f"(ks_{expr.name}){{{vals}}}"
         if isinstance(expr, Field):
             return f"({self.gen_expr(expr.base)}).f_{expr.field_name}"
@@ -4096,7 +4887,16 @@ class CodeGen:
         if isinstance(expr, Call):
             if expr.func in BUILTINS:
                 return self.gen_builtin(expr)
-            args = ", ".join(self.gen_expr(a) for a in expr.args)
+            fn = self.an.functions.get(expr.func)
+            if fn is None and expr.func.startswith(".") and expr.args:
+                bt0 = self.an.type_of(expr.args[0], self.scope)
+                fn = self.an.functions.get(bt0 + expr.func)
+            if fn is not None:
+                args = ", ".join(
+                    self.gen_typed(a, t)
+                    for a, t in zip(expr.args, fn.param_types))
+            else:
+                args = ", ".join(self.gen_expr(a) for a in expr.args)
             if expr.func.startswith("."):
                 bt = self.an.type_of(expr.args[0], self.scope)
                 return f"kf_{bt}_{expr.func[1:]}({args})"
@@ -4105,16 +4905,19 @@ class CodeGen:
             t = self.an.type_of(expr, self.scope)
             if not self.an.is_array(t):
                 t = "ai"
-            code = self.arr_code(t)
-            if not expr.elements:
-                return f"kshana_arr_{code}_new()"
-            elems = ", ".join(self.gen_expr(e) for e in expr.elements)
-            return f"kshana_arr_{code}_of({len(expr.elements)}, {elems})"
+            return self.gen_array_lit(expr, t)
+        if isinstance(expr, MapLit):
+            t = self.an.type_of(expr, self.scope)
+            if not self.an.is_map(t):
+                t = "mi"
+            return self.gen_map_lit(expr, t)
         if isinstance(expr, Index):
             bt = self.an.type_of(expr.base, self.scope)
             base, idx = self.gen_expr(expr.base), self.gen_expr(expr.index)
             if bt == "string":
                 return f"kshana_str_at({base}, {idx}, {expr.line})"
+            if self.an.is_map(bt):
+                return f"kshana_mget_{self.arr_code(bt)}({base}, {idx}, {expr.line})"
             return f"kshana_get_{self.arr_code(bt)}({base}, {idx}, {expr.line})"
         if isinstance(expr, Slice):
             bt = self.an.type_of(expr.base, self.scope)
@@ -4135,18 +4938,25 @@ class CodeGen:
             return f"({code} ? {code}->len : 0)"
         if isinstance(expr, BinOp):
             lt = self.an.type_of(expr.left, self.scope)
+            rt = self.an.type_of(expr.right, self.scope)
+            if self.an.is_composite(lt) and expr.op in ("+", "==", "!="):
+                target = lt
+                if isinstance(expr.left, (ArrayLit, MapLit)) \
+                        and not isinstance(expr.right, (ArrayLit, MapLit)):
+                    target = rt
+                left = self.gen_typed(expr.left, target)
+                right = self.gen_typed(expr.right, target)
+                if expr.op == "+":
+                    fn = ("kshana_mcat_" if self.an.is_map(target)
+                          else "kshana_cat_") + self.arr_code(target)
+                    return f"{fn}({left}, {right})"
+                eq = f"{self.eq_fn(target)}({left}, {right})"
+                return f"({eq})" if expr.op == "==" else f"(!{eq})"
             left, right = self.gen_expr(expr.left), self.gen_expr(expr.right)
             if expr.op == "+" and lt == "string":
                 return f"kshana_concat({left}, {right})"
-            if expr.op == "+" and self.an.is_array(lt):
-                return f"kshana_cat_{self.arr_code(lt)}({left}, {right})"
             if expr.op in ("==", "!=") and lt in self.an.structs:
                 eq = f"kshana_eq_{lt}({left}, {right})"
-                return f"({eq})" if expr.op == "==" else f"(!{eq})"
-            if expr.op in ("==", "!=") and self.an.is_array(lt):
-                eq_fn = (f"kshana_eq_arr_{lt[1:]}" if lt not in ARRAY_TYPES
-                         else f"kshana_eq_{TYPE_CODE[lt][-1]}")
-                eq = f"{eq_fn}({left}, {right})"
                 return f"({eq})" if expr.op == "==" else f"(!{eq})"
             if expr.op in ("==", "!=", "<", "<=", ">", ">=") and lt == "string":
                 return f"(strcmp({left}, {right}) {expr.op} 0)"
@@ -4199,12 +5009,37 @@ class CodeGen:
             if bt == "string":
                 return f"((long long)strlen({args[0]}))"
             return f"({args[0]} ? {args[0]}->len : 0)"
+        if name in ("mhas", "mdel", "mkeys"):
+            return f"kshana_{name}_{self.arr_code(arg_t[0])}({', '.join(args)})"
+        if name == "mget":
+            dflt = self.gen_typed(expr.args[2], self.an.elem_of(arg_t[0]))
+            return (f"kshana_mgetd_{self.arr_code(arg_t[0])}"
+                    f"({args[0]}, {args[1]}, {dflt})")
+        if name == "lnew":
+            return "kshana_lnew()"
+        if name in ("lock", "unlock"):
+            return f"kshana_{name}({args[0]}, {expr.line})"
+        if name == "ltry":
+            return f"kshana_ltry({args[0]})"
+        if name == "chnew":
+            return f"kshana_chnew({args[0]}, {expr.line})"
+        if name == "chsend":
+            return f"kshana_chsend({args[0]}, {args[1]}, {expr.line})"
+        if name == "chrecv":
+            return f"kshana_chrecv({args[0]}, {expr.line})"
+        if name == "chsendt":
+            return f"kshana_chsendt({args[0]}, {args[1]}, {args[2]}, {expr.line})"
+        if name == "chrecvt":
+            return f"kshana_chrecvt({args[0]}, {args[1]}, {expr.line})"
+        if name == "chclose":
+            return f"kshana_chclose({args[0]}, {expr.line})"
         if name == "push":
             # Only valid as a statement; ExprStmt emits it with ';' and the
             # assignment back to the variable happens here via the Name.
             var = expr.args[0].id
+            val = self.gen_typed(expr.args[1], self.an.elem_of(arg_t[0]))
             return (f"(ku_{var} = kshana_push_{self.arr_code(arg_t[0])}"
-                    f"(ku_{var}, {args[1]}))")
+                    f"(ku_{var}, {val}))")
         if name == "ti":
             if arg_t[0] == "string":
                 return f"strtoll({args[0]}, NULL, 10)"
@@ -4258,12 +5093,9 @@ class CodeGen:
             self.temp_id += 1
             av, rv, kv = (f"kshana_ia{self.temp_id}", f"kshana_ir{self.temp_id}",
                           f"kshana_ik{self.temp_id}")
-            if arg_t[0] == "as":
-                eq = f"strcmp({av}->data[{kv}], {args[1]}) == 0"
-            elif arg_t[0] not in ARRAY_TYPES:
-                eq = f"kshana_eq_{arg_t[0][1:]}({av}->data[{kv}], {args[1]})"
-            else:
-                eq = f"{av}->data[{kv}] == {args[1]}"
+            elem = self.an.elem_of(arg_t[0])
+            val = self.gen_typed(expr.args[1], elem)
+            eq = self.eq_expr(elem, f"{av}->data[{kv}]", val)
             return (f"({{ long long {rv} = -1; {self.c_type(arg_t[0])} {av} = {args[0]}; "
                     f"if ({av}) for (long long {kv} = 0; {kv} < {av}->len; {kv}++) "
                     f"if ({eq}) {{ {rv} = {kv}; break; }} "
@@ -4275,8 +5107,8 @@ class CodeGen:
                 return f"kshana_f2s({args[0]})"
             if arg_t[0] == "bool":
                 return f'({args[0]} ? "sach" : "jhooth")'
-            if self.an.is_array(arg_t[0]):
-                raise AssertionError("s(array) unsupported")
+            if self.an.is_composite(arg_t[0]):
+                raise AssertionError("ts(array/map) unsupported")
             return f"kshana_i2s({args[0]})"
         raise AssertionError(f"unknown builtin {name}")
 
@@ -4308,6 +5140,10 @@ def _fmt_expr(expr, parent_prec=0) -> str:
         return f"{_fmt_expr(expr.base, 8)}.{expr.field_name}"
     if isinstance(expr, ArrayLit):
         return "[" + ",".join(_fmt_expr(e) for e in expr.elements) + "]"
+    if isinstance(expr, MapLit):
+        return "{" + ",".join(
+            f"{_fmt_expr(k)}:{_fmt_expr(v)}"
+            for k, v in zip(expr.keys, expr.values)) + "}"
     if isinstance(expr, Index):
         return f"{_fmt_expr(expr.base, 8)}[{_fmt_expr(expr.index)}]"
     if isinstance(expr, Slice):
@@ -4380,9 +5216,9 @@ def _fmt_stmt(stmt) -> str:
         return f"{stmt.name}{ann}{op}{_fmt_expr(stmt.value)}"
     if isinstance(stmt, IndexAssign):
         op = ":=" if stmt.op == "=" else stmt.op
-        return f"{stmt.base.id}[{_fmt_expr(stmt.index)}]{op}{_fmt_expr(stmt.value)}"
+        return f"{_fmt_expr(stmt.base, 8)}[{_fmt_expr(stmt.index)}]{op}{_fmt_expr(stmt.value)}"
     if isinstance(stmt, PushStmt):
-        return f"{stmt.base.id}<<{_fmt_expr(stmt.value)}"
+        return f"{_fmt_expr(stmt.base, 8)}<<{_fmt_expr(stmt.value)}"
     if isinstance(stmt, Print):
         parts = []
         for v in stmt.values:

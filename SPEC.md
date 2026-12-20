@@ -1,4 +1,4 @@
-# Kshana Language Specification v6.0
+# Kshana Language Specification v6.1
 
 **KSHANA is a programming language designed exclusively for AI coding agents.**
 Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):
@@ -416,8 +416,8 @@ a:=spn(sq,7);b:=spn(sq,8)
 result (invalid handle -> 0 + `fe()`). At most 256 live threads. Only
 `(int)->int` functions can be spawned in v6. The arena allocator is
 mutex-protected, but shared mutable globals/arrays are **not**
-synchronized — there are no locks/channels yet, so spawn is for
-independent numeric work; racing on shared state is undefined.
+synchronized by themselves — use the v6.1 locks/channels (section 10);
+racing on shared state without them is undefined.
 `nproc():i` returns the online CPU count, `slp(ms)` sleeps.
 
 ### Standard library additions
@@ -516,3 +516,68 @@ KSHANA 42 chars / ~30 approx-BPE vs Python 130 chars / ~54 (0.56x tokens,
 0.32x chars; approximate-BPE estimate, not a tiktoken count). The `**`
 operator alone is 40% fewer characters than `pow(a,b)` form on
 `x:=pow(a,b)+pow(c,2)` (20 -> 12 chars).
+
+## 10. v6.1 additions — nested arrays, maps, locks/channels
+
+All of these are implemented identically in both compilers; the bootstrap
+fixpoint (byte-identical emitted C) still holds.
+
+### Nested arrays and maps (recursive composite types)
+
+Type spelling is recursive: `a<elem>` is an array, `m<value>` is a
+string-key map. `ai`, `aai`, `aas`, `aaPoint`, `ami`, `mi`, `ms`, `mai`,
+`mPoint`, `mmi` are all valid; struct fields, parameters and return types
+accept them too. Literals nest (`[[1,2],[3]]`, `{"a":[1,2]}`), and an
+empty literal takes the annotated type (`e:aai:=[]`, `m:mi:={}`); without
+an annotation or a later push/assign its type cannot be inferred (E203).
+Literal elements adapt to the expected composite type (`g:aaf:=[[1]]`
+promotes int to float inside); non-literal composite assignment is strict
+(no `aai` where `aaf` is expected), because the C layout differs.
+
+Arrays and maps are reference types. Index, assign, augmented assign,
+push (`a<<v`, `a[0]<<v`, `p.tags<<v`, `m["k"]<<v`), length `|a|`/`|m|`,
+for-each, print, equality, slice (arrays/strings only, not maps),
+`pop`/`rev`/`idx`/`map`/`flt`/`red` all compose one level down.
+Write-through chains work through struct copies and possibly-empty inner
+containers: `a[0].x:=v`, `a[0]["k"]:=v`, `m["k"][0]:=v` create/set back as
+needed. `+` concatenates arrays and merges maps (right side wins);
+`==`/`!=` are deep for arrays and key-based (order-insensitive) for maps.
+`sort`/`sum` remain primitive-array only.
+
+Maps: keys are strings only. Iteration (`@k:m{}`) and printing follow
+insertion order; deleting and re-inserting a key moves it to the end.
+`mhas(m,k):b`, `mdel(m,k):b`, `mkeys(m):as`, `mget(m,k,default)` (returns
+`default` when absent). Direct index of a missing key is runtime error
+**R104** (`map key not found: <key>`), catchable with `??{ }:{ }`.
+Out-of-bounds array index remains **R101** at every nesting level.
+
+### Locks
+
+`lk:=lnew():i` allocates a lock (max 256; failure returns -1 with `fe()`
+set). `lock(lk)` / `unlock(lk)` block/release; `ltry(lk):b` is
+non-blocking (false + `fe()` when held or the handle is invalid). Locks
+are `PTHREAD_MUTEX_ERRORCHECK` mutexes: locking a lock the same thread
+already holds, or unlocking a lock not held by this thread, is runtime
+error **R106** (catchable) instead of a silent deadlock. An invalid
+handle to `lock`/`unlock` is **R105**. Honest limit: taking two locks in
+opposite orders in two threads can still deadlock — always acquire locks
+in one global order, or use `ltry`.
+
+### Channels
+
+`ch:=chnew(cap):i` creates an int channel (max 256; `cap` 0..1000000,
+else **R105**; failure to allocate returns -1 with `fe()`). `cap>0` is a
+bounded buffer, `cap==0` is rendezvous (send blocks until a receiver
+takes the value). `chsend(ch,v)` / `chrecv(ch):i` block.
+`chsendt(ch,v,ms):b` and `chrecvt(ch,ms):ai` time out after `ms`
+milliseconds, returning `false` / `[0,0]` with `fe()` set (success is
+`true` / `[1,value]`). `chclose(ch)` wakes everyone: blocked and future
+senders get **R107** (timed send returns false), receivers drain buffered
+values first and then get R107 (timed receive returns `[0,0]`). Invalid
+handles are R105 (timed variants also raise R105 for a bad handle; only
+timeout/closed are reported by value). Channels carry ints only,
+matching `spn`'s `(int)->int` model.
+
+Try/catch state, `ex()`, `fe()`, RNG state and the call stack are
+per-thread, so `??{ }:{ }` and error-as-value work inside spawned
+threads.

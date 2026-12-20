@@ -26,6 +26,8 @@ cgloop:ai:=[]
 cgfntry:b:=false
 cgdebug:b:=false
 cgtrack:b:=false
+cgret:s:="void"
+cgcomp:as:=[]
 
 $c_e(t:s){*cglines;cglines<<t}
 $c_ei(t:s,ind:i){
@@ -38,23 +40,27 @@ k:=0;~k<|arr|{?arr[k]==v{^k};k+=1}
 ^-1
 }
 $c_isstruct(t:s):b{^c_idxof(sname,t)>=0}
-$c_isarr(t:s):b{
-?has(" ai af as ab "," "+t+" "){^true}
-?(|t|>=2)&&(t[0]=="a"){^c_isstruct(t[1:])}
-^false
+$c_validcomp(t:s):b{
+?(|t|<2)||has(" a m "," "+t[0]+" ")==false{^false}
+rest:=t[1:]
+?has(" i f s b "," "+rest+" "){^true}
+?c_isstruct(rest){^true}
+^c_validcomp(rest)
 }
+$c_isarr(t:s):b{^(|t|>=1)&&(t[0]=="a")&&c_validcomp(t)}
+$c_ismap(t:s):b{^(|t|>=1)&&(t[0]=="m")&&c_validcomp(t)}
+$c_iscomp(t:s):b{^(c_isarr(t))||(c_ismap(t))}
 $c_elem(t:s):s{
-?t=="ai"{^"int"}?t=="af"{^"float"}?t=="as"{^"string"}?t=="ab"{^"bool"}
-?c_isarr(t){^t[1:]}
+?has(" ai mi "," "+t+" "){^"int"}?has(" af mf "," "+t+" "){^"float"}
+?has(" as ms "," "+t+" "){^"string"}?has(" ab mb "," "+t+" "){^"bool"}
+?c_iscomp(t){^t[1:]}
 ^"unknown"
 }
-$c_arrcode(t:s):s{
-?t=="ai"{^"i"}?t=="af"{^"f"}?t=="as"{^"s"}?t=="ab"{^"b"}
-^t[1:]
-}
+$c_arrcode(t:s):s{^t[1:]}
 $c_ctype(t:s):s{
 ?c_isstruct(t){^"ks_"+t}
 ?c_isarr(t){^"kshana_arr_"+c_arrcode(t)+" *"}
+?c_ismap(t){^"kshana_map_"+c_arrcode(t)+" *"}
 ?t=="float"{^"double"}
 ?t=="string"{^"const char *"}
 ?t=="bool"{^"int"}
@@ -63,15 +69,87 @@ $c_ctype(t:s):s{
 }
 $c_cdef(t:s):s{
 ?c_isstruct(t){^"{0}"}
-?c_isarr(t){^"NULL"}
+?c_iscomp(t){^"NULL"}
 ?t=="float"{^"0.0"}
 ?t=="string"{^"\"\""}
 ^"0"
 }
 $c_typecode(t:s):s{
 ?t=="int"{^"i"}?t=="float"{^"f"}?t=="string"{^"s"}?t=="bool"{^"b"}
-?t=="void"{^"v"}?t=="ai"{^"ai"}?t=="af"{^"af"}?t=="as"{^"as"}?t=="ab"{^"ab"}
+?t=="void"{^"v"}
+^t
+}
+$c_printfn(t:s):s{
+?c_isstruct(t){^"kshana_print_"+t}
+?c_ismap(t){^"kshana_print_map_"+c_arrcode(t)}
+?has(" ai af as ab "," "+t+" "){^"kshana_print_"+c_arrcode(t)}
+^"kshana_print_arr_"+c_arrcode(t)
+}
+$c_eqfn(t:s):s{
+?c_isstruct(t){^"kshana_eq_"+t}
+?c_ismap(t){^"kshana_eq_map_"+c_arrcode(t)}
+?has(" ai af as ab "," "+t+" "){^"kshana_eq_"+c_arrcode(t)}
+^"kshana_eq_arr_"+c_arrcode(t)
+}
+$c_eqexpr(t:s,a:s,b:s):s{
+?t=="string"{^"strcmp("+a+", "+b+") == 0"}
+?(c_isstruct(t))||(c_iscomp(t)){^c_eqfn(t)+"("+a+", "+b+")"}
+^a+" == "+b
+}
+$c_cast(t:s,code:s):s{
+?c_isstruct(t){^code}
+^"("+c_ctype(t)+")("+code+")"
+}
+$c_arrtype(elem:s):s{
+?has(" int float string bool "," "+elem+" "){^"a"+c_typecode(elem)}
+?(c_isstruct(elem))||(c_iscomp(elem)){^"a"+elem}
 ^""
+}
+$c_addcomp(t:s){
+*cgcomp
+?(c_iscomp(t))&&(!c_hasin(cgcomp,t)){cgcomp<<t}
+}
+$c_walktypes(node:i,scope:s){
+?(nk[node]=="Assign")&&(naux2[node]!=""){c_addcomp(naux2[node])}
+c_addcomp(typeof(node,scope))
+k:=0;~k<nkids(node){c_walktypes(kidat(node,k),scope);k+=1}
+}
+$c_collecttypes(root:i){
+*cgcomp
+cgcomp:=[]
+k:=0;~k<|gtype|{c_addcomp(c_normt(gtype[k]));k+=1}
+k:=0
+~k<|fnames|{
+c_addcomp(c_normret(fret[k],fnode[k]))
+pc:=ti(naux2[fnode[k]])
+j:=0;~j<pc{c_addcomp(c_normt(fparamtype(fnames[k],j)));j+=1}
+k+=1
+}
+@n:sname{@ft:structfieldtypes(n){c_addcomp(ft)}}
+k:=0
+~k<nkids(root){
+stmt:=kidat(root,k);sc:="";?nk[stmt]=="FuncDef"{sc:=nv[stmt]}
+c_walktypes(stmt,sc)
+k+=1
+}
+changed:=true
+~changed{
+changed:=false
+k:=0
+~k<|cgcomp|{
+e:=c_elem(cgcomp[k])
+?(c_iscomp(e))&&(!c_hasin(cgcomp,e)){cgcomp<<e;changed:=true}
+k+=1
+}
+}
+k:=1
+~k<|cgcomp|{
+cur:=cgcomp[k];j:=k-1
+~j>=0&&((|cgcomp[j]|>|cur|)||((|cgcomp[j]|==|cur|)&&(cgcomp[j]>cur))){
+cgcomp[j+1]:=cgcomp[j];j-=1
+}
+cgcomp[j+1]:=cur;k+=1
+}
 }
 $c_normt(t:s):s{?(t=="")||(t=="unknown"){^"int"}^t}
 $c_hex2(code:i):s{
@@ -108,12 +186,12 @@ $c_normret(t:s,fnnode:i):s{
 ^t
 }
 $c_isbuiltin(name:s):b{
-^has(" abs min max sqrt pow floor ceil sort rev sum pop sp jn rd rdi rdf eof ti tf ts len push fr fw fa fx fe up lo tr has pre suf rep map flt red idx args err ord chr alp dig aln spc sys pid cwd env js jget jnum jarr jkeys jesc jobj hget hpost hcode now today date clock rnd rndi seed rxm rxf rxr sh shc ls mkd rm cp mv isd base dir ext sin cos tan asin acos atan atan2 log log10 exp sinh cosh tanh hypot sgn clamp padl padr rpt rvs cap ttl cnt fsz fmtm apth home tmpd exe slp hgeth hposth hhead sha256 md5 b64e b64d hex unhex uuid thr ex spn join nproc rln tty out "," "+name+" ")
+^has(" abs min max sqrt pow floor ceil sort rev sum pop sp jn rd rdi rdf eof ti tf ts len push fr fw fa fx fe up lo tr has pre suf rep map flt red idx args err ord chr alp dig aln spc sys pid cwd env js jget jnum jarr jkeys jesc jobj hget hpost hcode now today date clock rnd rndi seed rxm rxf rxr sh shc ls mkd rm cp mv isd base dir ext sin cos tan asin acos atan atan2 log log10 exp sinh cosh tanh hypot sgn clamp padl padr rpt rvs cap ttl cnt fsz fmtm apth home tmpd exe slp hgeth hposth hhead sha256 md5 b64e b64d hex unhex uuid thr ex spn join nproc rln tty out mhas mdel mkeys mget lnew lock unlock ltry chnew chsend chrecv chsendt chrecvt chclose "," "+name+" ")
 }
 
 # ---- runtime C template (verbatim, compiler.py generate+_emit_runtime) --
 $c_runtime(){
-c_e("/* Generated by Kshana compiler v6.0.0 - do not edit */")
+c_e("/* Generated by Kshana compiler v6.1.0 - do not edit */")
 c_e("#define _POSIX_C_SOURCE 200809L")
 c_e("#include <stdio.h>")
 c_e("#include <stdlib.h>")
@@ -588,7 +666,7 @@ c_e("static long long kshana_sys(const char *cmd) { int r = system(cmd); if (r =
 c_e("static long long kshana_pid(void) { return (long long)getpid(); }")
 c_e("static const char *kshana_cwd(void) { char *b = (char *)kshana_alloc(4096); return getcwd(b, 4096) ? b : \"\"; }")
 c_e("static const char *kshana_env(const char *n) { const char *v = getenv(n); return v ? v : \"\"; }")
-c_e("static const char *kshana_rt_file_err = \"\";")
+c_e("static _Thread_local const char *kshana_rt_file_err = \"\";")
 c_e("static const char *kshana_fe(void) { return kshana_rt_file_err; }")
 c_e("static const char *kshana_fr(const char *path) {")
 c_e("    FILE *f = fopen(path, \"rb\");")
@@ -980,7 +1058,7 @@ c_e("    if (!strftime(b, 256, fmt, &tmv)) return \"\";")
 c_e("    return b;")
 c_e("}")
 c_e("static const char *kshana_today(void) { return kshana_date(\"%Y-%m-%d\"); }")
-c_e("static unsigned long long kshana_rt_rng_state = 0;")
+c_e("static _Thread_local unsigned long long kshana_rt_rng_state = 0;")
 c_e("static void kshana_seed(long long n) {")
 c_e("    kshana_rt_rng_state = n ? (unsigned long long)n * 2685821657736338717ULL")
 c_e("                         : 88172645463325252ULL;")
@@ -1139,14 +1217,14 @@ c_e("    if (!dot || dot == b || !dot[1]) return \"\";")
 c_e("    return dot + 1;")
 c_e("}")
 c_e("/* ---- v6: call stack, try/catch (setjmp), debug trace ---- */")
-c_e("static const char *kshana_rt_stack_fn[256];")
-c_e("static int kshana_rt_stack_line[256];")
-c_e("static int kshana_rt_stack_depth = 0;")
+c_e("static _Thread_local const char *kshana_rt_stack_fn[256];")
+c_e("static _Thread_local int kshana_rt_stack_line[256];")
+c_e("static _Thread_local int kshana_rt_stack_depth = 0;")
 c_e("static int kshana_rt_debug = -1;")
-c_e("static const char *kshana_rt_ex = \"\";")
-c_e("static jmp_buf kshana_try_stack[64];")
-c_e("static int kshana_try_depth = 0;")
-c_e("static int kshana_rt_stack_at_try[64];")
+c_e("static _Thread_local const char *kshana_rt_ex = \"\";")
+c_e("static _Thread_local jmp_buf kshana_try_stack[64];")
+c_e("static _Thread_local int kshana_try_depth = 0;")
+c_e("static _Thread_local int kshana_rt_stack_at_try[64];")
 c_e("static void kshana_trace_enter(const char *fn, int line) {")
 c_e("    fprintf(stderr, \"DBG enter %s (line %d) depth %d\\n\", fn, line, kshana_rt_stack_depth);")
 c_e("}")
@@ -1568,6 +1646,210 @@ c_e("    kshana_spn_slots[id].used = 0;")
 c_e("    kshana_rt_file_err = \"\";")
 c_e("    return kshana_spn_slots[id].result;")
 c_e("}")
+c_e("/* ---- v6.1 locks + channels (pthreads) ----")
+c_e("   Locks are ERRORCHECK mutexes: recursive lock / foreign unlock is a")
+c_e("   structured R106 instead of a silent deadlock. Channels are bounded")
+c_e("   (cap > 0) or rendezvous (cap == 0), int values, close wakes everyone:")
+c_e("   blocked/future senders get R107, receivers drain then get R107.")
+c_e("   Timeout variants return false / [0,0] with fe() set instead. */")
+c_e("static pthread_mutex_t kshana_sync_mu = PTHREAD_MUTEX_INITIALIZER;")
+c_e("typedef struct { pthread_mutex_t mu; int used; } kshana_lock_slot;")
+c_e("static kshana_lock_slot kshana_locks[256];")
+c_e("static long long kshana_lnew(void) {")
+c_e("    pthread_mutex_lock(&kshana_sync_mu);")
+c_e("    for (int k = 0; k < 256; k++) if (!kshana_locks[k].used) {")
+c_e("        pthread_mutexattr_t at; pthread_mutexattr_init(&at);")
+c_e("        pthread_mutexattr_settype(&at, PTHREAD_MUTEX_ERRORCHECK);")
+c_e("        pthread_mutex_init(&kshana_locks[k].mu, &at);")
+c_e("        pthread_mutexattr_destroy(&at);")
+c_e("        kshana_locks[k].used = 1;")
+c_e("        pthread_mutex_unlock(&kshana_sync_mu);")
+c_e("        kshana_rt_file_err = \"\"; return k;")
+c_e("    }")
+c_e("    pthread_mutex_unlock(&kshana_sync_mu);")
+c_e("    kshana_rt_file_err = \"too many locks (max 256)\"; return -1;")
+c_e("}")
+c_e("static kshana_lock_slot *kshana_lock_at(long long id, int line) {")
+c_e("    if (id < 0 || id >= 256 || !kshana_locks[id].used)")
+c_e("        kshana_rt_error(\"R105\", \"invalid lock handle\", line);")
+c_e("    return &kshana_locks[id];")
+c_e("}")
+c_e("static void kshana_lock(long long id, int line) {")
+c_e("    if (pthread_mutex_lock(&kshana_lock_at(id, line)->mu) != 0)")
+c_e("        kshana_rt_error(\"R106\", \"deadlock: lock already held by this thread\", line);")
+c_e("}")
+c_e("static void kshana_unlock(long long id, int line) {")
+c_e("    if (pthread_mutex_unlock(&kshana_lock_at(id, line)->mu) != 0)")
+c_e("        kshana_rt_error(\"R106\", \"unlock of a lock not held by this thread\", line);")
+c_e("}")
+c_e("static int kshana_ltry(long long id) {")
+c_e("    if (id < 0 || id >= 256 || !kshana_locks[id].used) {")
+c_e("        kshana_rt_file_err = \"invalid lock handle\"; return 0;")
+c_e("    }")
+c_e("    if (pthread_mutex_trylock(&kshana_locks[id].mu) == 0) {")
+c_e("        kshana_rt_file_err = \"\"; return 1;")
+c_e("    }")
+c_e("    kshana_rt_file_err = \"lock is held\"; return 0;")
+c_e("}")
+c_e("typedef struct { pthread_mutex_t mu; pthread_cond_t not_full; pthread_cond_t not_empty; long long *buf; long long cap; long long head; long long len; long long slot; long long gen; int has_slot; int used; int closed; } kshana_chan;")
+c_e("static kshana_chan kshana_chans[256];")
+c_e("static long long kshana_chnew(long long cap, int line) {")
+c_e("    if (cap < 0 || cap > 1000000)")
+c_e("        kshana_rt_error(\"R105\", \"channel capacity must be between 0 and 1000000\", line);")
+c_e("    pthread_mutex_lock(&kshana_sync_mu);")
+c_e("    for (int k = 0; k < 256; k++) if (!kshana_chans[k].used) {")
+c_e("        kshana_chan *c = &kshana_chans[k];")
+c_e("        pthread_mutex_init(&c->mu, NULL);")
+c_e("        pthread_cond_init(&c->not_full, NULL);")
+c_e("        pthread_cond_init(&c->not_empty, NULL);")
+c_e("        c->buf = cap ? (long long *)kshana_alloc(sizeof(long long) * (size_t)cap) : NULL;")
+c_e("        c->cap = cap; c->head = 0; c->len = 0; c->slot = 0; c->gen = 0;")
+c_e("        c->has_slot = 0; c->closed = 0; c->used = 1;")
+c_e("        pthread_mutex_unlock(&kshana_sync_mu);")
+c_e("        kshana_rt_file_err = \"\"; return k;")
+c_e("    }")
+c_e("    pthread_mutex_unlock(&kshana_sync_mu);")
+c_e("    kshana_rt_file_err = \"too many channels (max 256)\"; return -1;")
+c_e("}")
+c_e("static kshana_chan *kshana_chan_at(long long id, int line) {")
+c_e("    if (id < 0 || id >= 256 || !kshana_chans[id].used)")
+c_e("        kshana_rt_error(\"R105\", \"invalid channel handle\", line);")
+c_e("    return &kshana_chans[id];")
+c_e("}")
+c_e("static struct timespec kshana_deadline(long long ms) {")
+c_e("    struct timespec ts; clock_gettime(CLOCK_REALTIME, &ts);")
+c_e("    if (ms < 0) ms = 0;")
+c_e("    ts.tv_sec += ms / 1000;")
+c_e("    ts.tv_nsec += (ms % 1000) * 1000000L;")
+c_e("    if (ts.tv_nsec >= 1000000000L) { ts.tv_sec++; ts.tv_nsec -= 1000000000L; }")
+c_e("    return ts;")
+c_e("}")
+c_e("static int kshana_chsend2(long long id, long long v, long long ms, int timed, int line) {")
+c_e("    kshana_chan *c = kshana_chan_at(id, line);")
+c_e("    struct timespec dl = kshana_deadline(ms);")
+c_e("    pthread_mutex_lock(&c->mu);")
+c_e("    if (c->cap > 0) {")
+c_e("        while (c->len == c->cap && !c->closed) {")
+c_e("            int r = timed ? pthread_cond_timedwait(&c->not_full, &c->mu, &dl)")
+c_e("                          : pthread_cond_wait(&c->not_full, &c->mu);")
+c_e("            if (timed && r == ETIMEDOUT && c->len == c->cap && !c->closed) {")
+c_e("                pthread_mutex_unlock(&c->mu);")
+c_e("                kshana_rt_file_err = \"channel send timed out\"; return 0;")
+c_e("            }")
+c_e("        }")
+c_e("        if (c->closed) {")
+c_e("            pthread_mutex_unlock(&c->mu);")
+c_e("            kshana_rt_file_err = \"send on closed channel\";")
+c_e("            if (timed) return 0;")
+c_e("            kshana_rt_error(\"R107\", \"send on closed channel\", line);")
+c_e("        }")
+c_e("        c->buf[(c->head + c->len) % c->cap] = v; c->len++;")
+c_e("        pthread_cond_signal(&c->not_empty);")
+c_e("        pthread_mutex_unlock(&c->mu);")
+c_e("        kshana_rt_file_err = \"\"; return 1;")
+c_e("    }")
+c_e("    while (c->has_slot && !c->closed) {")
+c_e("        int r = timed ? pthread_cond_timedwait(&c->not_full, &c->mu, &dl)")
+c_e("                      : pthread_cond_wait(&c->not_full, &c->mu);")
+c_e("        if (timed && r == ETIMEDOUT && c->has_slot && !c->closed) {")
+c_e("            pthread_mutex_unlock(&c->mu);")
+c_e("            kshana_rt_file_err = \"channel send timed out\"; return 0;")
+c_e("        }")
+c_e("    }")
+c_e("    if (c->closed) {")
+c_e("        pthread_mutex_unlock(&c->mu);")
+c_e("        kshana_rt_file_err = \"send on closed channel\";")
+c_e("        if (timed) return 0;")
+c_e("        kshana_rt_error(\"R107\", \"send on closed channel\", line);")
+c_e("    }")
+c_e("    c->slot = v; c->has_slot = 1; long long mygen = ++c->gen;")
+c_e("    pthread_cond_signal(&c->not_empty);")
+c_e("    while (c->has_slot && c->gen == mygen && !c->closed) {")
+c_e("        int r = timed ? pthread_cond_timedwait(&c->not_full, &c->mu, &dl)")
+c_e("                      : pthread_cond_wait(&c->not_full, &c->mu);")
+c_e("        if (timed && r == ETIMEDOUT && c->has_slot && c->gen == mygen && !c->closed) {")
+c_e("            c->has_slot = 0;")
+c_e("            pthread_cond_broadcast(&c->not_empty);")
+c_e("            pthread_mutex_unlock(&c->mu);")
+c_e("            kshana_rt_file_err = \"channel send timed out\"; return 0;")
+c_e("        }")
+c_e("    }")
+c_e("    if (c->has_slot && c->gen == mygen) {")
+c_e("        c->has_slot = 0;")
+c_e("        pthread_mutex_unlock(&c->mu);")
+c_e("        kshana_rt_file_err = \"send on closed channel\";")
+c_e("        if (timed) return 0;")
+c_e("        kshana_rt_error(\"R107\", \"send on closed channel\", line);")
+c_e("    }")
+c_e("    pthread_mutex_unlock(&c->mu);")
+c_e("    kshana_rt_file_err = \"\"; return 1;")
+c_e("}")
+c_e("static int kshana_chrecv2(long long id, long long ms, int timed, int line, long long *out) {")
+c_e("    kshana_chan *c = kshana_chan_at(id, line);")
+c_e("    struct timespec dl = kshana_deadline(ms);")
+c_e("    pthread_mutex_lock(&c->mu);")
+c_e("    if (c->cap > 0) {")
+c_e("        while (c->len == 0 && !c->closed) {")
+c_e("            int r = timed ? pthread_cond_timedwait(&c->not_empty, &c->mu, &dl)")
+c_e("                          : pthread_cond_wait(&c->not_empty, &c->mu);")
+c_e("            if (timed && r == ETIMEDOUT && c->len == 0 && !c->closed) {")
+c_e("                pthread_mutex_unlock(&c->mu);")
+c_e("                kshana_rt_file_err = \"channel receive timed out\"; return 0;")
+c_e("            }")
+c_e("        }")
+c_e("        if (c->len == 0) {")
+c_e("            pthread_mutex_unlock(&c->mu);")
+c_e("            kshana_rt_file_err = \"receive on closed channel\";")
+c_e("            if (timed) return 0;")
+c_e("            kshana_rt_error(\"R107\", \"receive on closed channel\", line);")
+c_e("        }")
+c_e("        *out = c->buf[c->head]; c->head = (c->head + 1) % c->cap; c->len--;")
+c_e("        pthread_cond_signal(&c->not_full);")
+c_e("        pthread_mutex_unlock(&c->mu);")
+c_e("        kshana_rt_file_err = \"\"; return 1;")
+c_e("    }")
+c_e("    while (!c->has_slot && !c->closed) {")
+c_e("        int r = timed ? pthread_cond_timedwait(&c->not_empty, &c->mu, &dl)")
+c_e("                      : pthread_cond_wait(&c->not_empty, &c->mu);")
+c_e("        if (timed && r == ETIMEDOUT && !c->has_slot && !c->closed) {")
+c_e("            pthread_mutex_unlock(&c->mu);")
+c_e("            kshana_rt_file_err = \"channel receive timed out\"; return 0;")
+c_e("        }")
+c_e("    }")
+c_e("    if (!c->has_slot) {")
+c_e("        pthread_mutex_unlock(&c->mu);")
+c_e("        kshana_rt_file_err = \"receive on closed channel\";")
+c_e("        if (timed) return 0;")
+c_e("        kshana_rt_error(\"R107\", \"receive on closed channel\", line);")
+c_e("    }")
+c_e("    *out = c->slot; c->has_slot = 0;")
+c_e("    pthread_cond_signal(&c->not_full);")
+c_e("    pthread_mutex_unlock(&c->mu);")
+c_e("    kshana_rt_file_err = \"\"; return 1;")
+c_e("}")
+c_e("static void kshana_chsend(long long id, long long v, int line) {")
+c_e("    kshana_chsend2(id, v, 0, 0, line);")
+c_e("}")
+c_e("static int kshana_chsendt(long long id, long long v, long long ms, int line) {")
+c_e("    return kshana_chsend2(id, v, ms, 1, line);")
+c_e("}")
+c_e("static long long kshana_chrecv(long long id, int line) {")
+c_e("    long long v = 0; kshana_chrecv2(id, 0, 0, line, &v); return v;")
+c_e("}")
+c_e("static kshana_arr_i *kshana_chrecvt(long long id, long long ms, int line) {")
+c_e("    long long v = 0;")
+c_e("    int ok = kshana_chrecv2(id, ms, 1, line, &v);")
+c_e("    return kshana_arr_i_of(2, (long long)ok, v);")
+c_e("}")
+c_e("static void kshana_chclose(long long id, int line) {")
+c_e("    kshana_chan *c = kshana_chan_at(id, line);")
+c_e("    pthread_mutex_lock(&c->mu);")
+c_e("    c->closed = 1;")
+c_e("    pthread_cond_broadcast(&c->not_full);")
+c_e("    pthread_cond_broadcast(&c->not_empty);")
+c_e("    pthread_mutex_unlock(&c->mu);")
+c_e("    kshana_rt_file_err = \"\";")
+c_e("}")
 c_e("")
 c_e("/* kshana:runtime-end */")
 }
@@ -1588,12 +1870,7 @@ cgorder:=[];cgseen:=[]
 ^cgorder
 }
 $c_printval(t:s,code:s,ind:i){
-?c_isstruct(t){c_ei("kshana_print_"+t+"("+code+");",ind);^}
-?c_isarr(t){
-fnm:="kshana_print_"+c_arrcode(t)
-?!has(" ai af as ab "," "+t+" "){fnm:="kshana_print_arr_"+t[1:]}
-c_ei(fnm+"("+code+");",ind);^
-}
+?(c_isstruct(t))||(c_iscomp(t)){c_ei(c_printfn(t)+"("+code+");",ind);^}
 ?t=="float"{c_ei("printf(\"%.15g\", "+code+");",ind);^}
 ?t=="bool"{c_ei("printf(\"%s\", ("+code+" ? \"sach\" : \"jhooth\"));",ind);^}
 ?t=="string"{c_ei("printf(\"%s\", "+code+");",ind);^}
@@ -1601,12 +1878,31 @@ c_ei("printf(\"%lld\", "+code+");",ind)
 }
 $c_emitstructs(){
 order:=c_structorder()
-?|order|==0{^}
+?|order|==0{
+@t:cgcomp{
+?!has(" ai af as ab "," "+t+" "){
+c_e("static void "+c_printfn(t)+"("+c_ctype(t)+" v);")
+c_e("static int "+c_eqfn(t)+"("+c_ctype(t)+" a, "+c_ctype(t)+" b);")
+}
+}
+^
+}
 @name:order{
 fns:=structfields(name);fts:=structfieldtypes(name)
 parts:as:=[]
 k:=0;~k<|fns|{parts<<c_ctype(fts[k])+" f_"+fns[k]+";";k+=1}
 c_e("typedef struct ks_"+name+" { "+jn(parts," ")+" } ks_"+name+";")
+}
+c_e("")
+@name:order{
+c_e("static void kshana_print_"+name+"(ks_"+name+" v);")
+c_e("static int kshana_eq_"+name+"(ks_"+name+" a, ks_"+name+" b);")
+}
+@t:cgcomp{
+?!has(" ai af as ab "," "+t+" "){
+c_e("static void "+c_printfn(t)+"("+c_ctype(t)+" v);")
+c_e("static int "+c_eqfn(t)+"("+c_ctype(t)+" a, "+c_ctype(t)+" b);")
+}
 }
 c_e("")
 @name:order{
@@ -1627,11 +1923,7 @@ k:=0
 ~k<|fns|{
 ft:=fts[k];fnm:=fns[k]
 ?ft=="string"{conds<<"strcmp(a.f_"+fnm+", b.f_"+fnm+") == 0"}
-:?c_isarr(ft){
-eqf:="kshana_eq_"+c_arrcode(ft)
-?!has(" ai af as ab "," "+ft+" "){eqf:="kshana_eq_arr_"+ft[1:]}
-conds<<eqf+"(a.f_"+fnm+", b.f_"+fnm+")"
-}
+:?c_iscomp(ft){conds<<c_eqfn(ft)+"(a.f_"+fnm+", b.f_"+fnm+")"}
 :?c_isstruct(ft){conds<<"kshana_eq_"+ft+"(a.f_"+fnm+", b.f_"+fnm+")"}
 :{conds<<"a.f_"+fnm+" == b.f_"+fnm}
 k+=1
@@ -1705,6 +1997,157 @@ c_e("}")
 c_e("")
 }
 
+
+# ---- nested arrays + maps runtime (mirror _emit_composites) ----------------
+$c_emitnested(t:s){
+code:=c_arrcode(t);elem:=c_elem(t);arr:="kshana_arr_"+code;ect:=c_ctype(elem)
+c_e("typedef struct "+arr+" { long long len; long long cap; "+ect+" *data; } "+arr+";")
+c_e("static "+arr+" *kshana_arr_"+code+"_new(void) {")
+c_ei(arr+" *a = ("+arr+" *)kshana_alloc(sizeof("+arr+"));",1)
+c_ei("a->len = 0; a->cap = 0; a->data = NULL; return a;",1)
+c_e("}")
+c_e("static "+arr+" *kshana_push_"+code+"("+arr+" *a, "+ect+" v) {")
+c_ei("if (!a) a = kshana_arr_"+code+"_new();",1)
+c_ei("if (a->len == a->cap) { a->cap = a->cap ? a->cap * 2 : 8;",1)
+c_ei("a->data = ("+ect+" *)kshana_realloc(a->data, sizeof("+ect+") * (size_t)a->cap); }",2)
+c_ei("a->data[a->len++] = v; return a;",1)
+c_e("}")
+c_e("static "+arr+" *kshana_arr_"+code+"_of(int n, ...) {")
+c_ei(arr+" *a = kshana_arr_"+code+"_new(); va_list ap; va_start(ap, n);",1)
+c_ei("for (int k = 0; k < n; k++) kshana_push_"+code+"(a, va_arg(ap, "+ect+"));",1)
+c_ei("va_end(ap); return a;",1)
+c_e("}")
+c_e("static "+ect+" kshana_get_"+code+"("+arr+" *a, long long idx, int line) {")
+c_ei("long long len = a ? a->len : 0;",1)
+c_ei("return a->data[kshana_norm(idx, len, line)];",1)
+c_e("}")
+c_e("static void kshana_set_"+code+"("+arr+" *a, long long idx, "+ect+" v, int line) {")
+c_ei("long long len = a ? a->len : 0;",1)
+c_ei("a->data[kshana_norm(idx, len, line)] = v;",1)
+c_e("}")
+c_e("static "+ect+" kshana_pop_"+code+"("+arr+" *a, int line) {")
+c_ei("if (!a || a->len == 0) kshana_oob(-1, 0, line);",1)
+c_ei("return a->data[--a->len];",1)
+c_e("}")
+c_e("static "+arr+" *kshana_slice_"+code+"("+arr+" *a, long long lo, int has_lo, long long hi, int has_hi) {")
+c_ei(arr+" *r = kshana_arr_"+code+"_new(); long long len = a ? a->len : 0;",1)
+c_ei("long long x, y; kshana_slice_bounds(len, lo, has_lo, hi, has_hi, &x, &y);",1)
+c_ei("for (long long k = x; k < y; k++) kshana_push_"+code+"(r, a->data[k]);",1)
+c_ei("return r;",1)
+c_e("}")
+c_e("static "+arr+" *kshana_cat_"+code+"("+arr+" *a, "+arr+" *b) {")
+c_ei(arr+" *r = kshana_arr_"+code+"_new();",1)
+c_ei("if (a) for (long long k = 0; k < a->len; k++) kshana_push_"+code+"(r, a->data[k]);",1)
+c_ei("if (b) for (long long k = 0; k < b->len; k++) kshana_push_"+code+"(r, b->data[k]);",1)
+c_ei("return r;",1)
+c_e("}")
+c_e("static int kshana_eq_arr_"+code+"("+arr+" *a, "+arr+" *b) {")
+c_ei("long long la = a ? a->len : 0, lb = b ? b->len : 0;",1)
+c_ei("if (la != lb) return 0;",1)
+eq:=c_eqexpr(elem,"a->data[k]","b->data[k]")
+c_ei("for (long long k = 0; k < la; k++) if (!("+eq+")) return 0;",1)
+c_ei("return 1;",1)
+c_e("}")
+c_e("static void kshana_rev_"+code+"("+arr+" *a) {")
+c_ei("if (!a) return;",1)
+c_ei("for (long long k = 0; k < a->len / 2; k++) { "+ect+" t = a->data[k];",1)
+c_ei("a->data[k] = a->data[a->len - 1 - k]; a->data[a->len - 1 - k] = t; }",2)
+c_e("}")
+c_e("static void kshana_print_arr_"+code+"("+arr+" *a) {")
+c_ei("printf(\"[\");",1)
+c_ei("if (a) for (long long k = 0; k < a->len; k++) {",1)
+c_ei("if (k) printf(\", \");",2)
+c_printval(elem,"a->data[k]",2)
+c_ei("}",1)
+c_ei("printf(\"]\");",1)
+c_e("}")
+}
+$c_emitmap(t:s){
+code:=c_arrcode(t);val:=c_elem(t);mp:="kshana_map_"+code;vct:=c_ctype(val)
+c_e("typedef struct "+mp+" { long long len; long long cap; const char **keys; "+vct+" *vals; } "+mp+";")
+c_e("static "+mp+" *kshana_map_"+code+"_new(void) {")
+c_ei(mp+" *m = ("+mp+" *)kshana_alloc(sizeof("+mp+"));",1)
+c_ei("m->len = 0; m->cap = 0; m->keys = NULL; m->vals = NULL; return m;",1)
+c_e("}")
+c_e("static long long kshana_mfind_"+code+"("+mp+" *m, const char *k) {")
+c_ei("if (!m) return -1;",1)
+c_ei("for (long long i = 0; i < m->len; i++) if (strcmp(m->keys[i], k) == 0) return i;",1)
+c_ei("return -1;",1)
+c_e("}")
+c_e("static "+vct+" kshana_mget_"+code+"("+mp+" *m, const char *k, int line) {")
+c_ei("long long i = kshana_mfind_"+code+"(m, k);",1)
+c_ei("if (i < 0) {",1)
+c_ei("static _Thread_local char buf[256];",2)
+c_ei("snprintf(buf, sizeof(buf), \"map key not found: %s\", k);",2)
+c_ei("kshana_rt_error(\"R104\", buf, line);",2)
+c_ei("}",1)
+c_ei("return m->vals[i];",1)
+c_e("}")
+c_e("static "+vct+" kshana_mgetd_"+code+"("+mp+" *m, const char *k, "+vct+" dflt) {")
+c_ei("long long i = kshana_mfind_"+code+"(m, k);",1)
+c_ei("return i < 0 ? dflt : m->vals[i];",1)
+c_e("}")
+c_e("static "+mp+" *kshana_mset_"+code+"("+mp+" *m, const char *k, "+vct+" v) {")
+c_ei("if (!m) m = kshana_map_"+code+"_new();",1)
+c_ei("long long i = kshana_mfind_"+code+"(m, k);",1)
+c_ei("if (i >= 0) { m->vals[i] = v; return m; }",1)
+c_ei("if (m->len == m->cap) { m->cap = m->cap ? m->cap * 2 : 8;",1)
+c_ei("m->keys = (const char **)kshana_realloc(m->keys, sizeof(const char *) * (size_t)m->cap);",2)
+c_ei("m->vals = ("+vct+" *)kshana_realloc(m->vals, sizeof("+vct+") * (size_t)m->cap); }",2)
+c_ei("m->keys[m->len] = k; m->vals[m->len] = v; m->len++; return m;",1)
+c_e("}")
+c_e("static int kshana_mhas_"+code+"("+mp+" *m, const char *k) {")
+c_ei("return kshana_mfind_"+code+"(m, k) >= 0;",1)
+c_e("}")
+c_e("static int kshana_mdel_"+code+"("+mp+" *m, const char *k) {")
+c_ei("long long i = kshana_mfind_"+code+"(m, k);",1)
+c_ei("if (i < 0) return 0;",1)
+c_ei("for (long long j = i + 1; j < m->len; j++) { m->keys[j - 1] = m->keys[j]; m->vals[j - 1] = m->vals[j]; }",1)
+c_ei("m->len--; return 1;",1)
+c_e("}")
+c_e("static kshana_arr_s *kshana_mkeys_"+code+"("+mp+" *m) {")
+c_ei("kshana_arr_s *r = kshana_arr_s_new();",1)
+c_ei("if (m) for (long long i = 0; i < m->len; i++) kshana_push_s(r, m->keys[i]);",1)
+c_ei("return r;",1)
+c_e("}")
+c_e("static "+mp+" *kshana_mcat_"+code+"("+mp+" *a, "+mp+" *b) {")
+c_ei(mp+" *r = kshana_map_"+code+"_new();",1)
+c_ei("if (a) for (long long i = 0; i < a->len; i++) kshana_mset_"+code+"(r, a->keys[i], a->vals[i]);",1)
+c_ei("if (b) for (long long i = 0; i < b->len; i++) kshana_mset_"+code+"(r, b->keys[i], b->vals[i]);",1)
+c_ei("return r;",1)
+c_e("}")
+c_e("static int kshana_eq_map_"+code+"("+mp+" *a, "+mp+" *b) {")
+c_ei("long long la = a ? a->len : 0, lb = b ? b->len : 0;",1)
+c_ei("if (la != lb) return 0;",1)
+c_ei("for (long long i = 0; i < la; i++) {",1)
+c_ei("long long j = kshana_mfind_"+code+"(b, a->keys[i]);",2)
+eq:=c_eqexpr(val,"a->vals[i]","b->vals[j]")
+c_ei("if (j < 0 || !("+eq+")) return 0;",2)
+c_ei("}",1)
+c_ei("return 1;",1)
+c_e("}")
+c_e("static void kshana_print_map_"+code+"("+mp+" *m) {")
+c_ei("printf(\"{\");",1)
+c_ei("if (m) for (long long k = 0; k < m->len; k++) {",1)
+c_ei("printf(\"%s\\\"%s\\\": \", k ? \", \" : \"\", m->keys[k]);",2)
+?val=="string"{c_ei("printf(\"\\\"%s\\\"\", m->vals[k]);",2)}:{c_printval(val,"m->vals[k]",2)}
+c_ei("}",1)
+c_ei("printf(\"}\");",1)
+c_e("}")
+}
+$c_emitcomposites(){
+todo:=0
+@t:cgcomp{
+?!has(" ai af as ab "," "+t+" "){
+?!(c_isarr(t)&&c_isstruct(c_elem(t))){
+todo+=1
+?c_isarr(t){c_emitnested(t)}:{c_emitmap(t)}
+}
+}
+}
+?todo>0{c_e("")}
+}
+
 # ---- map/flt/red helpers ---------------------------------------------------
 $c_helpername(node:i,scope:s):s{
 *cghelpk,cghelparr,cghelpfn,cghelpacc,cghelpname
@@ -1740,7 +2183,7 @@ kind:=cghelpk[k];arrt:=cghelparr[k];fnname:=cghelpfn[k];acct:=cghelpacc[k];helpe
 acode:=c_arrcode(arrt);arrc:=c_ctype(arrt)
 ?kind=="map"{
 fi:=c_idxof(fnames,fnname);rt:="int";?fi>=0{rt:=c_normret(fret[fi],fnode[fi])}
-tc:=c_typecode(rt);rest:="a"+rt;?tc!=""{rest:="a"+tc}
+rest:=c_arrtype(rt)
 resc:=c_ctype(rest);rescode:=c_arrcode(rest)
 c_e("static "+resc+" "+helper+"("+arrc+" a) {")
 c_ei(resc+" r = kshana_arr_"+rescode+"_new();",1)
@@ -1832,9 +2275,10 @@ k:=0
 ^false
 }
 $c_genfunc(fnnode:i){
-*cgscope,cglocals,cgtry,cgloop,cgfntry
+*cgscope,cglocals,cgtry,cgloop,cgfntry,cgret
 fname:=nv[fnnode]
 fi:=c_idxof(fnames,fname);rt:="void";?fi>=0{rt:=c_normret(fret[fi],fnnode)}
+cgret:=rt
 pc:=ti(naux2[fnnode])
 cgscope:=fname
 cglocals:=[]
@@ -1871,8 +2315,8 @@ c_ei("return "+dflt+";",1)
 c_e("}");c_e("")
 }
 $c_genmain(root:i){
-*cgscope,cglocals,cgtry,cgloop,cgfntry
-cgscope:="";cglocals:=[]
+*cgscope,cglocals,cgtry,cgloop,cgfntry,cgret
+cgscope:="";cglocals:=[];cgret:="void"
 cgfntry:=false
 k:=0
 ~k<nkids(root){
@@ -1902,6 +2346,104 @@ k+=1
 ?cgtrack{c_ei("if (kshana_rt_stack_depth > 0) kshana_rt_stack_depth--;",1)}
 c_ei("return 0;",1)
 c_e("}")
+}
+
+
+# ---- typed literals + lvalue assignment (mirror gen_typed/emit_lvalue) -----
+$c_exprt(node:i,expected:s):s{
+?(nk[node]=="ArrayLit")&&c_isarr(expected){^c_arraylit(node,expected)}
+?(nk[node]=="MapLit")&&c_ismap(expected){^c_maplit(node,expected)}
+^c_expr(node)
+}
+$c_arraylit(node:i,t:s):s{
+code:=c_arrcode(t)
+?nkids(node)==0{^"kshana_arr_"+code+"_new()"}
+elem:=c_elem(t)
+parts:as:=[]
+k:=0;~k<nkids(node){parts<<c_cast(elem,c_exprt(kidat(node,k),elem));k+=1}
+^"kshana_arr_"+code+"_of("+ts(nkids(node))+", "+jn(parts,", ")+")"
+}
+$c_maplit(node:i,t:s):s{
+*cgscope,cgtemp
+code:=c_arrcode(t);val:=c_elem(t)
+cgtemp+=1;tmp:="kshana_ml"+ts(cgtemp)
+parts:as:=[c_ctype(t)+tmp+" = kshana_map_"+code+"_new()"]
+k:=0
+~k<nkids(node){
+parts<<"kshana_mset_"+code+"("+tmp+", "+c_expr(kidat(node,k))+", "+c_cast(val,c_exprt(kidat(node,k+1),val))+")"
+k+=2
+}
+parts<<tmp
+^"({ "+jn(parts,"; ")+"; })"
+}
+$c_addressable(node:i):b{
+?nk[node]=="Name"{^true}
+?nk[node]=="Field"{^c_addressable(kidat(node,0))}
+^false
+}
+$c_rhs(op:s,ft:s,lhs:s,val:s,line:i):s{
+?op=="="{^val}
+?has(" /= %= "," "+op+" ")&&has(" int bool "," "+ft+" "){
+dfn:="kshana_idiv";?op=="%="{dfn:="kshana_imod"}
+^dfn+"("+lhs+", "+val+", "+ts(line)+")"
+}
+?(op=="+=")&&(ft=="string"){^"kshana_concat("+lhs+", "+val+")"}
+?(op=="+=")&&c_isarr(ft){^"kshana_cat_"+c_arrcode(ft)+"("+lhs+", "+val+")"}
+?(op=="+=")&&c_ismap(ft){^"kshana_mcat_"+c_arrcode(ft)+"("+lhs+", "+val+")"}
+^lhs+" "+op[0]+" ("+val+")"
+}
+$c_lvalue(node:i,op:s,val:s,line:i,ind:i){
+*cgscope,cgtemp
+?nk[node]=="Field"{
+ft:=typeof(node,cgscope)
+?c_addressable(kidat(node,0)){
+lhs:=c_expr(node)
+c_ei(lhs+" = "+c_rhs(op,ft,lhs,val,line)+";",ind);^
+}
+bt:=typeof(kidat(node,0),cgscope)
+cgtemp+=1;tmp:="kshana_lv"+ts(cgtemp)
+c_ei("{",ind)
+c_ei(c_ctype(bt)+" "+tmp+" = "+c_expr(kidat(node,0))+";",ind+1)
+lhs:=tmp+".f_"+nv[node]
+c_ei(lhs+" = "+c_rhs(op,ft,lhs,val,line)+";",ind+1)
+c_lvalue(kidat(node,0),"=",tmp,line,ind+1)
+c_ei("}",ind);^
+}
+c_lvalueindex(kidat(node,0),kidat(node,1),op,val,line,ind)
+}
+$c_lvalueindex(basen:i,index:i,op:s,val:s,line:i,ind:i){
+*cgscope,cgtemp
+bt:=typeof(basen,cgscope);elem:=c_elem(bt);code:=c_arrcode(bt)
+idxs:=c_expr(index)
+?(!c_ismap(bt))&&(nk[basen]=="Name"){
+var:="ku_"+nv[basen]
+?op=="="{
+c_ei("kshana_set_"+code+"("+var+", "+idxs+", "+val+", "+ts(line)+");",ind)
+}:{
+cgtemp+=1;iv:="kshana_ix"+ts(cgtemp)
+cur:="kshana_get_"+code+"("+var+", "+iv+", "+ts(line)+")"
+rhs:=c_rhs(op,elem,cur,val,line)
+c_ei("{ long long "+iv+" = "+idxs+"; kshana_set_"+code+"("+var+", "+iv+", "+rhs+", "+ts(line)+"); }",ind)
+}
+^
+}
+cgtemp+=1;cv:="kshana_lc"+ts(cgtemp);iv:="kshana_ix"+ts(cgtemp)
+c_ei("{",ind)
+c_ei(c_ctype(bt)+cv+" = "+c_expr(basen)+";",ind+1)
+itype:="long long";?c_ismap(bt){itype:="const char *"}
+c_ei(itype+" "+iv+" = "+idxs+";",ind+1)
+?op=="="{newval:=val}
+:?c_ismap(bt){newval:=c_rhs(op,elem,"kshana_mget_"+code+"("+cv+", "+iv+", "+ts(line)+")",val,line)}
+:{newval:=c_rhs(op,elem,"kshana_get_"+code+"("+cv+", "+iv+", "+ts(line)+")",val,line)}
+?c_ismap(bt){
+c_ei(cv+" = kshana_mset_"+code+"("+cv+", "+iv+", "+newval+");",ind+1)
+?c_addressable(basen){
+c_ei(c_expr(basen)+" = "+cv+";",ind+1)
+}:{c_lvalue(basen,"=",cv,line,ind+1)}
+}:{
+c_ei("kshana_set_"+code+"("+cv+", "+iv+", "+newval+", "+ts(line)+");",ind+1)
+}
+c_ei("}",ind)
 }
 
 # ---- statements --------------------------------------------------------------
@@ -1970,27 +2512,25 @@ c_ei("}",ind)
 ^
 }
 ?kind=="FieldAssign"{
-target:=c_expr(kidat(node,0));ft:=typeof(kidat(node,0),cgscope);op:=naux[node]
-?op=="="{c_ei(target+" = "+c_expr(kidat(node,1))+";",ind)}
-:?has(" /= %= "," "+op+" ")&&has(" int bool "," "+ft+" "){
-dfn:="kshana_idiv";?op=="%="{dfn:="kshana_imod"}
-c_ei(target+" = "+dfn+"("+target+", "+c_expr(kidat(node,1))+", "+ts(nl[node])+");",ind)
-}
-:?((op=="+=")&&(ft=="string")){c_ei(target+" = kshana_concat("+target+", "+c_expr(kidat(node,1))+");",ind)}
-:{c_ei(target+" "+op+" "+c_expr(kidat(node,1))+";",ind)}
+ft:=typeof(kidat(node,0),cgscope)
+val:=c_exprt(kidat(node,1),ft)
+c_lvalue(kidat(node,0),naux[node],val,nl[node],ind)
 ^
 }
 ?kind=="Assign"{
 vname:=nv[node];op:=naux[node]
-?(nk[kidat(node,0)]=="ArrayLit")&&(nkids(kidat(node,0))==0)&&(a_isarray(vartype(cgscope,vname))){
-val:="kshana_arr_"+c_arrcode(vartype(cgscope,vname))+"_new()"
-}:{val:=c_expr(kidat(node,0))}
+tt:=naux2[node]
+?tt==""{tt:=vartype(cgscope,vname)}
+?tt==""{tt:="int"}
+val:=c_exprt(kidat(node,0),tt)
 ?op=="="{c_ei("ku_"+vname+" = "+val+";",ind)}
-:?has(" /= %= "," "+op+" ")&&has(" int bool "," "+vartype(cgscope,vname)+" "){
+:?has(" /= %= "," "+op+" ")&&has(" int bool "," "+tt+" "){
 dfn:="kshana_idiv";?op=="%="{dfn:="kshana_imod"}
 c_ei("ku_"+vname+" = "+dfn+"(ku_"+vname+", "+val+", "+ts(nl[node])+");",ind)
 }
-:?((op=="+=")&&(vartype(cgscope,vname)=="string")){c_ei("ku_"+vname+" = kshana_concat(ku_"+vname+", "+val+");",ind)}
+:?((op=="+=")&&(tt=="string")){c_ei("ku_"+vname+" = kshana_concat(ku_"+vname+", "+val+");",ind)}
+:?((op=="+=")&&c_isarr(tt)){c_ei("ku_"+vname+" = kshana_cat_"+c_arrcode(tt)+"(ku_"+vname+", "+val+");",ind)}
+:?((op=="+=")&&c_ismap(tt)){c_ei("ku_"+vname+" = kshana_mcat_"+c_arrcode(tt)+"(ku_"+vname+", "+val+");",ind)}
 :{c_ei("ku_"+vname+" "+op+" "+val+";",ind)}
 ^
 }
@@ -2056,6 +2596,13 @@ c_ei("const char *"+srcname+" = "+code+";",ind)
 c_ei("long long "+nname+" = (long long)strlen("+srcname+");",ind)
 c_ei("for (long long "+kname+" = 0; "+kname+" < "+nname+"; "+kname+"++) {",ind)
 c_ei("ku_"+nv[node]+" = kshana_str_at("+srcname+", "+kname+", "+ts(nl[node])+");",ind+1)
+}:?c_ismap(it){
+keys:="kshana_fk"+ts(cgtemp)
+c_ei(c_ctype(it)+srcname+" = "+code+";",ind)
+c_ei("kshana_arr_s *"+keys+" = kshana_mkeys_"+c_arrcode(it)+"("+srcname+");",ind)
+c_ei("long long "+nname+" = "+keys+"->len;",ind)
+c_ei("for (long long "+kname+" = 0; "+kname+" < "+nname+"; "+kname+"++) {",ind)
+c_ei("ku_"+nv[node]+" = "+keys+"->data["+kname+"];",ind+1)
 }:{
 ct:=c_ctype(it)
 c_ei(ct+srcname+" = "+code+";",ind)
@@ -2070,28 +2617,31 @@ c_ei("}",ind)
 ^
 }
 ?kind=="PushStmt"{
-bvname:=nv[kidat(node,0)];bt:=c_basetype(bvname);acode:=c_arrcode(bt)
-c_ei("ku_"+bvname+" = kshana_push_"+acode+"(ku_"+bvname+", "+c_expr(kidat(node,1))+");",ind)
+basen:=kidat(node,0);bt:=typeof(basen,cgscope);acode:=c_arrcode(bt)
+val:=c_exprt(kidat(node,1),c_elem(bt))
+?nk[basen]=="Name"{
+c_ei("ku_"+nv[basen]+" = kshana_push_"+acode+"(ku_"+nv[basen]+", "+val+");",ind)
+}:?c_addressable(basen){
+lhs:=c_expr(basen)
+c_ei(lhs+" = kshana_push_"+acode+"("+lhs+", "+val+");",ind)
+}:{
+cgtemp+=1;cv:="kshana_lc"+ts(cgtemp)
+c_ei("{",ind)
+c_ei(c_ctype(bt)+cv+" = "+c_expr(basen)+";",ind+1)
+c_ei(cv+" = kshana_push_"+acode+"("+cv+", "+val+");",ind+1)
+c_lvalue(basen,"=",cv,nl[node],ind+1)
+c_ei("}",ind)
+}
 ^
 }
 ?kind=="IndexAssign"{
-bvname:=nv[kidat(node,0)];bt:=c_basetype(bvname);acode:=c_arrcode(bt)
-idxs:=c_expr(kidat(node,1));op:=naux[node];ln:=ts(nl[node])
-?op=="="{c_ei("kshana_set_"+acode+"(ku_"+bvname+", "+idxs+", "+c_expr(kidat(node,2))+", "+ln+");",ind)}
-:{
-cgtemp+=1;iv:="kshana_ix"+ts(cgtemp);val:=c_expr(kidat(node,2))
-?((op=="+=")&&(c_elem(bt)=="string")){rhs:="kshana_concat(kshana_get_"+acode+"(ku_"+bvname+", "+iv+", "+ln+"), "+val+")"}
-:?has(" /= %= "," "+op+" ")&&has(" int bool "," "+c_elem(bt)+" "){
-dfn:="kshana_idiv";?op=="%="{dfn:="kshana_imod"}
-rhs:=dfn+"(kshana_get_"+acode+"(ku_"+bvname+", "+iv+", "+ln+"), "+val+", "+ln+")"
-}
-:{rhs:="kshana_get_"+acode+"(ku_"+bvname+", "+iv+", "+ln+") "+op[0]+" ("+val+")"}
-c_ei("{ long long "+iv+" = "+idxs+"; kshana_set_"+acode+"(ku_"+bvname+", "+iv+", "+rhs+", "+ln+"); }",ind)
-}
+bt:=typeof(kidat(node,0),cgscope)
+val:=c_exprt(kidat(node,2),c_elem(bt))
+c_lvalueindex(kidat(node,0),kidat(node,1),naux[node],val,nl[node],ind)
 ^
 }
 ?kind=="Return"{
-?nkids(node)>0{c_ei("kshana_ret = "+c_expr(kidat(node,0))+";",ind)}
+?nkids(node)>0{c_ei("kshana_ret = "+c_exprt(kidat(node,0),cgret)+";",ind)}
 ?cgfntry{c_ei("kshana_try_depth = kshana_try_save;",ind)}
 ?cgtrack{c_ei("if (kshana_rt_stack_depth > 0) kshana_rt_stack_depth--;",ind)}
 ?nkids(node)==0{c_ei("return;",ind)}:{c_ei("return kshana_ret;",ind)}
@@ -2131,16 +2681,28 @@ kind:=nk[node]
 ^"ku_"+nv[node]
 }
 ?kind=="StructLit"{
+fts:=structfieldtypes(nv[node])
 parts:as:=[]
-k:=0;~k<nkids(node){parts<<c_expr(kidat(node,k));k+=1}
+k:=0
+~k<nkids(node){
+?k<|fts|{parts<<c_cast(fts[k],c_exprt(kidat(node,k),fts[k]))}:{parts<<c_expr(kidat(node,k))}
+k+=1
+}
 ^"(ks_"+nv[node]+"){"+jn(parts,", ")+"}"
 }
 ?kind=="Field"{^"("+c_expr(kidat(node,0))+").f_"+nv[node]}
 ?kind=="UnaryOp"{^"("+nv[node]+c_expr(kidat(node,0))+")"}
 ?kind=="Call"{
 ?c_isbuiltin(nv[node]){^c_builtin(node)}
+fname:=nv[node]
+?pre(fname,"."){fname:=typeof(kidat(node,0),cgscope)+fname}
 parts:as:=[]
-k:=0;~k<nkids(node){parts<<c_expr(kidat(node,k));k+=1}
+k:=0
+~k<nkids(node){
+pt:=fparamtype(fname,k)
+?pt!=""{parts<<c_exprt(kidat(node,k),c_normt(pt))}:{parts<<c_expr(kidat(node,k))}
+k+=1
+}
 ?pre(nv[node],"."){
 bt:=typeof(kidat(node,0),cgscope)
 ^"kf_"+bt+"_"+nv[node][1:]+"("+jn(parts,", ")+")"
@@ -2150,16 +2712,18 @@ bt:=typeof(kidat(node,0),cgscope)
 ?kind=="ArrayLit"{
 t:=typeof(node,cgscope)
 ?!c_isarr(t){t:="ai"}
-acode:=c_arrcode(t)
-?nkids(node)==0{^"kshana_arr_"+acode+"_new()"}
-parts:as:=[]
-k:=0;~k<nkids(node){parts<<c_expr(kidat(node,k));k+=1}
-^"kshana_arr_"+acode+"_of("+ts(nkids(node))+", "+jn(parts,", ")+")"
+^c_arraylit(node,t)
+}
+?kind=="MapLit"{
+t:=typeof(node,cgscope)
+?!c_ismap(t){t:="mi"}
+^c_maplit(node,t)
 }
 ?kind=="Index"{
 bt:=typeof(kidat(node,0),cgscope)
 basev:=c_expr(kidat(node,0));idxs:=c_expr(kidat(node,1))
 ?bt=="string"{^"kshana_str_at("+basev+", "+idxs+", "+ts(nl[node])+")"}
+?c_ismap(bt){^"kshana_mget_"+c_arrcode(bt)+"("+basev+", "+idxs+", "+ts(nl[node])+")"}
 ^"kshana_get_"+c_arrcode(bt)+"("+basev+", "+idxs+", "+ts(nl[node])+")"
 }
 ?kind=="Slice"{
@@ -2180,19 +2744,23 @@ bt:=typeof(kidat(node,0),cgscope);code:=c_expr(kidat(node,0))
 ^"("+code+" ? "+code+"->len : 0)"
 }
 ?kind=="BinOp"{
-op:=nv[node];lt:=typeof(kidat(node,0),cgscope)
-left:=c_expr(kidat(node,0));right:=c_expr(kidat(node,1))
-?(op=="+")&&(lt=="string"){^"kshana_concat("+left+", "+right+")"}
-?(op=="+")&&c_isarr(lt){^"kshana_cat_"+c_arrcode(lt)+"("+left+", "+right+")"}
-?((op=="==")||(op=="!="))&&c_isstruct(lt){
-eq:="kshana_eq_"+lt+"("+left+", "+right+")"
+op:=nv[node];lt:=typeof(kidat(node,0),cgscope);rt:=typeof(kidat(node,1),cgscope)
+?c_iscomp(lt)&&has(" + == != "," "+op+" "){
+target:=lt
+?has(" ArrayLit MapLit "," "+nk[kidat(node,0)]+" ")&&has(" ArrayLit MapLit "," "+nk[kidat(node,1)]+" ")==false{target:=rt}
+left:=c_exprt(kidat(node,0),target);right:=c_exprt(kidat(node,1),target)
+?op=="+"{
+catfn:="kshana_cat_";?c_ismap(target){catfn:="kshana_mcat_"}
+^catfn+c_arrcode(target)+"("+left+", "+right+")"
+}
+eq:=c_eqfn(target)+"("+left+", "+right+")"
 ?op=="=="{^"("+eq+")"}
 ^"(!"+eq+")"
 }
-?((op=="==")||(op=="!="))&&c_isarr(lt){
-eqf:="kshana_eq_"+c_arrcode(lt)
-?!has(" ai af as ab "," "+lt+" "){eqf:="kshana_eq_arr_"+lt[1:]}
-eq:=eqf+"("+left+", "+right+")"
+left:=c_expr(kidat(node,0));right:=c_expr(kidat(node,1))
+?(op=="+")&&(lt=="string"){^"kshana_concat("+left+", "+right+")"}
+?((op=="==")||(op=="!="))&&c_isstruct(lt){
+eq:="kshana_eq_"+lt+"("+left+", "+right+")"
 ?op=="=="{^"("+eq+")"}
 ^"(!"+eq+")"
 }
@@ -2237,9 +2805,26 @@ suffix:="i";?c_hasin(atypes,"float"){suffix:="f"}
 ?atypes[0]=="string"{^"((long long)strlen("+aargs[0]+"))"}
 ^"("+aargs[0]+" ? "+aargs[0]+"->len : 0)"
 }
+?has(" mhas mdel mkeys "," "+name+" "){
+^"kshana_"+name+"_"+c_arrcode(atypes[0])+"("+jn(aargs,", ")+")"
+}
+?name=="mget"{
+dflt:=c_exprt(kidat(node,2),c_elem(atypes[0]))
+^"kshana_mgetd_"+c_arrcode(atypes[0])+"("+aargs[0]+", "+aargs[1]+", "+dflt+")"
+}
+?name=="lnew"{^"kshana_lnew()"}
+?(name=="lock")||(name=="unlock"){^"kshana_"+name+"("+aargs[0]+", "+ts(nl[node])+")"}
+?name=="ltry"{^"kshana_ltry("+aargs[0]+")"}
+?name=="chnew"{^"kshana_chnew("+aargs[0]+", "+ts(nl[node])+")"}
+?name=="chsend"{^"kshana_chsend("+aargs[0]+", "+aargs[1]+", "+ts(nl[node])+")"}
+?name=="chrecv"{^"kshana_chrecv("+aargs[0]+", "+ts(nl[node])+")"}
+?name=="chsendt"{^"kshana_chsendt("+aargs[0]+", "+aargs[1]+", "+aargs[2]+", "+ts(nl[node])+")"}
+?name=="chrecvt"{^"kshana_chrecvt("+aargs[0]+", "+aargs[1]+", "+ts(nl[node])+")"}
+?name=="chclose"{^"kshana_chclose("+aargs[0]+", "+ts(nl[node])+")"}
 ?name=="push"{
 vname:=nv[kidat(node,0)]
-^"(ku_"+vname+" = kshana_push_"+c_arrcode(atypes[0])+"(ku_"+vname+", "+aargs[1]+"))"
+val:=c_exprt(kidat(node,1),c_elem(atypes[0]))
+^"(ku_"+vname+" = kshana_push_"+c_arrcode(atypes[0])+"(ku_"+vname+", "+val+"))"
 }
 ?name=="ti"{
 ?atypes[0]=="string"{^"strtoll("+aargs[0]+", NULL, 10)"}
@@ -2281,9 +2866,9 @@ ccode:=aargs[0]
 ?name=="red"{^c_helpername(node,cgscope)+"("+aargs[0]+", "+aargs[1]+")"}
 ?name=="idx"{
 cgtemp+=1;av:="kshana_ia"+ts(cgtemp);rv:="kshana_ir"+ts(cgtemp);kv:="kshana_ik"+ts(cgtemp)
-?atypes[0]=="as"{eq:="strcmp("+av+"->data["+kv+"], "+aargs[1]+") == 0"}
-:?!has(" ai af as ab "," "+atypes[0]+" "){eq:="kshana_eq_"+atypes[0][1:]+"("+av+"->data["+kv+"], "+aargs[1]+")"}
-:{eq:=av+"->data["+kv+"] == "+aargs[1]}
+elem:=c_elem(atypes[0])
+val:=c_exprt(kidat(node,1),elem)
+eq:=c_eqexpr(elem,av+"->data["+kv+"]",val)
 ^"({ long long "+rv+" = -1; "+c_ctype(atypes[0])+" "+av+" = "+aargs[0]+"; if ("+av+") for (long long "+kv+" = 0; "+kv+" < "+av+"->len; "+kv+"++) if ("+eq+") { "+rv+" = "+kv+"; break; } "+rv+"; })"
 }
 ?name=="ts"{
@@ -2302,7 +2887,18 @@ cgtrack:=cgdebug||c_usestry(root)
 cglines:=[];cgscope:="";cgtemp:=0;cglocals:=[]
 cghelpk:=[];cghelparr:=[];cghelpfn:=[];cghelpacc:=[];cghelpname:=[]
 c_runtime()
+c_collecttypes(root)
+fwd:=0
+@t:cgcomp{
+?!has(" ai af as ab "," "+t+" "){
+kind:="arr";?c_ismap(t){kind:="map"}
+c_e("typedef struct kshana_"+kind+"_"+c_arrcode(t)+" kshana_"+kind+"_"+c_arrcode(t)+";")
+fwd+=1
+}
+}
+?fwd>0{c_e("")}
 c_emitstructs()
+c_emitcomposites()
 k:=0
 ~k<|gname|{
 t:=c_normt(gtype[k])

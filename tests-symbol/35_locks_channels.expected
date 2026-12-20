@@ -1,0 +1,11 @@
+1 2 3 4 8000
+receive on closed channel
+5050 0
+70
+[0, 0] channel receive timed out
+channel send timed out
+deadlock: lock already held by this thread
+unlock of a lock not held by this thread
+sach
+send on closed channel
+jhooth send on closed channel

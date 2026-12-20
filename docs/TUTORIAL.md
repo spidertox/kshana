@@ -4,7 +4,7 @@ KSHANA is a programming language designed exclusively for AI coding agents:
 symbol-dense ASCII syntax, one spelling per construct, structured JSON
 errors, and native speed (source → C → `gcc -O2` binary). This tutorial is
 progressive: each example builds on the previous one, and **every example
-was run against the v5.1.1 binary** — the output shown is the real output.
+was run against the v6.1.0 binary** — the output shown is the real output.
 
 You need: the `kshana` binary and any C compiler (`cc`/`gcc`/`clang`).
 
@@ -12,6 +12,8 @@ You need: the `kshana` binary and any C compiler (`cc`/`gcc`/`clang`).
 kshana run hello.ksh                          # compile + run
 kshana check --canonical --json-errors x.ksh  # verify before running
 kshana build x.ksh -o x && ./x                # native binary
+kshana repl                                   # interactive session (:q quit)
+kshana run --debug x.ksh                      # line/function trace to stderr
 ```
 
 Two conventions used below: a comment `# stdin: ...` means that text is fed
@@ -166,8 +168,9 @@ Array types are `ai af as ab`. `a<<v` pushes, `|a|` is length, `a[-1]` is
 the last element, `a[lo:hi]` slices (Python-style, clamped). Indexing is
 bounds-checked: out-of-bounds prints a JSON `R101` error and exits 1.
 Arrays are reference types — assignment and parameters share the array.
-`sort(a)` / `rev(a)` work in place on a variable. There are no nested
-arrays yet. An empty literal needs a type: `a:ai:=[]`.
+`sort(a)` / `rev(a)` work in place on a variable (`sort` is primitive
+arrays only). An empty literal needs a type: `a:ai:=[]`. Nested arrays
+(section 15) use recursive types: `aai`, `aas`, `aaPoint`.
 
 ```kshana
 a:=[3,1,2]
@@ -230,7 +233,7 @@ sach sach sach a+b+c
 Structs are plain records: define with `%`, construct positionally with the
 Capital name, access fields with `.`. They are value types (copied on
 assign/pass), compare fieldwise with `==`, nest, and form arrays via
-`aName`. No methods yet.
+`aName`. Methods (section 15) attach with `$Point.name(...)`.
 
 ```kshana
 %Point{x:i,y:i}
@@ -291,7 +294,7 @@ a:af:=[];~!eof(){a<<rdf()}sort(a);!a,sum(a)/|a|,a[0],a[-1]
 
 ## 11. Files and error-as-value — `fr fw fa fx fe`
 
-No exceptions: file builtins return `""`/`false` on failure and `fe()` holds
+File builtins return `""`/`false` on failure and `fe()` holds
 the last I/O error message. Branch on the value. `err(s)` writes to stderr,
 `^^code` exits the process.
 
@@ -321,8 +324,8 @@ All of it is error-as-value with `fe()`.
 ```kshana
 resp:="{\"model\":\"x\",\"choices\":[{\"text\":\"done\"}],\"usage\":{\"tokens\":42}}"
 !js(resp),jget(resp,"choices.0.text"),jnum(resp,"usage.tokens"),jkeys(resp)
-out:=jobj(["status","tokens"],["ok","42"])
-!out,js(out)
+outj:=jobj(["status","tokens"],["ok","42"])
+!outj,js(outj)
 !rxf("abc123","[0-9]+"),rxr("a1b2","[0-9]","#")
 !sh("echo agent-ready"),shc("exit 3")
 !base("/a/b/c.txt"),dir("/a/b/c.txt"),ext("c.txt"),isd("/tmp")
@@ -382,9 +385,139 @@ kshana run --json x.ksh
 Stable codes: `E100`–`E104` lex/syntax/canonical, `E201`–`E206` semantic
 (undefined, arg-count, type, control-flow, reserved/duplicate, import
 cycle), `E900`/`E901` backend/file, `R101` index out of bounds, `R102` out
-of memory. `kshana fmt x.ksh -w` rewrites any alias form into canonical
+of memory, `R103` division by zero, `R104` map key not found, `R105`
+invalid lock/channel handle, `R106` lock misuse (recursive/foreign unlock),
+`R107` channel closed, `R199` `thr()`. Runtime errors are catchable with
+`??{ }:{ }` (section 15). `kshana fmt x.ksh -w` rewrites any alias form into canonical
 form; `--strict` turns warnings (unused, unreachable, missing return,
 shadowing) into failures.
+
+## 15. v6/v6.1 — methods, try/catch, nested arrays, maps, threads
+
+**Methods.** `$Struct.name(...)` defines a method with implicit `self`;
+call it as `p.name(...)`. No inheritance — composition is the pattern.
+
+```kshana
+%Point{x:i,y:i}
+$Point.dist2():i{^self.x*self.x+self.y*self.y}
+$Point.scale(k:i):Point{^Point{self.x*k,self.y*k}}
+p:=Point{3,4}
+!p.dist2(),p.scale(2),2**10
+```
+
+```text
+25 Point{x=6, y=8} 1024
+```
+
+**Try/catch.** `??{ body }:{ handler }` catches `thr("msg")` and runtime
+errors (R101 index, R103 division by zero, R104 missing map key, R106/R107
+lock/channel misuse); `ex()` is the message. The handler is optional.
+
+```kshana
+??{thr("boom")}:{!ex()}
+x:=10;??{x/=0}:{!ex()};!x
+a:=[1];??{!a[5]}:{!ex()}
+```
+
+```text
+boom
+division by zero
+10
+index 5 out of bounds (length 1)
+```
+
+**Nested arrays.** Type spelling is recursive: `aai` is array of `ai`,
+`aas`, `aaPoint`, `ami` (array of maps) all work. Literal, index, assign,
+push, length, iterate, print, equality, slice and bounds errors behave
+exactly like flat arrays, one level down. `a[0]<<v` and `a[0][1]:=v` write
+through the chain.
+
+```kshana
+a:=[[1,2],[3,4]]
+a[0][1]:=9
+a<<[5]
+a[1]<<6
+!a,|a|,a[0]
+s:=0
+@row:a{@v:row{s+=v}}
+!s,a==[[1,9],[3,4,6],[5]]
+```
+
+```text
+[[1, 9], [3, 4, 6], [5]] 3 [1, 9]
+28 sach
+```
+
+**Maps.** String keys, recursive value type: `mi`, `ms`, `mai`, `mPoint`,
+`mmi`. Literal `{"k":1}`, index/assign `m["k"]`, `|m|` length, `@k:m{}`
+iterates keys in insertion order, `+` merges (right wins), `==` compares
+by key (order-insensitive). A missing key is catchable `R104`;
+`mget(m,k,default)` returns the default instead. Empty map needs a type:
+`m:mi:={}`.
+
+```kshana
+m:={"x":1,"y":2}
+m["z"]:=3
+m["x"]+=10
+!m,|m|,mhas(m,"z"),mget(m,"no",42)
+!mdel(m,"y"),mkeys(m)
+@k:m{!k,m[k]}
+h:={"a":[1,2]}
+h["a"]<<9
+!h,m=={"z":3,"x":11}
+```
+
+```text
+{"x": 11, "y": 2, "z": 3} 3 sach 42
+sach ["x", "z"]
+x 11
+z 3
+{"a": [1, 2, 9]} sach
+```
+
+**Threads, locks, channels.** `spn(f,arg)` runs `$f(i):i` on a real
+pthread, `join(h)` waits. Shared state needs a lock: `lk:=lnew()`,
+`lock(lk)`/`unlock(lk)`, `ltry(lk):b` non-blocking. Locks are
+error-checking: recursive lock or unlocking a lock you do not hold is
+catchable `R106`, not a silent deadlock (lock-ordering deadlock between
+two locks can still block — always take locks in the same order).
+Channels carry ints: `ch:=chnew(cap)` (cap 0 = rendezvous),
+`chsend(ch,v)`, `chrecv(ch)`, timed `chsendt(ch,v,ms):b` /
+`chrecvt(ch,ms):ai` (`[1,value]` or `[0,0]` + `fe()`), `chclose(ch)`
+wakes everyone — senders get `R107`, receivers drain then get `R107`.
+
+```kshana
+total:=0
+lk:=lnew()
+$worker(n:i):i{
+*total,lk
+@k:1..2000{lock(lk);total+=1;unlock(lk)}
+^n
+}
+a:=spn(worker,1);b:=spn(worker,2)
+!join(a),join(b),total
+ch:=chnew(2)
+$prod(n:i):i{@k:1..100{chsend(ch,k)};chclose(ch);^n}
+p:=spn(prod,0)
+s:=0
+??{~true{s+=chrecv(ch)}}:{!ex()}
+!s,join(p)
+```
+
+```text
+1 2 4000
+receive on closed channel
+5050 0
+```
+
+**Packages, REPL, debugger.** `kshana install user/repo` clones into
+`~/.kshana/packages/`; `&"pkg:name"` imports it (`kshana list` /
+`kshana remove name`; no version resolution or lockfile yet).
+`kshana repl` is a stateful session — bare expressions print, errors do
+not kill it, `:q` quits, `:reset` clears (each entry reruns the session,
+so earlier side effects repeat). `kshana run --debug x.ksh` traces every
+line and function entry to stderr and puts the call stack into
+runtime-error JSON; there are no breakpoints — it is a trace.
 
 ## Rules of thumb for generating KSHANA
 
@@ -394,10 +527,10 @@ shadowing) into failures.
 3. **Bool output is `sach`/`jhooth`** — parse that, not `true/false`.
 4. **String + number is an error** — `ts(n)` first.
 5. **`sort`/`rev` need a variable**, not a literal: `a:=[3,1];sort(a)`.
-6. **Empty array needs a type**: `a:ai:=[]`.
-7. **No nested arrays, dicts, lambdas, methods, sockets** (v5.1.1) — use
-   structs, parallel arrays + `idx()`, `$function` names, `sh()`/`sys()`.
-8. **Guard division by zero** — it follows C semantics and crashes.
+6. **Empty array/map needs a type**: `a:ai:=[]`, `m:mi:={}`.
+7. **No lambdas, classes/inheritance, sockets** — use `$function` names,
+   struct methods + composition, `sh()`/`sys()`.
+8. **Division by zero is `R103`** — catch it with `??{ }:{ }` or guard.
 9. **Check `fe()`** after file/JSON/HTTP/regex/path calls that can fail.
 10. **Parenthesize** mixed `&&`/`||` with comparisons.
 

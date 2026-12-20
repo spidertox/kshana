@@ -1,6 +1,6 @@
 # KSHANA Cheatsheet (one page)
 
-Canonical syntax, v5.1.1 — for AI agents generating KSHANA.
+Canonical syntax, v6.1.0 — for AI agents generating KSHANA.
 Symbols in depth: [SYMBOLS.md](SYMBOLS.md) · Learn it: [TUTORIAL.md](TUTORIAL.md) ·
 Full spec: `SPEC.md` in the repo (github.com/spidertox/kshana).
 
@@ -18,14 +18,20 @@ kshana check --json-errors file.ksh  # machine-readable error {code,line,col,hin
 kshana run --json file.ksh           # {"ok":true,"exit_code":0,"stdout":...}
 kshana fmt file.ksh [-w]             # rewrite any alias form to canonical
 kshana check --strict file.ksh       # warnings W201-W205 become errors
+kshana check --strict-canonical f.ksh # + 'str', ++/--, ->, 1_000 rejected
+kshana repl                          # stateful session, :q quit, :reset clear
+kshana install user/repo             # package -> ~/.kshana/packages/repo
+kshana list / kshana remove repo     # &"pkg:repo" imports it (no versions yet)
+kshana run --debug file.ksh          # line/function trace + error stack
 ```
 
 ## Types & literals
 
 `i` int · `f` float · `s` string · `b` bool · `v` void ·
-`ai af as ab` arrays · `aName` array of struct. Inference is automatic;
-annotate when needed: `x:f:=1.5`, `a:ai:=[]` (empty array needs annotation
-or a later push). `true/false` print as `sach/jhooth`. Floats print `%.15g`.
+`ai af as ab` arrays · `aName` array of struct. Composite spelling is
+recursive: `aai`/`aas`/`aaPoint` nested arrays, `mi`/`ms`/`mai`/`mPoint`
+string-key maps. Inference is automatic; annotate when needed: `x:f:=1.5`,
+`a:ai:=[]`, `m:mi:={}` (empty array/map needs annotation or a later push). `true/false` print as `sach/jhooth`. Floats print `%.15g`.
 Strings: `"..."`, escapes `\n \t \r \\ \" \' \0`, byte-indexed (ASCII ops).
 
 ## Control
@@ -34,7 +40,7 @@ Strings: `"..."`, escapes `\n \t \r \\ \" \' \0`, byte-indexed (ASCII ops).
 ?cond{a}:{b}            # if/else        :?cond{} = else-if
 ~cond{}                 # while          !! break   ~~ continue
 @i:1..10{}              # range inclusive, @i:1..10;2{} step, @i:10..1{} reverse
-@x:arr{}                # for-each (array/string, length snapshot at start)
+@x:arr{}                # for-each (array/map keys/string, snapshot at start)
 ?=x{1{!"one"}2,3{!"two-three"}:{!"other"}}   # match, literal patterns only
 ^expr                   # return         ^^code exit process
 ```
@@ -66,7 +72,21 @@ s:="hello";!s[0],s[1:3],sp("a,b",","),jn(["x","y"],"-")
 
 Arrays are reference types (shared on assign/pass); index is bounds-checked
 (negative = from end; out-of-bounds → JSON `R101` on stderr, exit 1);
-slices clamp. No nested arrays yet. `sort` = primitive arrays only.
+slices clamp. `sort` = primitive arrays only.
+
+## Nested arrays & maps
+
+```kshana
+a:=[[1,2],[3,4]];a[0][1]:=9;a<<[5];a[1]<<6;!a,|a|,a[0]   # aai, write-through chains
+m:={"x":1};m["z"]:=3;m["x"]+=10;!m,|m|,m["x"]            # mi, insertion-order print
+!mhas(m,"z"),mget(m,"no",42),mdel(m,"x"),mkeys(m)        # missing key m["no"] = R104
+@k:m{!k,m[k]}                                            # keys, insertion order
+h:={"a":[1,2]};h["a"]<<9;!h                             # mai; ami/mmi/aas/aaPoint too
+!m+{"w":1},m=={"z":3}                                    # merge (right wins), == by key
+```
+
+Maps: string keys only, no slice, equality order-insensitive, reference
+type like arrays. Empty map: `m:mi:={}`.
 
 ## Structs, modules, match
 
@@ -75,6 +95,8 @@ slices clamp. No nested arrays yet. `sort` = primitive arrays only.
 %Rect{origin:Point,tags:as}     # nested struct / array fields OK
 p:=Point{3,4};!p,p.x           # Point{x=3, y=4}; value type, == fieldwise
 p.x+=1;p.x++                    # field assignment
+$Point.dist2():i{^self.x*self.x+self.y*self.y}  # method, implicit self
+!p.dist2()                      # no inheritance; composition instead
 tasks:aTask:=[Task{"a",true}]   # array of structs
 &"mod/util.ksh"                 # import, include-once, relative to file
 ```
@@ -97,6 +119,11 @@ tasks:aTask:=[Task{"a",true}]   # array of structs
 | Time/rand | `now():i` `today():s` `date(fmt):s` strftime · `clock():f` monotonic · `seed(n)` `rnd():f` [0,1) `rndi(lo,hi):i` inclusive |
 | Regex | `rxm(s,pat):b` `rxf(s,pat):s` first match · `rxr(s,pat,repl):s` `&` = whole match (POSIX ERE, no `\1`) |
 | Paths | `ls(dir):as` `mkd(path):b` mkdir -p · `rm(path):b` file/empty dir · `cp mv (src,dst):b` `isd(path):b` `base dir ext (path):s` |
+| Map | `mhas(m,k):b` `mdel(m,k):b` `mkeys(m):as` `mget(m,k,default)` |
+| Threads | `spn(f,arg):i` `join(h):i` `nproc():i` `slp(ms)` — `$f(i):i` on pthreads |
+| Locks | `lnew():i` `lock(h)` `unlock(h)` `ltry(h):b` — errorcheck mutex, misuse = R106 |
+| Channels | `chnew(cap):i` (0=rendezvous) `chsend(ch,v)` `chrecv(ch):i` `chsendt(ch,v,ms):b` `chrecvt(ch,ms):ai` `[1,v]`/`[0,0]` `chclose(ch)` — int values, closed = R107 |
+| Try/catch | `??{ }:{ }` statement · `thr(msg)` throw · `ex():s` caught message |
 
 **Error-as-value:** file/JSON/HTTP/regex/path builtins never throw — failure
 returns `""`/`0`/`false`/`[]` and `fe()` holds the message. Branch on it:
@@ -109,15 +136,23 @@ with `fe()==""` — check `hcode()` if status matters (second request).
 non-canonical (hint = canonical spelling) · `E201` undefined (did-you-mean) ·
 `E202` arg count · `E203` type · `E204` control flow · `E205` duplicate/
 reserved · `E206` import cycle · `E900` backend · `E901` file ·
-`R101` index out of bounds · `R102` out of memory.
+`R101` index out of bounds · `R102` out of memory · `R103` division by
+zero · `R104` map key not found · `R105` invalid lock/channel handle ·
+`R106` lock misuse · `R107` channel closed · `R199` `thr()`. Runtime
+errors are catchable with `??{ }:{ }`.
 Warnings: `W201` unused var · `W202` unused function · `W203` missing return ·
 `W204` unreachable · `W205` shadows global.
 
-## Honest limitations (v5.1.1)
+## Honest limitations (v6.1.0)
 
-No nested arrays, classes/methods, lambdas, maps/dicts, or socket/listen
-builtin (HTTP client only). Arena memory freed at exit — no per-object free,
+No classes/inheritance, lambdas, or socket/listen builtin (HTTP client
+only). Maps have string keys only; channels carry ints only (matching
+`spn`'s `(int)->int`); lock/channel handles are plain ints (max 256 each),
+and multi-lock ordering deadlock can still block (`ltry`/timed channel ops
+are the escape hatch). Arena memory freed at exit — no per-object free,
 so long-running processes grow. String ops are byte/ASCII, not Unicode.
-Integer overflow wraps; division by zero is C semantics (crash) — guard it.
+Integer overflow wraps; division by zero is structured `R103`.
 `jget` re-validates the whole document per call; keys with a literal `.`
 are unaddressable. PRNG is deterministic xorshift64*, not cryptographic.
+Package manager has no version resolution/lockfile; REPL reruns the
+session per entry, so earlier side effects repeat.

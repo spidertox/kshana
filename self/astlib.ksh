@@ -73,7 +73,12 @@ $istypename(w:s):b{
 c:=ord(w,0)
 ?has(" int float string bool void i f s b v ai af as ab "," "+w+" "){^true}
 ?(c>=65)&&(c<=90){^true}
-?(c==97)&&(|w|>=2)&&(ord(w,1)>=65)&&(ord(w,1)<=90){^true}
+?((c==97)||(c==109))&&(|w|>=2){
+rest:=w[1:]
+?has(" i f s b "," "+rest+" "){^true}
+?(ord(rest,0)>=65)&&(ord(rest,0)<=90){^true}
+?(|rest|>=2)&&has(" a m "," "+rest[0]+" "){^istypename(rest)}
+}
 ^false
 }
 $normtype(w:s):s{
@@ -84,7 +89,7 @@ $parsetype(what:s):s{
 t:=pexpect("NAME",what)
 ann:=normtype(t.val)
 ok:=has(" int float string bool void ai af as ab "," "+ann+" ")||istypename(t.val)
-?!ok{perr("unknown type '"+t.val+"'; i/f/s/b/ai/af/as/ab ya StructName use karo",t)}
+?!ok{perr("unknown type '"+t.val+"'; i/f/s/b/ai/aai/mi/mai ya StructName use karo",t)}
 ^ann
 }
 $parseblock():i{
@@ -327,36 +332,39 @@ padv();padv();v:=parseexpr();pendstmt()
 n:=mk("PushStmt","","","",tok.line,tok.col)
 addkid(n,mk("Name",tok.val,"","",tok.line,tok.col));addkid(n,v);^n
 }
-?(tok.kind=="NAME")&&(ppeek(1).kind=="."){
-save:=ppos
+?(tok.kind=="NAME")&&has(" . [ "," "+ppeek(1).kind+" "){
+save:=ppos;sf:=pfailed
 target:=mk("Name",tok.val,"","",tok.line,tok.col);padv()
-~(pkind()==".")&&(ppeek(1).kind=="NAME"){
+ok:=true
+~ok{
+?(pkind()==".")&&(ppeek(1).kind=="NAME"){
 padv();f:=padv()
 fnode:=mk("Field",f.val,"","",f.line,f.col);addkid(fnode,target);target:=fnode
+}:?pkind()=="["{
+br:=padv();ix:=parseexpr()
+?pfailed||(pkind()!="]"){ok:=false}:{
+padv();inode:=mk("Index","","","",br.line,br.col);addkid(inode,target);addkid(inode,ix);target:=inode
 }
-?has(" = += -= *= /= %= ++ -- "," "+pkind()+" "){
+}:{!!}
+}
+?ok&&(pkind()=="<<"){
+padv();v:=parseexpr();pendstmt()
+n:=mk("PushStmt","","","",tok.line,tok.col)
+addkid(n,target);addkid(n,v);^n
+}
+?ok&&has(" = += -= *= /= %= ++ -- "," "+pkind()+" "){
 op:=padv().kind
 ?has(" ++ -- "," "+op+" "){
 v:=mk("Literal","1","int","",tok.line,tok.col)
 ao:="+=";?op=="--"{ao:="-="};op:=ao
 }:{v:=parseexpr()}
 pendstmt()
+?nk[target]=="Field"{
 n:=mk("FieldAssign","",op,"",tok.line,tok.col);addkid(n,target);addkid(n,v);^n
 }
-*ppos;ppos:=save
-}
-?(tok.kind=="NAME")&&(ppeek(1).kind=="["){
-save:=ppos;sf:=pfailed
-padv();padv();ix:=parseexpr()
-?!pfailed&&(pkind()=="]")&&has(" = += -= *= /= %= ++ -- "," "+ppeek(1).kind+" "){
-padv();op:=padv().kind
-?has(" ++ -- "," "+op+" "){
-v:=mk("Literal","1","int","",tok.line,tok.col)
-ao:="+=";?op=="--"{ao:="-="};op:=ao
-}:{v:=parseexpr()}
-pendstmt()
 n:=mk("IndexAssign","",op,"",tok.line,tok.col)
-addkid(n,mk("Name",tok.val,"","",tok.line,tok.col));addkid(n,ix);addkid(n,v);^n
+cb:=kidat(target,0);ci:=kidat(target,1);nnext[cb]:=-1;nnext[ci]:=-1
+addkid(n,cb);addkid(n,ci);addkid(n,v);^n
 }
 *ppos,pfailed;ppos:=save;pfailed:=sf
 }
@@ -472,6 +480,19 @@ padv();n:=mk("ArrayLit","","","",t.line,t.col);parseargs("]",n);^postfix(n)
 ?t.kind=="|"{
 padv();e:=parseexpr();pexpect("|","length ke ant mein '|' (|a|)")
 n:=mk("Length","","","",t.line,t.col);addkid(n,e);^postfix(n)
+}
+?t.kind=="{"{
+padv();n:=mk("MapLit","","","",t.line,t.col)
+?pkind()!="}"{
+~true{
+addkid(n,parseexpr())
+pexpect(":","map literal mein \"key\": value")
+addkid(n,parseexpr())
+?!pmatch(","){!!}
+?pkind()=="}"{!!}
+}
+}
+pexpect("}","map literal ke baad '}'");^postfix(n)
 }
 ?t.kind=="NAME"{
 padv()

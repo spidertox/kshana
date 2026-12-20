@@ -4,7 +4,7 @@ TERMUX_PKG_LICENSE="MIT"
 TERMUX_PKG_MAINTAINER="@spidertox"
 # NOTE: bump to the actual upstream release tag before submitting, and
 # replace SHA256 with the checksum of that tag's tarball (see SUBMIT.md).
-TERMUX_PKG_VERSION=6.0.0
+TERMUX_PKG_VERSION=6.1.0
 TERMUX_PKG_SRCURL=https://github.com/spidertox/kshana/archive/refs/tags/v${TERMUX_PKG_VERSION}.tar.gz
 TERMUX_PKG_SHA256=REPLACE_WITH_SHA256_OF_RELEASE_TARBALL
 # Runtime deps: kshana compiles programs by invoking a C compiler on the

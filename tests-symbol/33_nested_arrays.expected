@@ -1,0 +1,10 @@
+[[1, 9], [3, 4, 6], [5]] 3 [1, 9] 5
+[[7, 8]] [7, 8] []
+28
+sach sach
+[[1], [2.5]]
+[["a", "b"], ["c"]] 1
+[["c"], ["a", "b"]]
+[[1, 9], [3, 4, 6]]
+index 5 out of bounds (length 3)
+index 5 out of bounds (length 2)

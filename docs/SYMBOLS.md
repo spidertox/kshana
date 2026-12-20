@@ -1,9 +1,9 @@
 # KSHANA Symbol Table (one page)
 
-Canonical ASCII syntax, v5.1.1. One spelling per construct;
+Canonical ASCII syntax, v6.1.0. One spelling per construct;
 `kshana check --canonical` rejects every alias (Hinglish / English / Unicode)
 with error `E104` plus the canonical replacement. Verified against
-`SPEC.md` / `DESIGN-AI.md` and the v5.1.1 binary. Full semantics: `SPEC.md`;
+`SPEC.md` / `DESIGN-AI.md` and the v6.1.0 binary. Full semantics: `SPEC.md`;
 quick reference: [CHEATSHEET.md](CHEATSHEET.md).
 
 ## Statements
@@ -12,6 +12,8 @@ quick reference: [CHEATSHEET.md](CHEATSHEET.md).
 |---|---|---|
 | `$name(args){}` | function definition (top level only) | `$add(a,b){^a+b}` |
 | `$name(a:i):i{}` | typed params / return type | `$sq(x:i):i{^x*x}` |
+| `$Struct.name(){}` | method definition (implicit `self`) | `$Point.dist2():i{^self.x*self.x}` |
+| `??{}:{}` | try/catch (`thr`/`ex` builtins; handler optional) | `??{thr("x")}:{!ex()}` |
 | `^expr` | return from function | `^a+b` |
 | `^^code` | exit process with code | `^^1` |
 | `?cond{}:{}` | if / else | `?x>0{!x}:{!0}` |
@@ -21,7 +23,7 @@ quick reference: [CHEATSHEET.md](CHEATSHEET.md).
 | `@i:1..10{}` | for-range, **inclusive** both ends | `@i:1..10{!i}` |
 | `@i:1..10;2{}` | for-range with step | `@i:1..10;3{!i}` → 1 4 7 10 |
 | `@i:10..1{}` | reverse range (literal bounds) | `@i:5..1{!i}` → 5 4 3 2 1 |
-| `@x:a{}` | for-each over array or string | `@x:[1,2]{!x}` |
+| `@x:a{}` | for-each over array, map keys, or string | `@x:[1,2]{!x}`, `@k:m{!k}` |
 | `!expr[,expr]` | print, space-separated, newline | `!"sum",t` |
 | `!` (bare) | print empty line | `!` |
 | `x:=expr` | declare / assign (never bare `=`) | `t:=0` |
@@ -41,18 +43,21 @@ quick reference: [CHEATSHEET.md](CHEATSHEET.md).
 |---|---|---|
 | `&&` `\|\|` `!` | and / or / not (short-circuit; `!` inside an expression is NOT) | `a&&b`, `!(!b)` prints not-b |
 | `== != < <= > >=` | comparison (strings compare by content) | `n<2`, `s<"world"` |
-| `+ - * / %` | arithmetic; `+` also string/array concat (string+number is `E203` — convert with `ts(n)`); int `/` truncates; `%` int-only | `7/2` → `3`, `"n="+ts(42)` |
+| `+ - * / %` | arithmetic; `+` also string/array concat and map merge (string+number is `E203` — convert with `ts(n)`); int `/` truncates; `%` int-only; `**` power | `7/2` → `3`, `2**10` → `1024` |
 | `-x` | unary minus | `-7/2` → `-3` |
 | `true` `false` | bool literals — **print as `sach` / `jhooth`** | `!true` → `sach` |
 | `"..."` | string, escapes `\n \t \r \\ \" \' \0` | `"a\nb"` |
-| `[1,2,3]` | array literal | `a:=[3,1,2]` |
-| `a[i]` `a[-1]` | index (negative from end, bounds-checked → JSON `R101`, exit 1) | `!a[0],a[-1]` |
-| `a[lo:hi]` | slice, Python-style, clamped, hi exclusive (arrays + strings) | `b[1:]`, `s[:2]` |
-| `\|a\|` `\|s\|` | length | `!\|a\|` |
-| `a<<v` | push onto array | `a<<4` |
-| `a[i]:=v` `a[i]+=v` `a[i]++` | index assignment | `a[0]:=9` |
+| `[1,2,3]` | array literal (nesting OK: `[[1],[2]]`) | `a:=[[1,2],[3]]` |
+| `{"k":1}` | map literal, string keys | `m:={"x":1,"y":2}` |
+| `a[i]` `a[-1]` | index (negative from end, bounds-checked → `R101`, catchable) | `!a[0],a[-1],a[0][1]` |
+| `m["k"]` | map index (missing key → `R104`, catchable; `mget` for default) | `!m["x"]` |
+| `a[lo:hi]` | slice, Python-style, clamped, hi exclusive (arrays + strings, not maps) | `b[1:]`, `s[:2]` |
+| `\|a\|` `\|s\|` `\|m\|` | length | `!\|a\|,\|m\|` |
+| `a<<v` | push onto array (chains OK) | `a<<4`, `a[0]<<4`, `p.tags<<4` |
+| `a[i]:=v` `a[i]+=v` `a[i]++` | index assignment (chains OK) | `a[0][1]:=9`, `m["x"]+=1` |
 | `Name{1,2}` | struct construction (positional, fixed arity) | `p:=Point{3,4}` |
-| `p.f` `p.f+=1` `p.f++` | field access / assignment | `!p.x` |
+| `p.f` `p.f+=1` `p.f++` | field access / assignment | `!p.x`, `a[0].x:=9` |
+| `p.name(args)` | method call | `!p.dist2()` |
 | `f(args)` | call (fixed arity, checked statically, `E202`) | `fib(n-1)` |
 | `(expr)` | grouping — parenthesize mixed `&&`/`\|\|` + comparisons | `(a&&b)\|\|c` |
 
@@ -65,16 +70,19 @@ quick reference: [CHEATSHEET.md](CHEATSHEET.md).
 | `s` | string | `as` | array of string |
 | `b` | bool | `ab` | array of bool |
 | `v` | void (function return) | `aName` | array of struct `Name` |
+| `aai` `aas` `aaName` | nested arrays (recursive `a<elem>`) | `mi` `ms` `mai` `mName` | map, string keys (recursive `m<value>`) |
 
-Annotate as `x:f:=1.5`, `a:ai:=[]` (empty literal needs the annotation or a
-later `a<<v` push to infer from). Unannotated types are inferred; int→float
-promotes. Arrays are reference types (assignment/params share); structs are
-value types (copied).
+Annotate as `x:f:=1.5`, `a:ai:=[]`, `m:mi:={}` (empty literal needs the
+annotation or a later push/assign to infer from). Unannotated types are
+inferred; int→float promotes, including inside composites (`aaf:=[[1]]`).
+Arrays and maps are reference types (assignment/params share); structs are
+value types (copied). Map iteration/print is insertion order; map `==` is
+by key, order-insensitive.
 
 ## Precedence (total, high → low)
 
-call/index/field > unary `!` `-` > `* / %` > `+ -` > `< <= > >=` >
-`== !=` > `&&` > `||`
+call/index/field > `**` (right-assoc) > unary `!` `-` > `* / %` > `+ -` >
+`< <= > >=` > `== !=` > `&&` > `||`
 
 ## Reserved names
 

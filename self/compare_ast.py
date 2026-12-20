@@ -49,6 +49,14 @@ def dump(n):
     elif k=="UnaryOp": return f"(UnaryOp {n.op} {dump(n.operand)})"
     elif k=="Call": return f"(Call {n.func}"+(" "+" ".join(dump(x) for x in n.args) if n.args else "")+")"
     elif k=="ArrayLit": return "(ArrayLit"+(" "+" ".join(dump(x) for x in n.elements) if n.elements else "")+")"
+    elif k=="MapLit":
+        kids=[]
+        for kk,vv in zip(n.keys,n.values): kids += [dump(kk),dump(vv)]
+        return "(MapLit"+(" "+" ".join(kids) if kids else "")+")"
+    elif k=="Try":
+        r="(Try (Block "+" ".join(dump(x) for x in n.body)+")"
+        if n.handler: r+=" (Block "+" ".join(dump(x) for x in n.handler)+")"
+        return r+")"
     elif k=="Index": return f"(Index {dump(n.base)} {dump(n.index)})"
     elif k=="Slice":
         flags=f"{1 if n.lo is not None else 0} {1 if n.hi is not None else 0}"

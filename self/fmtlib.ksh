@@ -37,6 +37,11 @@ r:="[";c:=nkid[n];first:=true
 ~c!=-1{?!first{r+=","};r+=fmtexpr(c,0);first:=false;c:=nnext[c]}
 ^r+"]"
 }
+?k=="MapLit"{
+r:="{";first:=true;j:=0
+~j<nkids(n){?!first{r+=","};r+=fmtexpr(kidat(n,j),0)+":"+fmtexpr(kidat(n,j+1),0);first:=false;j+=2}
+^r+"}"
+}
 ?k=="Index"{^fmtexpr(kidat(n,0),8)+"["+fmtexpr(kidat(n,1),0)+"]"}
 ?k=="Slice"{
 flags:=sp(naux[n]," ")
@@ -133,9 +138,9 @@ op:=naux[n];?op=="="{op:=":="}
 }
 ?k=="IndexAssign"{
 op:=naux[n];?op=="="{op:=":="}
-^nv[kidat(n,0)]+"["+fmtexpr(kidat(n,1),0)+"]"+op+fmtexpr(kidat(n,2),0)
+^fmtexpr(kidat(n,0),8)+"["+fmtexpr(kidat(n,1),0)+"]"+op+fmtexpr(kidat(n,2),0)
 }
-?k=="PushStmt"{^nv[kidat(n,0)]+"<<"+fmtexpr(kidat(n,1),0)}
+?k=="PushStmt"{^fmtexpr(kidat(n,0),8)+"<<"+fmtexpr(kidat(n,1),0)}
 ?k=="Print"{
 r:="!";c:=nkid[n];first:=true
 ~c!=-1{
