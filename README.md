@@ -132,6 +132,29 @@ Legacy keyword syntax (Hinglish, English, and Unicode aliases) still
 compiles for backward compatibility, but it is non-canonical; `kshana fmt`
 rewrites any alias form into the canonical symbol form.
 
+## What's new in v7.3.0
+
+Server + memory + platforms. The `kweb` router gains a thread pool
+(`krservepool(port,maxconn,workers)`, bounded channel queue,
+keep-alive per connection; handlers run concurrently) and chunked
+transfer encoding (chunked request bodies decoded with extensions/
+trailers, `krchunked()` responses, `Expect: 100-continue`,
+chunked+Content-Length rejected as a smuggling guard). Arena memory
+gains scoped reset: `memmark()`/`memreset(mark)` free whole chunks
+after a mark for bounded long-running loops, `memstat()` reports
+JSON stats, and `KSHANA_MEM_REPORT=1` prints a leak report at exit;
+`tlsset`/`tlsget` are thread-local string slots. Platforms, honestly:
+the whole compiler (`release/kshana.c`) now cross-compiles with
+`zig cc` to a Windows x86_64 PE executable and macOS x86_64/arm64
+Mach-O binaries (a real unguarded `WIFEXITED` in `kshana_capture`
+was found and fixed by the Windows build), plus a static
+aarch64-linux-musl ELF. These binaries are compile-verified only —
+not run on Windows/macOS/Android hardware. Termux packaging updated
+to v7.3.0 (`termux/kshana/build.sh`, stdlib + docs installed;
+install simulated with clang + fake PREFIX, device test pending).
+Both compilers, fixpoint intact.
+Full notes: `docs/releases/v7.3.0.md`.
+
 ## What's new in v7.2.0
 
 Performance + platform. Maps now carry an open-addressing hash index
@@ -730,18 +753,18 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 ```
 
 Every test program is compiled to a native binary and verified against its
-expected output. Latest run (v7.2.0): **8/8 legacy, 45/45 canonical,
-52/52 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
-50/50 v6.3 LSP/debugger/platform (both compilers; mingw cross-compile
-skipped, no toolchain), 70/70 v6.4 fuzz-regression/security/memory
-(both compilers), 44/44 v6.6, 41/41 v6.7, 42/42 v6.8, 44/44 v6.9,
-18/18 v7.0, 12/12 v7.1, 12/12 v7.2 hash-maps/router-TLS/typed-ORM/
-config-subsets/registry/security (both compilers, incl. real
-socket + TLS runs), lexer 114/114, expr 23/23, AST 114/114,
-fixpoint identical (Python/stage1/stage2 emit byte-identical C,
-24,997 lines), 167/167 under the self-compiler with emit-c
-byte-identical 109/109, playground 47/47 under node, version check
-clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through
+expected output. Latest run (v7.3.0): **8/8 legacy, 46/46 canonical,
+54/54 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
+50/50 v6.3 LSP/debugger/platform (both compilers), 70/70 v6.4
+fuzz-regression/security/memory (both compilers), 44/44 v6.6,
+41/41 v6.7, 42/42 v6.8, 44/44 v6.9, 18/18 v7.0, 12/12 v7.1,
+12/12 v7.2, 26/26 v7.3 arena-scope/router-pool/chunked/termux-
+simulate/cross-compile (both compilers, incl. real socket runs and
+zig-cc Windows/macOS/musl builds), lexer 117/117, expr 23/23,
+AST 117/117, fixpoint identical (Python/stage1/stage2 emit
+byte-identical C, 25,185 lines), 171/171 under the self-compiler
+with emit-c byte-identical 112/112, playground 47/47 under node,
+fuzz smoke 3,000 + 200x3 zero bugs, version check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through
 the Python compiler, 2,400 through the self-hosted compiler under
 ASan/UBSan, zero crashes/hangs; v6.6.0 smoke re-run 3,000 + 200x3,
 zero bugs. fib(35) is ~73ms on the development machine with the

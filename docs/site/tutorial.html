@@ -396,4 +396,32 @@ receive on closed channel
 <p>10. <strong>Parenthesize</strong> mixed <code>&amp;&amp;</code>/<code>||</code> with comparisons.</p>
 <p>Next: <a href="symbols.html">SYMBOLS.md</a> for the full symbol table,</p>
 <p><a href="cheatsheet.html">CHEATSHEET.md</a> for every builtin, and</p>
-<p><code>examples-real2/</code> for a file processor and a web server that actually run.</p></body></html>
+<p><code>examples-real2/</code> for a file processor and a web server that actually run.</p>
+<h2>v7.3: bounded memory + threaded server</h2>
+<p>Long-running programs (agent loops, servers) should not grow the</p>
+<p>arena forever. Mark a scope, do the work, reset:</p>
+<pre><code class="language-kshana">@round:0..99{
+m:=memmark()
+big:=&quot;&quot;
+@i:0..999{big+=rpt(&quot;data&quot;,250)}
+!&quot;round&quot;,round,&quot;freed&quot;,memreset(m)
+}
+!&quot;stats&quot;,memstat()</code></pre>
+<p>Rules: after <code>memreset(m)</code>, never use a string/array/struct that was</p>
+<p>allocated after the mark, and do not reset while other threads are</p>
+<p>allocating. <code>KSHANA_MEM_REPORT=1 kshana run prog.ksh</code> prints a JSON</p>
+<p>leak report to stderr at exit. Per-thread state:</p>
+<p><code>tlsset(&quot;user&quot;,&quot;kr&quot;)</code> / <code>tlsget(&quot;user&quot;)</code> (each <code>spn</code> thread has its</p>
+<p>own slots).</p>
+<p>The HTTP router can now serve concurrently and speak chunked</p>
+<p>transfer encoding:</p>
+<pre><code class="language-kshana">&amp;&quot;stdlib/kweb.ksh&quot;
+%Slow{tag:s}
+$Slow.handle(req:ms):s{slp(1000);^krtext(&quot;done&quot;)}
+krget(&quot;/slow&quot;,Slow{&quot;s&quot;})
+!&quot;served&quot;,krservepool(8080,-1,4)   # port, max connections, workers</code></pre>
+<p>Chunked request bodies are decoded automatically (curl</p>
+<p><code>-H &quot;Transfer-Encoding: chunked&quot;</code>), and `krchunked(200,&quot;text/plain&quot;,</p>
+<p>body)` sends a chunked response. Handlers run on worker threads, so</p>
+<p>shared handler state needs <code>lnew</code>/<code>lock</code>. Full example:</p>
+<p><code>examples/router_pool.ksh</code>; memory demo: <code>examples/v73.ksh</code>.</p></body></html>

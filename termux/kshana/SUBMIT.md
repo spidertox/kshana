@@ -1,6 +1,13 @@
 # KSHANA ko Termux packages mein submit karna — guide
 
-Status: **taiyaar hai, submit NAHI kiya gaya.** Yeh folder
+Status: **v7.3.0 ke liye taiyaar hai, submit NAHI kiya gaya.**
+Phase L verification (2026-12-20): `release/kshana.c` zig cc se
+`aarch64-linux-musl` target par cross-compile hua (static ELF;
+zig 0.17 android/bionic libc nahi deta, isliye yeh Termux proof
+nahi hai — Termux build device par clang se hoga), aur
+`install.sh` clang + fake Termux PREFIX ke saath simulate karke
+fib(20)=6765 verify hua (`tests-symbol/run_v73_tests.py`). Asli
+device test abhi bhi baaki hai — cross-compile device test nahi hai. Yeh folder
 (`build.sh`) termux-packages style mein hai; neeche ke steps user ko
 khud karne hain, kyunki PR user ke GitHub account se jayega aur
 maintainer bhi wahi hoga.
@@ -10,11 +17,11 @@ maintainer bhi wahi hoga.
 1. **Release tag banao.** `build.sh` tarball
    `https://github.com/spidertox/kshana/archive/refs/tags/v<VERSION>.tar.gz`
    se leta hai, isliye repo mein usi version ka tag hona chahiye
-   (abhi `TERMUX_PKG_VERSION=6.0.0` likha hai — jo tag banao, wahi
+   (abhi `TERMUX_PKG_VERSION=7.3.0` likha hai — jo tag banao, wahi
    version yahan rakho).
 2. **SHA256 bharo.** Tag banne ke baad:
    ```bash
-   curl -L https://github.com/spidertox/kshana/archive/refs/tags/v6.0.0.tar.gz -o kshana.tar.gz
+   curl -L https://github.com/spidertox/kshana/archive/refs/tags/v7.3.0.tar.gz -o kshana.tar.gz
    sha256sum kshana.tar.gz
    ```
    Yeh hash `build.sh` mein `REPLACE_WITH_SHA256_OF_RELEASE_TARBALL`

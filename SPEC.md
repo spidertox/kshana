@@ -1,4 +1,4 @@
-# Kshana Language Specification v7.2
+# Kshana Language Specification v7.3
 
 **KSHANA is a programming language designed exclusively for AI coding agents.**
 Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):
@@ -267,6 +267,8 @@ New builtins:
 
 The runtime arena is a bump allocator over 1MB chunks; allocations are
 freed at process exit.
+
+v7.3 scoped reset: `memmark():i` records the arena position (handle, -1 if the 64-mark table is full); `memreset(mark):i` frees whole chunks allocated after the mark, rewinds the bump pointer, and returns freed bytes (-1 for an invalid/consumed mark; resetting a mark invalidates marks taken after it). Contract: no live arena pointer from after the mark may be used after reset, and no other thread may allocate or hold arena pointers across the reset. Array backing buffers (malloc/realloc growth) are not arena memory and are not reclaimed. `memstat():s` returns JSON `{allocs,live_bytes,chunks,peak_chunks,resets,freed_bytes}`; `KSHANA_MEM_REPORT=1` prints `{"kshana_mem":{...}}` to stderr at exit (leak report). `tlsset(key,value):b` / `tlsget(key):s` are 32 thread-local string slots per thread.
 
 ## 8. v5.1 additions — agent standard library
 

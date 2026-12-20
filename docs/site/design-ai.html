@@ -289,4 +289,27 @@ h1,h2,h3{color:#16213e}
 <p>certificates by default (breaking; <code>tlsconnecti</code> = explicit</p>
 <p>insecure). <code>sortcmp</code> is a stable merge sort. <code>stdlib/kbig.ksh</code> adds</p>
 <p>pure-KSHANA bigint (add/sub/mul/cmp/pow/fact; no division yet).</p>
-<p>Full semantics: SPEC.md section 18.</p></body></html>
+<p>Full semantics: SPEC.md section 18.</p>
+<h2>v7.3 additions (arena scope, thread-local, router pool)</h2>
+<ul>
+<li><code>memmark():i</code> / <code>memreset(mark):i</code> / <code>memstat():s</code>: scoped arena</li>
+</ul>
+<p>  reclamation for long-running agent loops. Reset frees whole chunks</p>
+<p>  after the mark; pointers allocated after the mark must not be used</p>
+<p>  afterwards, and no other thread may allocate across a reset.</p>
+<p>  Array backing buffers are not reclaimed. <code>KSHANA_MEM_REPORT=1</code></p>
+<p>  prints a JSON leak report to stderr at exit.</p>
+<ul>
+<li><code>tlsset(key,value):b</code> / <code>tlsget(key):s</code>: 32 thread-local string</li>
+</ul>
+<p>  slots per thread (request-scoped state in threaded servers).</p>
+<ul>
+<li><code>kweb</code> router: <code>krservepool(port,maxconn,workers)</code> thread pool</li>
+</ul>
+<p>  (maxconn counts connections; handlers concurrent, guard shared</p>
+<p>  state with locks), chunked request decode + <code>krchunked()</code> response,</p>
+<p>  100-continue, chunked+Content-Length rejected (400).</p>
+<ul>
+<li>Platforms: <code>release/kshana.c</code> cross-compiles via zig cc to Windows</li>
+</ul>
+<p>  PE and macOS Mach-O (compile-verified only, not run on target OS).</p></body></html>

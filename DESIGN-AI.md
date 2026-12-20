@@ -301,3 +301,21 @@ certificates by default (breaking; `tlsconnecti` = explicit
 insecure). `sortcmp` is a stable merge sort. `stdlib/kbig.ksh` adds
 pure-KSHANA bigint (add/sub/mul/cmp/pow/fact; no division yet).
 Full semantics: SPEC.md section 18.
+
+
+## v7.3 additions (arena scope, thread-local, router pool)
+
+- `memmark():i` / `memreset(mark):i` / `memstat():s`: scoped arena
+  reclamation for long-running agent loops. Reset frees whole chunks
+  after the mark; pointers allocated after the mark must not be used
+  afterwards, and no other thread may allocate across a reset.
+  Array backing buffers are not reclaimed. `KSHANA_MEM_REPORT=1`
+  prints a JSON leak report to stderr at exit.
+- `tlsset(key,value):b` / `tlsget(key):s`: 32 thread-local string
+  slots per thread (request-scoped state in threaded servers).
+- `kweb` router: `krservepool(port,maxconn,workers)` thread pool
+  (maxconn counts connections; handlers concurrent, guard shared
+  state with locks), chunked request decode + `krchunked()` response,
+  100-continue, chunked+Content-Length rejected (400).
+- Platforms: `release/kshana.c` cross-compiles via zig cc to Windows
+  PE and macOS Mach-O (compile-verified only, not run on target OS).

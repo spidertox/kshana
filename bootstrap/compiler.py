@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-VERSION = "7.2.0"
+VERSION = "7.3.0"
 # Deeply nested (but valid) programs recurse in parser/analyzer/codegen;
 # CPython frames are heap-allocated, so a generous limit is safe and
 # matches the self-hosted compiler, which handles thousands of levels.
@@ -139,7 +139,10 @@ BUILTINS = {"abs": (1, 1), "min": (2, 2), "max": (2, 2), "sqrt": (1, 1),
             "tlsport": (1, 1), "tlserr": (0, 0),
             "sqlopen": (1, 1), "sqlexec": (2, 2), "sqlquery": (2, 2),
             "sqlexecp": (3, 3), "sqlqueryp": (3, 3),
-            "sqlclose": (1, 1), "sqlerr": (0, 0)}
+            "sqlclose": (1, 1), "sqlerr": (0, 0),
+            # v7.3: arena scope/stats + thread-local slots
+            "memmark": (0, 0), "memreset": (1, 1), "memstat": (0, 0),
+            "tlsset": (2, 2), "tlsget": (1, 1)}
 # Math constants (predefined float names, shadowable): pi, tau, eu.
 CONSTANTS = {"pi": "3.141592653589793", "tau": "6.283185307179586",
              "eu": "2.718281828459045"}
@@ -2169,7 +2172,7 @@ class Analyzer:
                     "home", "tmpd", "exe", "hhead", "sha256", "md5", "b64e",
                     "b64d", "hex", "unhex", "uuid", "ex", "padl", "padr",
                     "rpt", "hgeth", "hposth", "rln", "rdb", "chrecvs",
-                    "tcprecv", "tcperr", "uat", "uchr", "uslice", "awaits",
+                    "tcprecv", "tcperr", "uat", "uchr", "uslice", "awaits", "memstat", "tlsget",
                     "futsrace", "hreq", "tlsrecv", "tlserr", "sqlerr"):
             return "string"
         if name in ("rdi", "ti", "len", "ord", "sys", "pid", "hcode", "now",
@@ -2179,7 +2182,7 @@ class Analyzer:
                     "tcpsend", "tcpport", "ulen", "ucode", "await",
                     "futrace", "tlslisten", "tlsaccept", "tlsacceptt",
                     "tlsconnect", "tlsconnectv", "tlsconnecti", "tlssend", "tlsport",
-                    "sqlopen"):
+                    "sqlopen", "memmark", "memreset"):
             return "int"
         if name in ("tf", "jnum", "clock", "rnd"):
             return "float"
@@ -2187,7 +2190,7 @@ class Analyzer:
                     "aln", "spc", "js", "rxm", "mkd", "rm", "cp", "mv", "isd",
                     "tty", "mhas", "mdel", "ltry", "chsendt", "chsendts",
                     "hush", "tcpclose", "uvalid", "futdone", "assert", "assertm",
-                    "tlsclose", "sqlexec", "sqlexecp", "sqlclose"):
+                    "tlsclose", "sqlexec", "sqlexecp", "sqlclose", "tlsset"):
             return "bool"
         if name in ("fr", "fe", "up", "lo", "tr", "rep"):
             return "string"
@@ -2509,6 +2512,24 @@ class Analyzer:
             need(arg_t == ["int", "string"], "jgeth(handle, path) chahiye")
         elif name == "jfree":
             need(arg_t == ["int"], "jfree(handle) chahiye")
+        elif name == "memreset":
+            need(arg_t == ["int"], "memreset(mark) chahiye")
+        elif name == "tlsset":
+            need(arg_t == ["string", "string"], "tlsset(key, value) chahiye")
+        elif name == "tlsget":
+            need(arg_t == ["string"], "tlsget(key) chahiye")
+        elif name == "memreset":
+            need(arg_t == ["int"], "memreset(mark) chahiye")
+        elif name == "tlsset":
+            need(arg_t == ["string", "string"], "tlsset(key, value) chahiye")
+        elif name == "tlsget":
+            need(arg_t == ["string"], "tlsget(key) chahiye")
+        elif name == "memreset":
+            need(arg_t == ["int"], "memreset(mark) chahiye")
+        elif name == "tlsset":
+            need(arg_t == ["string", "string"], "tlsset(key, value) chahiye")
+        elif name == "tlsget":
+            need(arg_t == ["string"], "tlsget(key) chahiye")
         elif name == "sum":
             need(arg_t[0] in ("ai", "af"), "ai/af array chahiye")
         elif name == "sp":
@@ -3437,6 +3458,11 @@ class CodeGen:
         e('static char *kshana_rt_chunk = NULL; static size_t kshana_rt_chunk_left = 0;')
         e('static void **kshana_rt_chunks = NULL; static size_t kshana_rt_nchunks = 0; static size_t kshana_rt_chunks_cap = 0;')
         e('static pthread_mutex_t kshana_rt_alloc_mu = PTHREAD_MUTEX_INITIALIZER;')
+        e('static long long kshana_rt_allocs = 0;')
+        e('static long long kshana_rt_live_bytes = 0;')
+        e('static long long kshana_rt_peak_chunks = 0;')
+        e('static long long kshana_rt_resets = 0;')
+        e('static long long kshana_rt_freed_bytes = 0;')
         e('static void kshana_oom(void) {')
         e('fprintf(stderr, "{\\"ok\\":false,\\"error\\":{\\"code\\":\\"R102\\",\\"message\\":\\"out of memory\\"}}\\n");', 1)
         e('exit(1);', 1)
@@ -3445,11 +3471,13 @@ class CodeGen:
         e('if (n > (size_t)-1 / 2) kshana_oom();', 1)
         e('pthread_mutex_lock(&kshana_rt_alloc_mu);', 1)
         e('size_t need = ((n ? n : 1) + 31) & ~(size_t)15;', 1)
+        e('kshana_rt_allocs++; kshana_rt_live_bytes += (long long)need;', 1)
         e('if (need > kshana_rt_chunk_left) {', 1)
         e('size_t cs = need > 1048576 ? need : 1048576;', 2)
         e('kshana_rt_chunk = (char *)malloc(cs); if (!kshana_rt_chunk) kshana_oom();', 2)
         e('if (kshana_rt_nchunks == kshana_rt_chunks_cap) { kshana_rt_chunks_cap = kshana_rt_chunks_cap ? kshana_rt_chunks_cap * 2 : 64; kshana_rt_chunks = (void **)realloc(kshana_rt_chunks, sizeof(void *) * kshana_rt_chunks_cap); if (!kshana_rt_chunks) kshana_oom(); }', 2)
         e('kshana_rt_chunks[kshana_rt_nchunks++] = kshana_rt_chunk; kshana_rt_chunk_left = cs;', 2)
+        e('if ((long long)kshana_rt_nchunks > kshana_rt_peak_chunks) kshana_rt_peak_chunks = (long long)kshana_rt_nchunks;', 2)
         e('}', 1)
         e('char *raw = kshana_rt_chunk; kshana_rt_chunk += need; kshana_rt_chunk_left -= need;', 1)
         e('*(size_t *)raw = n; if (zero) memset(raw + 16, 0, n);', 1)
@@ -3480,6 +3508,82 @@ class CodeGen:
         e('static void kshana_arena_free(void) {')
         e('for (size_t k = 0; k < kshana_rt_nchunks; k++) free(kshana_rt_chunks[k]);', 1)
         e('free(kshana_rt_chunks); kshana_rt_chunks = NULL; kshana_rt_nchunks = 0; kshana_rt_chunk = NULL; kshana_rt_chunk_left = 0;', 1)
+        e('}')
+        e('/* Arena scoped reset + stats (v7.3): memmark()/memreset() roll the')
+        e('   arena back to a mark, freeing whole chunks allocated after it.')
+        e('   Caller contract: no live arena pointer from after the mark may be')
+        e('   used after reset, and no other thread may allocate or hold arena')
+        e('   pointers across the reset. Array backing buffers (malloc/realloc)')
+        e('   are not arena memory and are not reclaimed by reset. */')
+        e('typedef struct { int used; long long seq; size_t nchunks; char *chunk; size_t left; long long live; } kshana_mark;')
+        e('static kshana_mark kshana_marks[64];')
+        e('static long long kshana_mark_seq = 0;')
+        e('static long long kshana_memmark(void) {')
+        e('    pthread_mutex_lock(&kshana_rt_alloc_mu);')
+        e('    long long h = -1;')
+        e('    for (int k = 0; k < 64; k++) if (!kshana_marks[k].used) {')
+        e('        kshana_marks[k].used = 1; kshana_marks[k].seq = ++kshana_mark_seq;')
+        e('        kshana_marks[k].nchunks = kshana_rt_nchunks;')
+        e('        kshana_marks[k].chunk = kshana_rt_chunk;')
+        e('        kshana_marks[k].left = kshana_rt_chunk_left;')
+        e('        kshana_marks[k].live = kshana_rt_live_bytes;')
+        e('        h = k + 1; break;')
+        e('    }')
+        e('    pthread_mutex_unlock(&kshana_rt_alloc_mu);')
+        e('    return h;')
+        e('}')
+        e('static long long kshana_memreset(long long h) {')
+        e('    if (kshana_hush_flag) return 0;')
+        e('    if (h < 1 || h > 64) return -1;')
+        e('    pthread_mutex_lock(&kshana_rt_alloc_mu);')
+        e('    kshana_mark *m = &kshana_marks[h - 1];')
+        e('    if (!m->used) { pthread_mutex_unlock(&kshana_rt_alloc_mu); return -1; }')
+        e('    long long freed = kshana_rt_live_bytes - m->live;')
+        e('    if (freed < 0) freed = 0;')
+        e('    for (size_t k = m->nchunks; k < kshana_rt_nchunks; k++) free(kshana_rt_chunks[k]);')
+        e('    kshana_rt_nchunks = m->nchunks;')
+        e('    kshana_rt_chunk = m->chunk;')
+        e('    kshana_rt_chunk_left = m->left;')
+        e('    kshana_rt_live_bytes = m->live;')
+        e('    kshana_rt_resets++;')
+        e('    kshana_rt_freed_bytes += freed;')
+        e('    for (int k = 0; k < 64; k++)')
+        e('        if (kshana_marks[k].used && kshana_marks[k].seq >= m->seq) kshana_marks[k].used = 0;')
+        e('    pthread_mutex_unlock(&kshana_rt_alloc_mu);')
+        e('    return freed;')
+        e('}')
+        e('static const char *kshana_memstat(void) {')
+        e('    pthread_mutex_lock(&kshana_rt_alloc_mu);')
+        e('    long long allocs = kshana_rt_allocs, live = kshana_rt_live_bytes;')
+        e('    long long chunks = (long long)kshana_rt_nchunks, peak = kshana_rt_peak_chunks;')
+        e('    long long resets = kshana_rt_resets, freed = kshana_rt_freed_bytes;')
+        e('    pthread_mutex_unlock(&kshana_rt_alloc_mu);')
+        e('    char *r = (char *)kshana_alloc_raw(256);')
+        e('    snprintf(r, 256, "{\\"allocs\\":%lld,\\"live_bytes\\":%lld,\\"chunks\\":%lld,\\"peak_chunks\\":%lld,\\"resets\\":%lld,\\"freed_bytes\\":%lld}", allocs, live, chunks, peak, resets, freed);')
+        e('    return r;')
+        e('}')
+        e('static void kshana_mem_report(void) {')
+        e('    fprintf(stderr, "{\\"kshana_mem\\":%s}\\n", kshana_memstat());')
+        e('}')
+        e('/* Thread-local string slots (v7.3): tlsset/tlsget, 32 keys per thread.')
+        e('   Values are stored by pointer (arena strings live until reset/exit). */')
+        e('static _Thread_local const char *kshana_tls_keys[32];')
+        e('static _Thread_local const char *kshana_tls_vals[32];')
+        e('static int kshana_tlsset(const char *key, const char *val) {')
+        e('    int slot = -1;')
+        e('    for (int k = 0; k < 32; k++) {')
+        e('        if (kshana_tls_keys[k] && strcmp(kshana_tls_keys[k], key) == 0) { slot = k; break; }')
+        e('        if (!kshana_tls_keys[k] && slot < 0) slot = k;')
+        e('    }')
+        e('    if (slot < 0) return 0;')
+        e('    kshana_tls_keys[slot] = key; kshana_tls_vals[slot] = val;')
+        e('    return 1;')
+        e('}')
+        e('static const char *kshana_tlsget(const char *key) {')
+        e('    for (int k = 0; k < 32; k++)')
+        e('        if (kshana_tls_keys[k] && strcmp(kshana_tls_keys[k], key) == 0)')
+        e('            return kshana_tls_vals[k] ? kshana_tls_vals[k] : "";')
+        e('    return "";')
         e('}')
         e("static void kshana_rt_error(const char *code, const char *msg, int line);")
         e("static void kshana_oob(long long idx, long long len, int line) {")
@@ -4120,8 +4224,12 @@ class CodeGen:
         e('    while ((got = fread(tmp, 1, sizeof(tmp), f)) > 0) kshana_sb_putn(&b, tmp, got);')
         e('    int r = pclose(f);')
         e('    if (r == -1) *code = -1;')
+        e('#ifdef _WIN32')
+        e('    else *code = r; /* _pclose returns the exit code directly */')
+        e('#else')
         e('    else if (WIFEXITED(r)) *code = WEXITSTATUS(r);')
         e('    else *code = 128 + WTERMSIG(r);')
+        e('#endif')
         e('    return kshana_sb_done(&b);')
         e('}')
         e('static const char *kshana_sh(const char *cmd) {')
@@ -7488,6 +7596,7 @@ class CodeGen:
         self.emit("int main(int argc, char **argv) {")
         self.emit("kshana_rt_argc = argc; kshana_rt_argv = argv;", 1)
         self.emit("atexit(kshana_arena_free);", 1)
+        self.emit('if (getenv("KSHANA_MEM_REPORT")) atexit(kshana_mem_report);', 1)
         self.emit("kshana_fn_table = kshana_fn_table_data;", 1)
         self.emit("kshana_fn_count = (int)(sizeof(kshana_fn_table_data) / "
                   "sizeof(kshana_fn_table_data[0]));", 1)
@@ -8243,10 +8352,11 @@ class CodeGen:
         if name == "hush":
             return f"kshana_sethush({args[0]})"
         if name in ("tcplisten", "tcpaccept", "tcpclose", "tcpport",
-                    "tcperr", "ulen", "uvalid", "uchr", "await", "futdone"):
+                    "tcperr", "ulen", "uvalid", "uchr", "await", "futdone",
+                    "memmark", "memreset", "memstat", "tlsget"):
             return f"kshana_{name}({', '.join(args)})"
         if name in ("tcpacceptt", "tcpconnect", "tcpsend", "tcprecv",
-                    "uat", "ucode", "awaitt"):
+                    "uat", "ucode", "awaitt", "tlsset"):
             return f"kshana_{name}({args[0]}, {args[1]})"
         if name == "uslice":
             return f"kshana_uslice({args[0]}, {args[1]}, {args[2]})"
@@ -9790,6 +9900,11 @@ LSP_BUILTIN_DOCS = [
     ('sqlqueryp', 'sqlqueryp(db,sql,params:as):as — query with ? param binding'),
     ('sqlclose', 'sqlclose(db):b — close SQLite db'),
     ('sqlerr', 'sqlerr():s — last SQLite error, "" when ok'),
+    ('memmark', 'memmark():i — arena mark handle for scoped reset, -1 if table full'),
+    ('memreset', 'memreset(mark):i — free arena chunks after mark, freed bytes or -1 (no live pointers from after mark!)'),
+    ('memstat', 'memstat():s — arena stats JSON (allocs/live_bytes/chunks/peak_chunks/resets/freed_bytes)'),
+    ('tlsset', 'tlsset(key,value):b — thread-local string slot (32 keys/thread)'),
+    ('tlsget', 'tlsget(key):s — thread-local string slot, "" if unset'),
 ]
 
 # --------------------------------------------------------------------------

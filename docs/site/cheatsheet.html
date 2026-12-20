@@ -9,7 +9,7 @@ table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
 nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
 h1,h2,h3{color:#16213e}
 </style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>KSHANA Cheatsheet (one page)</h1>
-<p>Canonical syntax, v7.2.0 — for AI agents generating KSHANA.</p>
+<p>Canonical syntax, v7.3.0 — for AI agents generating KSHANA.</p>
 <p>Symbols in depth: <a href="symbols.html">SYMBOLS.md</a> · Learn it: <a href="tutorial.html">TUTORIAL.md</a> ·</p>
 <p>Full spec: <code>SPEC.md</code> in the repo (github.com/spidertox/kshana).</p>
 <pre><code class="language-kshana">$fib(n){?n&lt;2{^n}^fib(n-1)+fib(n-2)}t:=0;@i:1..10{t+=fib(i)}!t</code></pre>
@@ -130,6 +130,8 @@ tasks:aTask:=[Task{&quot;a&quot;,true}]   # array of structs
 <tr><th>Sort/JSON handle</th><th><code>sorted(a)</code> copy (ai/af/as/ab) <code>sortcmp(a,cmp)</code> in-place stable merge sort <code>$cmp(x,y):i</code> returns a; <code>jparse(json):i</code> handle <code>jgeth(h,path):s</code> <code>jfree(h):b</code></th></tr>
 <tr><th>UTF-8</th><th><code>ulen(s):i</code> codepoints (not bytes) <code>uat(s,i):s</code> <code>ucode(s,i):i</code> (-1 OOB) <code>uchr(cp):s</code> <code>uslice(s,lo,hi):s</code> <code>uvalid(s):b</code> — Hindi text counts correctly</th></tr>
 <tr><th>Dry-run</th><th><code>hush(b):b</code> suppress <code>!</code>/<code>out</code>/<code>err</code> + side-effect builtins no-op; returns previous (REPL replay uses it)</th></tr>
+<tr><th>Memory</th><th><code>memmark():i</code> arena mark · <code>memreset(mark):i</code> free chunks after mark, freed bytes/-1 (no live pointers from after the mark, no concurrent allocators) · <code>memstat():s</code> JSON stats; <code>KSHANA_MEM_REPORT=1</code> prints leak report JSON to stderr at exit</th></tr>
+<tr><th>Thread-local</th><th><code>tlsset(key,value):b</code> <code>tlsget(key):s</code> — 32 string slots per thread, <code>&quot;&quot;</code> if unset</th></tr>
 </table>
 <p><strong>Error-as-value:</strong> file/JSON/HTTP/regex/path builtins never throw — failure</p>
 <p>returns <code>&quot;&quot;</code>/<code>0</code>/<code>false</code>/<code>[]</code> and <code>fe()</code> holds the message. Branch on it:</p>
@@ -163,14 +165,20 @@ n:=kjparse(&quot;{\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&q
 <p>router (<code>krget/krpost/krroute(pattern,handler)</code>, <code>:param</code>/<code>*</code></p>
 <p>patterns, <code>KHandler</code>/<code>KBefore</code>/<code>KAfter</code> interface middleware,</p>
 <p><code>krserve(port,maxreq)</code> keep-alive, `krservetls(port,cert,key,</p>
-<p>maxreq)<code>, </code>krhandle(...)<code> pure dispatch, </code>krtext/krjson/krresp`);</p>
+<p>maxreq)<code>, v7.3 thread pool </code>krservepool(port,maxconn,workers)`</p>
+<p>(+<code>krservepoolfd/krservetlspool/krservetlspoolfd</code>; maxconn counts</p>
+<p>connections, handlers run concurrently — thread-safe state is</p>
+<p>yours), chunked request bodies decoded + `krchunked(code,ctype,</p>
+<p>body)<code> chunked response, </code>Expect: 100-continue` answered,</p>
+<p><code>krhandle(...)</code> pure dispatch, <code>krtext/krjson/krresp</code>);</p>
 <p><code>korm</code> query builder + ORM-lite (`kqselect/kqwhere/kqorder/kqlimit/</p>
 <p>kqrun<code>, </code>kormtable/korminsert/kormfind/kormall/kormupdate/</p>
 <p>kormdelete/kormcount<code>, v7.2 typed </code>kormtable2/kormtypes/kormgeti/</p>
 <p>kormgetf/kormgetb<code>; values </code>?`-bound, identifiers validated).</p>
 <p>Packages: <code>kshana publish</code> + <code>kshana graph [--dot|--json]</code>, hosted</p>
 <p>git registry (<code>docs/REGISTRY.md</code>).</p>
-<p>Demo: <code>examples/v72.ksh</code>, server: <code>examples/router.ksh</code>.</p>
+<p>Demo: <code>examples/v73.ksh</code>, servers: <code>examples/router.ksh</code>,</p>
+<p><code>examples/router_pool.ksh</code> (pool + chunked).</p>
 <p>Details: <code>docs/RUNTIME-KSHANA.md</code>.</p>
 <h2>Errors (stable codes, <code>--json-errors</code> for repair loops)</h2>
 <p><code>E100</code> lex · <code>E101</code> indent · <code>E102</code> string · <code>E103</code> syntax · <code>E104</code></p>
@@ -185,7 +193,7 @@ n:=kjparse(&quot;{\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&q
 <p>catchable with <code>??{ }:{ }</code> and always carry a <code>&quot;stack&quot;</code> in JSON.</p>
 <p>Warnings: <code>W201</code> unused var · <code>W202</code> unused function · <code>W203</code> missing return ·</p>
 <p><code>W204</code> unreachable · <code>W205</code> shadows global.</p>
-<h2>Honest limitations (v7.2.0)</h2>
+<h2>Honest limitations (v7.3.0)</h2>
 <p>No classes/class inheritance (embedding + interfaces instead) or</p>
 <p>lambdas. Sockets are TCP/text only (POSIX; Windows stubs return -1 +</p>
 <p><code>tcperr()</code>), bool prints <code>true</code>/<code>false</code> (<code>sach</code>/<code>jhooth</code> input still accepted);</p>
@@ -207,9 +215,10 @@ n:=kjparse(&quot;{\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&q
 <p>fixed-offset only (no tz database/DST); TOML/YAML are subsets (no</p>
 <p>YAML tags/complex keys/multi-doc, see <code>stdlib/kconf.ksh</code> header);</p>
 <p>XML has no DTD validation (declared entities are not expanded) and</p>
-<p>its parser is not reentrant; the router is single-threaded,</p>
-<p>Content-Length bodies only (no chunked), keep-alive capped at 100</p>
-<p>requests/connection; ORM tab/newline in values cannot round-trip. Coverage is</p>
+<p>its parser is not reentrant; the router pool runs handlers</p>
+<p>concurrently (shared handler state needs your locks), keep-alive</p>
+<p>capped at 100 requests/connection, no HTTP/2 or streaming response</p>
+<p>API; ORM tab/newline in values cannot round-trip. Coverage is</p>
 <p>statement-line, not branch; profiling is inclusive time (recursion</p>
 <p>accumulates, <code>exit()</code> may omit main total). Interface signature match</p>
 <p>is exact types; no conversion between different interfaces. Maps have</p>
@@ -217,8 +226,11 @@ n:=kjparse(&quot;{\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&q
 <p>(no struct channels — serialize); lock/channel handles are plain ints</p>
 <p>(max 256 each),</p>
 <p>and multi-lock ordering deadlock can still block (<code>ltry</code>/timed channel ops</p>
-<p>are the escape hatch). Arena memory freed at exit — no per-object free,</p>
-<p>so long-running processes grow. Core string ops are byte/ASCII;</p>
+<p>are the escape hatch). Arena memory is freed at exit, or scoped</p>
+<p>with <code>memmark</code>/<code>memreset</code> (whole chunks after the mark; array</p>
+<p>backing buffers are malloc/realloc and are NOT reclaimed by reset;</p>
+<p>reset with live pointers from after the mark is use-after-free —</p>
+<p>the contract is yours, there is no GC). Core string ops are byte/ASCII;</p>
 <p><code>ulen/uat/ucode/uchr/uslice/uvalid</code> are the UTF-8 codepoint layer.</p>
 <p>Integer overflow wraps; division by zero is structured <code>R103</code>.</p>
 <p><code>jget</code> re-validates the whole document per call; keys with a literal <code>.</code></p>

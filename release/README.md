@@ -13,9 +13,26 @@ Build the native compiler with any C compiler — no Python anywhere:
 cc -O2 -std=c11 -w -fno-omit-frame-pointer release/kshana.c -o kshana-bin -lm -pthread
 ```
 
-Verified: the resulting binary (671,392 bytes, linux-x86_64, v7.2.0) compiles and runs
+Verified: the resulting binary (683,856 bytes, linux-x86_64, v7.3.0) compiles and runs
 KSHANA programs with `python3` absent from `PATH`, and recompiling
-`self/cli.ksh` with it emits byte-identical C (bootstrap fixpoint).
+`self/cli.ksh` with it emits byte-identical C (bootstrap fixpoint,
+25,185 lines).
+
+Cross-compile (v7.3, zig cc, compile-verified only — not run on the
+target OS): Windows x86_64 PE, macOS x86_64/arm64 Mach-O, and static
+aarch64-linux-musl ELF all build from this same `kshana.c`:
+
+```bash
+zig cc -target x86_64-windows-gnu -O2 -std=c11 -w -fno-omit-frame-pointer release/kshana.c -o kshana.exe -lm
+zig cc -target x86_64-macos-none   -O2 -std=c11 -w -fno-omit-frame-pointer release/kshana.c -o kshana-macos -lm
+zig cc -target aarch64-macos-none  -O2 -std=c11 -w -fno-omit-frame-pointer release/kshana.c -o kshana-macos-arm -lm
+zig cc -target aarch64-linux-musl  -O2 -std=c11 -w -fno-omit-frame-pointer release/kshana.c -o kshana-aarch64 -lm
+```
+
+Windows notes: sockets/TLS/SQLite/regex builtins are stubs or need
+winpthreads + MSYS2-style shell quoting for CLI subprocess paths;
+MSVC is unsupported. macOS: POSIX paths should work but are untested
+on real hardware.
 
 Regenerate this file after compiler changes:
 

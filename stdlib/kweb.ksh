@@ -1,4 +1,4 @@
-# kweb.ksh — HTTP router framework on the socket server (v7.2.0).
+# kweb.ksh — HTTP router framework on the socket server (v7.3.0).
 # Import:  &"stdlib/kweb.ksh"          (path relative to your file)
 # Handlers are structs implementing KHandler (no lambdas in KSHANA,
 # interfaces are the callback mechanism). Middleware: KBefore runs
@@ -16,6 +16,22 @@
 #                          returns served count, -1 if listen failed
 #   krservetls(port,cert,key,maxreq):i   same over TLS (libssl dlopen)
 #   krservetlsfd(srv,maxreq):i           TLS on a bound tlslisten handle
+#   krservepool(port,maxconn,workers):i  thread-pool server (v7.3):
+#                          workers (1..64) pull connections from a
+#                          bounded channel queue; maxconn counts
+#                          CONNECTIONS accepted (<0 = forever), each
+#                          connection keep-alive up to 100 requests.
+#                          krservepoolfd(srv,...) / krservetlspool /
+#                          krservetlspoolfd variants. Handlers and
+#                          middleware run concurrently: registration
+#                          must finish before serving, and handler
+#                          state must be thread-safe (lnew/lock).
+# Chunked transfer (v7.3): request bodies with
+# Transfer-Encoding: chunked are decoded (extensions + trailers
+# accepted, kr_maxbody cap -> 413, bad chunk -> 400, chunked +
+# Content-Length together -> 400 smuggling guard). Expect:
+# 100-continue is answered before the body is read.
+# krchunked(code,ctype,body) builds a chunked-encoded response.
 # Keep-alive: HTTP/1.1 default on (Connection: close to opt out),
 # HTTP/1.0 default off (Connection: keep-alive to opt in); max 100
 # requests/connection, pipelined bytes carry over. kr_maxbody caps
@@ -28,8 +44,8 @@
 # q:<query-param> (URL-decoded), plus path params by name.
 # Responses: krresp(code,ctype,body) krtext(body) krhtml(body)
 #            krjson(body) krnotfound() krredirect(url)
-# Limits: no chunked bodies (Content-Length only), text bodies
-# (no NUL), single-threaded accept loop, header block <= 64 KiB.
+# Limits: text bodies (no NUL), header block <= 64 KiB, no HTTP/2,
+# no streaming response API (krchunked encodes a complete body).
 
 %%KHandler{handle(req:ms):s}
 %%KBefore{before(req:ms):s}
@@ -40,7 +56,7 @@ kr_patterns:as:=[]
 kr_handlers:aKHandler:=[]
 kr_befores:aKBefore:=[]
 kr_afters:aKAfter:=[]
-kr_conn:s:="close"
+kr_queue:i:=-1
 kr_maxbody:i:=1048576
 
 $krroute(method:s,pattern:s,h:KHandler):i{
@@ -75,8 +91,13 @@ kr_patterns:as:=[]
 kr_handlers:aKHandler:=[]
 kr_befores:aKBefore:=[]
 kr_afters:aKAfter:=[]
-kr_conn:s:="close"
+tlsset("kr_conn","close")
 kr_maxbody:i:=1048576
+}
+$krconn():s{
+c:=tlsget("kr_conn")
+?c==""{^"close"}
+^c
 }
 $krstatus(code:i):s{
 ?=code{
@@ -96,14 +117,33 @@ $krstatus(code:i):s{
 }
 $krcleanhdr(v:s):s{^rep(rep(v,"\r",""),"\n","")}
 $krresp(code:i,ctype:s,body:s):s{
-^"HTTP/1.1 "+ts(code)+" "+krstatus(code)+"\r\nContent-Type: "+krcleanhdr(ctype)+"\r\nContent-Length: "+ts(|body|)+"\r\nConnection: "+kr_conn+"\r\n\r\n"+body
+^"HTTP/1.1 "+ts(code)+" "+krstatus(code)+"\r\nContent-Type: "+krcleanhdr(ctype)+"\r\nContent-Length: "+ts(|body|)+"\r\nConnection: "+krconn()+"\r\n\r\n"+body
 }
 $krtext(body:s):s{^krresp(200,"text/plain; charset=utf-8",body)}
 $krhtml(body:s):s{^krresp(200,"text/html; charset=utf-8",body)}
 $krjson(body:s):s{^krresp(200,"application/json",body)}
 $krnotfound():s{^krresp(404,"text/plain; charset=utf-8","404 not found")}
 $krredirect(url:s):s{
-^"HTTP/1.1 302 Found\r\nLocation: "+krcleanhdr(url)+"\r\nContent-Length: 0\r\nConnection: "+kr_conn+"\r\n\r\n"
+^"HTTP/1.1 302 Found\r\nLocation: "+krcleanhdr(url)+"\r\nContent-Length: 0\r\nConnection: "+krconn()+"\r\n\r\n"
+}
+$krchunked(code:i,ctype:s,body:s):s{
+out:="HTTP/1.1 "+ts(code)+" "+krstatus(code)+"\r\nContent-Type: "+krcleanhdr(ctype)+"\r\nTransfer-Encoding: chunked\r\nConnection: "+krconn()+"\r\n\r\n"
+i:=0
+~i<|body|{
+n:=|body|-i
+?n>8192{n:=8192}
+out+=krhexnum(n)+"\r\n"+body[i:i+n]+"\r\n"
+i+=n
+}
+out+="0\r\n\r\n"
+^out
+}
+$krhexnum(n:i):s{
+? n==0{^"0"}
+digits:="0123456789abcdef"
+out:=""
+~n>0{out=digits[n%16]+out;n:=n/16}
+^out
 }
 $krurldec(s:s):s{
 out:=""
@@ -217,14 +257,60 @@ resp:=krnotfound()
 @aw:kr_afters{resp:=aw.wrap(req,resp)}
 ^resp
 }
-# --- socket server (plain + TLS, keep-alive) ------------------------
+# decode a chunked body from raw; returns [status, body, rest] where
+# status = "ok" | "more" (need more bytes) | "bad" | "big" (>maxbody)
+$krhexval(s:s):i{
+v:=0
+?|s|==0{^-1}
+@i:0..|s|-1{
+c:=s[i]
+?dig(c){v:=v*16+ti(c)}
+:?c>="a"&&c<="f"{v:=v*16+ord(c)-87}
+:?c>="A"&&c<="F"{v:=v*16+ord(c)-55}
+:{^-1}
+?v>16777216{^-1}
+}
+^v
+}
+$krdechunk(raw:s,maxbody:i):as{
+body:=""
+pos:=0
+~true{
+eol:=pos
+~eol+1<|raw|&&raw[eol:eol+2]!="\r\n"{eol+=1}
+?eol+1>=|raw|{^["more","",""]}
+sizeline:=raw[pos:eol]
+semi:=0
+~semi<|sizeline|&&sizeline[semi]!=";"{semi+=1}
+size:=krhexval(tr(sizeline[:semi]))
+?size<0{^["bad","",""]}
+pos:=eol+2
+?size==0{
+# trailers until empty line
+~true{
+?pos+1<|raw|&&raw[pos:pos+2]=="\r\n"{^["ok",body,raw[pos+2:]]}
+teol:=pos
+~teol+1<|raw|&&raw[teol:teol+2]!="\r\n"{teol+=1}
+?teol+1>=|raw|{^["more","",""]}
+pos:=teol+2
+}
+}
+?|body|+size>maxbody{^["big","",""]}
+?pos+size+2>|raw|{^["more","",""]}
+?raw[pos+size:pos+size+2]!="\r\n"{^["bad","",""]}
+body+=raw[pos:pos+size]
+pos:=pos+size+2
+}
+^["bad","",""]
+}
+# --- socket server (plain + TLS, keep-alive, pool) ------------------
 $krrecv(cli:i,tls:b):s{?tls{^tlsrecv(cli,8192)}^tcprecv(cli,8192)}
 $krsend(cli:i,tls:b,data:s):i{?tls{^tlssend(cli,data)}^tcpsend(cli,data)}
 $krcloseconn(cli:i,tls:b):b{?tls{^tlsclose(cli)}^tcpclose(cli)}
 # serve requests on one connection; returns requests served.
 # budget<0 = unlimited (still capped at 100/connection).
 $krserveconn(cli:i,tls:b,budget:i):i{
-*kr_conn,kr_maxbody
+*kr_maxbody
 served:=0
 raw:=""
 ~budget<0||served<budget{
@@ -266,28 +352,40 @@ keep:=version!="HTTP/1.0"
 ?has(conn,"keep-alive"){keep:=true}
 ?served>=99{keep:=false}
 ?budget>=0&&served+1>=budget{keep:=false}
-?keep{kr_conn:="keep-alive"}:{kr_conn:="close"}
+?keep{tlsset("kr_conn","keep-alive")}:{tlsset("kr_conn","close")}
 ?method==""||target==""{
 krsend(cli,tls,krresp(400,"text/plain; charset=utf-8","400 bad request"))
 served+=1
 !!
 }
 ?dupcl{
-kr_conn:="close"
+tlsset("kr_conn","close")
 krsend(cli,tls,krresp(400,"text/plain; charset=utf-8","400 duplicate content-length"))
 served+=1
 !!
 }
 clenraw:=mget(headers,"content-length","0")
 clen:=ti(clenraw)
+chunked:=has(lo(mget(headers,"transfer-encoding","")),"chunked")
+?chunked&&mhas(headers,"content-length"){
+tlsset("kr_conn","close")
+krsend(cli,tls,krresp(400,"text/plain; charset=utf-8","400 chunked with content-length"))
+served+=1
+!!
+}
+?has(lo(mget(headers,"expect","")),"100-continue"){
+krsend(cli,tls,"HTTP/1.1 100 Continue\r\n\r\n")
+}
+body:=""
+?!chunked{
 ?clen<0||(|clenraw|>0&&!dig(clenraw[0])&&clenraw[0]!="-"){
-kr_conn:="close"
+tlsset("kr_conn","close")
 krsend(cli,tls,krresp(400,"text/plain; charset=utf-8","400 bad content-length"))
 served+=1
 !!
 }
 ?clen>kr_maxbody{
-kr_conn:="close"
+tlsset("kr_conn","close")
 krsend(cli,tls,krresp(413,"text/plain; charset=utf-8","413 body too large"))
 served+=1
 !!
@@ -301,6 +399,34 @@ body+=chunk2
 ?|body|<clen{!!}
 raw:=body[clen:]
 body:=body[:clen]
+}:{
+craw:=rest
+cres:as:=["more","",""]
+~cres[0]=="more"{
+cres:=krdechunk(craw,kr_maxbody)
+?cres[0]=="more"{
+?|craw|>kr_maxbody+65536{cres:=["big","",""];!!}
+chunk3:=krrecv(cli,tls)
+?|chunk3|==0{cres:=["eof","",""];!!}
+craw+=chunk3
+}
+}
+?cres[0]=="eof"{!!}
+?cres[0]=="bad"{
+tlsset("kr_conn","close")
+krsend(cli,tls,krresp(400,"text/plain; charset=utf-8","400 bad chunked body"))
+served+=1
+!!
+}
+?cres[0]=="big"{
+tlsset("kr_conn","close")
+krsend(cli,tls,krresp(413,"text/plain; charset=utf-8","413 body too large"))
+served+=1
+!!
+}
+body:=cres[1]
+raw:=cres[2]
+}
 path:=target
 query:=""
 qm:=0
@@ -311,7 +437,7 @@ krsend(cli,tls,resp)
 served+=1
 ?!keep{!!}
 }
-kr_conn:="close"
+tlsset("kr_conn","close")
 krcloseconn(cli,tls)
 ^served
 }
@@ -350,3 +476,54 @@ served+=krserveconn(cli,true,budget)
 tlsclose(srv)
 ^served
 }
+
+# --- thread pool (v7.3) ---------------------------------------------
+# Workers pull encoded connections (cli*2 + tls?1:0) from kr_queue;
+# -1 = stop. Each worker serves its connection keep-alive (<=100).
+$krworker(id:i):i{
+*kr_queue
+served:=0
+~true{
+v:=chrecv(kr_queue)
+?v<0{!!}
+served+=krserveconn(v/2,v%2==1,-1)
+}
+^served
+}
+$krpoolrun(srv:i,tls:b,maxconn:i,workers:i):i{
+*kr_queue
+?workers<1{workers:=1}
+?workers>64{workers:=64}
+kr_queue:=chnew(workers*4)
+handles:ai:=[]
+@w:0..workers-1{handles<<spn(krworker,w)}
+accepted:=0
+~maxconn<0||accepted<maxconn{
+cli:=-1
+?tls{cli:=tlsaccept(srv)}:{cli:=tcpaccept(srv)}
+?cli<0{!!}
+enc:=cli*2
+?tls{enc+=1}
+chsend(kr_queue,enc)
+accepted+=1
+}
+@w:0..workers-1{chsend(kr_queue,-1)}
+served:=0
+@h:handles{served+=join(h)}
+chclose(kr_queue)
+kr_queue:=-1
+?tls{tlsclose(srv)}:{tcpclose(srv)}
+^served
+}
+$krservepool(port:i,maxconn:i,workers:i):i{
+srv:=tcplisten(port)
+?srv<0{^-1}
+^krservepoolfd(srv,maxconn,workers)
+}
+$krservepoolfd(srv:i,maxconn:i,workers:i):i{^krpoolrun(srv,false,maxconn,workers)}
+$krservetlspool(port:i,cert:s,key:s,maxconn:i,workers:i):i{
+srv:=tlslisten(port,cert,key)
+?srv<0{^-1}
+^krservetlspoolfd(srv,maxconn,workers)
+}
+$krservetlspoolfd(srv:i,maxconn:i,workers:i):i{^krpoolrun(srv,true,maxconn,workers)}

@@ -10,6 +10,30 @@ before that), so early entries summarize what those documents record
 rather than quoting per-commit history. Dates are given only where the
 project record states them.
 
+## [7.3.0] - 2026-12-20
+
+Server + memory + platforms. `kweb` router: thread pool
+(`krservepool/krservepoolfd/krservetlspool/krservetlspoolfd`,
+bounded channel queue, per-connection keep-alive) and chunked
+transfer (request decode with extensions/trailers, `krchunked`
+response, 100-continue, chunked+CL 400 guard, oversize 413).
+Arena: `memmark`/`memreset` scoped chunk reclamation,
+`memstat` JSON, `KSHANA_MEM_REPORT=1` exit leak report;
+`tlsset`/`tlsget` thread-local slots. Cross-compile with zig cc:
+Windows x86_64 PE + macOS x86_64/arm64 Mach-O + aarch64-linux-musl
+ELF from `release/kshana.c` (compile-verified, not run on target
+OS); fixed unguarded `WIFEXITED` found by the Windows build.
+Termux package v7.3.0 (stdlib/docs installed, install simulated).
+Both compilers, fixpoint intact.
+Full notes: `docs/releases/v7.3.0.md`.
+
+### Added
+- Builtins: `memmark/memreset/memstat`, `tlsset/tlsget`.
+- `kweb`: `krservepool*` thread pool, chunked decode/encode,
+  `krdechunk/krhexnum/krhexval`, 100-continue.
+- Examples: `examples/v73.ksh`, `examples/router_pool.ksh`;
+  canonical test 46, `tests-symbol/run_v73_tests.py`.
+
 ## [7.2.0] - 2026-12-20
 
 Performance + platform: maps get an open-addressing hash index in

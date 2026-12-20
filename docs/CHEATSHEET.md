@@ -1,6 +1,6 @@
 # KSHANA Cheatsheet (one page)
 
-Canonical syntax, v7.2.0 — for AI agents generating KSHANA.
+Canonical syntax, v7.3.0 — for AI agents generating KSHANA.
 Symbols in depth: [SYMBOLS.md](SYMBOLS.md) · Learn it: [TUTORIAL.md](TUTORIAL.md) ·
 Full spec: `SPEC.md` in the repo (github.com/spidertox/kshana).
 
@@ -156,6 +156,8 @@ tasks:aTask:=[Task{"a",true}]   # array of structs
 | Sort/JSON handle | `sorted(a)` copy (ai/af/as/ab) `sortcmp(a,cmp)` in-place stable merge sort `$cmp(x,y):i` returns a; `jparse(json):i` handle `jgeth(h,path):s` `jfree(h):b` |
 | UTF-8 | `ulen(s):i` codepoints (not bytes) `uat(s,i):s` `ucode(s,i):i` (-1 OOB) `uchr(cp):s` `uslice(s,lo,hi):s` `uvalid(s):b` — Hindi text counts correctly |
 | Dry-run | `hush(b):b` suppress `!`/`out`/`err` + side-effect builtins no-op; returns previous (REPL replay uses it) |
+| Memory | `memmark():i` arena mark · `memreset(mark):i` free chunks after mark, freed bytes/-1 (no live pointers from after the mark, no concurrent allocators) · `memstat():s` JSON stats; `KSHANA_MEM_REPORT=1` prints leak report JSON to stderr at exit |
+| Thread-local | `tlsset(key,value):b` `tlsget(key):s` — 32 string slots per thread, `""` if unset |
 
 **Error-as-value:** file/JSON/HTTP/regex/path builtins never throw — failure
 returns `""`/`0`/`false`/`[]` and `fe()` holds the message. Branch on it:
@@ -194,14 +196,20 @@ anchors/aliases/`<<` merge/flow/block scalars, TOML
 router (`krget/krpost/krroute(pattern,handler)`, `:param`/`*`
 patterns, `KHandler`/`KBefore`/`KAfter` interface middleware,
 `krserve(port,maxreq)` keep-alive, `krservetls(port,cert,key,
-maxreq)`, `krhandle(...)` pure dispatch, `krtext/krjson/krresp`);
+maxreq)`, v7.3 thread pool `krservepool(port,maxconn,workers)`
+(+`krservepoolfd/krservetlspool/krservetlspoolfd`; maxconn counts
+connections, handlers run concurrently — thread-safe state is
+yours), chunked request bodies decoded + `krchunked(code,ctype,
+body)` chunked response, `Expect: 100-continue` answered,
+`krhandle(...)` pure dispatch, `krtext/krjson/krresp`);
 `korm` query builder + ORM-lite (`kqselect/kqwhere/kqorder/kqlimit/
 kqrun`, `kormtable/korminsert/kormfind/kormall/kormupdate/
 kormdelete/kormcount`, v7.2 typed `kormtable2/kormtypes/kormgeti/
 kormgetf/kormgetb`; values `?`-bound, identifiers validated).
 Packages: `kshana publish` + `kshana graph [--dot|--json]`, hosted
 git registry (`docs/REGISTRY.md`).
-Demo: `examples/v72.ksh`, server: `examples/router.ksh`.
+Demo: `examples/v73.ksh`, servers: `examples/router.ksh`,
+`examples/router_pool.ksh` (pool + chunked).
 Details: `docs/RUNTIME-KSHANA.md`.
 
 ## Errors (stable codes, `--json-errors` for repair loops)
@@ -219,7 +227,7 @@ catchable with `??{ }:{ }` and always carry a `"stack"` in JSON.
 Warnings: `W201` unused var · `W202` unused function · `W203` missing return ·
 `W204` unreachable · `W205` shadows global.
 
-## Honest limitations (v7.2.0)
+## Honest limitations (v7.3.0)
 
 No classes/class inheritance (embedding + interfaces instead) or
 lambdas. Sockets are TCP/text only (POSIX; Windows stubs return -1 +
@@ -242,9 +250,10 @@ counts (first error identical). v7.1 stdlib limits: date/time is
 fixed-offset only (no tz database/DST); TOML/YAML are subsets (no
 YAML tags/complex keys/multi-doc, see `stdlib/kconf.ksh` header);
 XML has no DTD validation (declared entities are not expanded) and
-its parser is not reentrant; the router is single-threaded,
-Content-Length bodies only (no chunked), keep-alive capped at 100
-requests/connection; ORM tab/newline in values cannot round-trip. Coverage is
+its parser is not reentrant; the router pool runs handlers
+concurrently (shared handler state needs your locks), keep-alive
+capped at 100 requests/connection, no HTTP/2 or streaming response
+API; ORM tab/newline in values cannot round-trip. Coverage is
 statement-line, not branch; profiling is inclusive time (recursion
 accumulates, `exit()` may omit main total). Interface signature match
 is exact types; no conversion between different interfaces. Maps have
@@ -252,8 +261,11 @@ string or int keys (no other key types); channels carry ints or strings
 (no struct channels — serialize); lock/channel handles are plain ints
 (max 256 each),
 and multi-lock ordering deadlock can still block (`ltry`/timed channel ops
-are the escape hatch). Arena memory freed at exit — no per-object free,
-so long-running processes grow. Core string ops are byte/ASCII;
+are the escape hatch). Arena memory is freed at exit, or scoped
+with `memmark`/`memreset` (whole chunks after the mark; array
+backing buffers are malloc/realloc and are NOT reclaimed by reset;
+reset with live pointers from after the mark is use-after-free —
+the contract is yours, there is no GC). Core string ops are byte/ASCII;
 `ulen/uat/ucode/uchr/uslice/uvalid` are the UTF-8 codepoint layer.
 Integer overflow wraps; division by zero is structured `R103`.
 `jget` re-validates the whole document per call; keys with a literal `.`

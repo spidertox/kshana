@@ -562,3 +562,43 @@ trace.
 Next: [SYMBOLS.md](SYMBOLS.md) for the full symbol table,
 [CHEATSHEET.md](CHEATSHEET.md) for every builtin, and
 `examples-real2/` for a file processor and a web server that actually run.
+
+
+## v7.3: bounded memory + threaded server
+
+Long-running programs (agent loops, servers) should not grow the
+arena forever. Mark a scope, do the work, reset:
+
+```kshana
+@round:0..99{
+m:=memmark()
+big:=""
+@i:0..999{big+=rpt("data",250)}
+!"round",round,"freed",memreset(m)
+}
+!"stats",memstat()
+```
+
+Rules: after `memreset(m)`, never use a string/array/struct that was
+allocated after the mark, and do not reset while other threads are
+allocating. `KSHANA_MEM_REPORT=1 kshana run prog.ksh` prints a JSON
+leak report to stderr at exit. Per-thread state:
+`tlsset("user","kr")` / `tlsget("user")` (each `spn` thread has its
+own slots).
+
+The HTTP router can now serve concurrently and speak chunked
+transfer encoding:
+
+```kshana
+&"stdlib/kweb.ksh"
+%Slow{tag:s}
+$Slow.handle(req:ms):s{slp(1000);^krtext("done")}
+krget("/slow",Slow{"s"})
+!"served",krservepool(8080,-1,4)   # port, max connections, workers
+```
+
+Chunked request bodies are decoded automatically (curl
+`-H "Transfer-Encoding: chunked"`), and `krchunked(200,"text/plain",
+body)` sends a chunked response. Handlers run on worker threads, so
+shared handler state needs `lnew`/`lock`. Full example:
+`examples/router_pool.ksh`; memory demo: `examples/v73.ksh`.

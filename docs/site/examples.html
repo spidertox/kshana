@@ -127,6 +127,28 @@ srv:=tcplisten(port)
 out(&quot;&quot;)
 !&quot;served &quot;+ts(krservefd(srv,maxreq))
 </code></pre>
+<h2>router_pool.ksh</h2>
+<p>v7.3: multi-threaded HTTP router (thread pool + chunked bodies).</p>
+<pre><code># v7.3: multi-threaded HTTP router (thread pool + chunked bodies).
+# Run: kshana run examples/router_pool.ksh
+# Then: curl localhost:8080/slow &amp; curl localhost:8080/slow &amp; wait
+# (both finish in ~1s total, not 2s — handlers run concurrently)
+# Chunked upload: curl -H &quot;Transfer-Encoding: chunked&quot; --data-binary @file localhost:8080/echo
+&amp;&quot;../stdlib/kweb.ksh&quot;
+%Slow{tag:s}
+$Slow.handle(req:ms):s{
+slp(1000)
+^krtext(&quot;slow done&quot;)
+}
+%Echo{tag:s}
+$Echo.handle(req:ms):s{
+^krchunked(200,&quot;text/plain; charset=utf-8&quot;,&quot;echo: &quot;+req[&quot;body&quot;])
+}
+krget(&quot;/slow&quot;,Slow{&quot;s&quot;})
+krpost(&quot;/echo&quot;,Echo{&quot;e&quot;})
+!&quot;listening on 8080, 4 workers (Ctrl-C to stop)&quot;
+!&quot;served&quot;,krservepool(8080,-1,4)
+</code></pre>
 <h2>stdlib_kshana.ksh</h2>
 <p>Runtime-in-KSHANA stdlib demo (v6.5.0): JSON + string utils written in</p>
 <pre><code># Runtime-in-KSHANA stdlib demo (v6.5.0): JSON + string utils written in
@@ -364,6 +386,32 @@ kormtable2(db,&quot;users&quot;,{&quot;name&quot;:&quot;text!&quot;,&quot;age&qu
 id:=korminsert(db,&quot;users&quot;,{&quot;name&quot;:&quot;kr&quot;,&quot;age&quot;:&quot;20&quot;,&quot;score&quot;:&quot;9.5&quot;})
 row:=kormfind(db,&quot;users&quot;,id)
 !row,kormgeti(row,&quot;age&quot;)+1
+</code></pre>
+<h2>v73.ksh</h2>
+<p>v7.3 demo: arena scoped reset + stats, thread-local slots.</p>
+<pre><code># v7.3 demo: arena scoped reset + stats, thread-local slots.
+# Long-running agent loop pattern: mark, work, reset — memory stays
+# bounded instead of growing for the whole process lifetime.
+@round:0..4{
+m:=memmark()
+big:=&quot;&quot;
+@i:0..999{big+=rpt(&quot;data&quot;,250)}
+!&quot;round&quot;,round,&quot;built&quot;,|big|,&quot;bytes, freed&quot;,memreset(m)
+}
+!&quot;stats&quot;,memstat()
+# leak report at exit: KSHANA_MEM_REPORT=1 kshana run examples/v73.ksh
+
+# thread-local slots: each spn thread sees its own value
+tlsset(&quot;who&quot;,&quot;main&quot;)
+$worker(id:i):i{
+tlsset(&quot;who&quot;,&quot;worker-&quot;+ts(id))
+slp(10)
+?tlsget(&quot;who&quot;)==&quot;worker-&quot;+ts(id){^1}
+^0
+}
+h1:=spn(worker,1)
+h2:=spn(worker,2)
+!&quot;workers ok&quot;,join(h1)+join(h2),&quot;main still&quot;,tlsget(&quot;who&quot;)
 </code></pre>
 <h2>webserver.ksh</h2>
 <p>KSHANA v6.7 web server: asal TCP socket par HTTP/1.1 jawab.</p>
