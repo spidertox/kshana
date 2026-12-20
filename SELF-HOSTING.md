@@ -5,7 +5,7 @@ As of v5.0.0 the compiler is written in KSHANA itself (`self/cli.ksh`
 plus libraries, ~3,850 lines) and passes the bootstrap fixpoint test:
 it compiles its own source to C, gcc builds that, and the resulting
 binary compiles the same source again to byte-identical C.
-`compiler.py` remains as the bootstrap seed and reference implementation.
+`bootstrap/compiler.py` remains as the bootstrap seed and reference implementation.
 Each stage was verified against the Python compiler before the next
 started; no stage was claimed done until a comparison test proved it.
 
@@ -50,7 +50,7 @@ Still missing (documented, with the pattern used instead):
 
 Written in KSHANA:
 
-- `self/lexlib.ksh` — the lexer library. Mirrors `compiler.py`'s
+- `self/lexlib.ksh` — the lexer library. Mirrors `bootstrap/compiler.py`'s
   `Lexer` exactly: canonical sigils, Unicode aliases, legacy keywords,
   brace mode vs indentation mode (INDENT/DEDENT), numbers
   (underscores, floats, exponents, `1..10` ranges), string escapes,
@@ -101,7 +101,7 @@ ranges, so lookup stays fast on the compiler's own source.
 
 ## Stage 4 — C codegen + formatter + CLI (done, verified)
 
-`self/codegen.ksh` emits C **byte-identical** to `compiler.py` on every
+`self/codegen.ksh` emits C **byte-identical** to `bootstrap/compiler.py` on every
 repo program (47/47 compilable files; the rest error identically on
 both sides). `self/fmtlib.ksh` is the canonical formatter.
 `self/cli.ksh` is the full CLI: `build/run/check/fmt/emit-c`,

@@ -1,2 +1,2 @@
 #!/bin/sh
-exec python3 "$(dirname "$0")/compiler.py" "$@"
+exec python3 "$(dirname "$0")/bootstrap/compiler.py" "$@"

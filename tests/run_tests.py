@@ -10,7 +10,7 @@ for test in tests:
     expected = test.with_suffix(".expected").read_text(encoding="utf-8")
     with tempfile.TemporaryDirectory() as td:
         binary = Path(td) / "prog"
-        build = subprocess.run([sys.executable, str(ROOT / "compiler.py"), "build",
+        build = subprocess.run([sys.executable, str(ROOT / "bootstrap" / "compiler.py"), "build",
                                 str(test), "-o", str(binary)],
                                capture_output=True, text=True)
         if build.returncode != 0:

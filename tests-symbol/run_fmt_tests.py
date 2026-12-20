@@ -9,22 +9,22 @@ files = sorted((ROOT / "tests").glob("*.ksh")) + \
     sorted((ROOT / "tests-symbol").glob("*.ksh"))
 passed = failed = 0
 for f in files:
-    fmt1 = subprocess.run([sys.executable, str(ROOT / "compiler.py"), "fmt", str(f)],
+    fmt1 = subprocess.run([sys.executable, str(ROOT / "bootstrap" / "compiler.py"), "fmt", str(f)],
                           capture_output=True, text=True)
     if fmt1.returncode != 0:
         print(f"FAIL {f.name}: fmt error\n{fmt1.stderr}"); failed += 1; continue
     with tempfile.TemporaryDirectory() as td:
         canon = Path(td) / "canon.ksh"
         canon.write_text(fmt1.stdout, encoding="utf-8")
-        fmt2 = subprocess.run([sys.executable, str(ROOT / "compiler.py"), "fmt", str(canon)],
+        fmt2 = subprocess.run([sys.executable, str(ROOT / "bootstrap" / "compiler.py"), "fmt", str(canon)],
                               capture_output=True, text=True)
-        check = subprocess.run([sys.executable, str(ROOT / "compiler.py"),
+        check = subprocess.run([sys.executable, str(ROOT / "bootstrap" / "compiler.py"),
                                 "check", "--canonical", str(canon)],
                                capture_output=True, text=True)
         stdin_file = f.with_suffix(".stdin")
         stdin_data = stdin_file.read_text(encoding="utf-8") if stdin_file.is_file() else None
         binary = Path(td) / "prog"
-        build = subprocess.run([sys.executable, str(ROOT / "compiler.py"), "build",
+        build = subprocess.run([sys.executable, str(ROOT / "bootstrap" / "compiler.py"), "build",
                                 str(canon), "-o", str(binary)],
                                capture_output=True, text=True)
         run = subprocess.run([str(binary)], input=stdin_data,

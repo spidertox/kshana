@@ -3,7 +3,7 @@
 import importlib.util, subprocess, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location("kcompiler", ROOT / "compiler.py")
+spec = importlib.util.spec_from_file_location("kcompiler", ROOT / "bootstrap" / "compiler.py")
 c = importlib.util.module_from_spec(spec); sys.modules["kcompiler"] = c; spec.loader.exec_module(c)
 
 def esc(s):

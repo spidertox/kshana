@@ -53,7 +53,7 @@ def py_parse(src):
 def main():
     with tempfile.TemporaryDirectory() as td:
         binary = Path(td) / "kexpr"
-        build = subprocess.run([sys.executable, str(ROOT / "compiler.py"), "build",
+        build = subprocess.run([sys.executable, str(ROOT / "bootstrap" / "compiler.py"), "build",
                                 str(ROOT / "self" / "expr.ksh"), "-o", str(binary)],
                                capture_output=True, text=True)
         if build.returncode != 0:

@@ -18,7 +18,7 @@ def timed(cmd, runs):
 with tempfile.TemporaryDirectory() as td:
     binary = Path(td) / "sum"
     start = time.perf_counter()
-    subprocess.run([sys.executable, str(ROOT / "compiler.py"), "build",
+    subprocess.run([sys.executable, str(ROOT / "bootstrap" / "compiler.py"), "build",
                     str(ROOT / "bench/sum.ksh"), "-o", str(binary)],
                    check=True, capture_output=True, text=True)
     compile_time = time.perf_counter() - start
@@ -40,7 +40,7 @@ print("plain for-loop ka hai, sum(range(...)) builtin ka nahi.")
 # Dusra benchmark: recursion, jise compiler closed-form mein nahi badal sakta.
 with tempfile.TemporaryDirectory() as td:
     binary = Path(td) / "fib"
-    subprocess.run([sys.executable, str(ROOT / "compiler.py"), "build",
+    subprocess.run([sys.executable, str(ROOT / "bootstrap" / "compiler.py"), "build",
                     str(ROOT / "bench/fib.ksh"), "-o", str(binary)],
                    check=True, capture_output=True, text=True)
     kshana_best, _, kshana_out = timed([str(binary)], runs=3)

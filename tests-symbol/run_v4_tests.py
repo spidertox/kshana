@@ -5,7 +5,7 @@ import json, subprocess, sys, tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-COMPILER = str(ROOT / "compiler.py")
+COMPILER = str(ROOT / "bootstrap" / "compiler.py")
 passed = failed = 0
 
 def run(args, cwd=None):

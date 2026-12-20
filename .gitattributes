@@ -1,0 +1,10 @@
+# KSHANA source files. GitHub Linguist does not know KSHANA yet and maps
+# the .ksh extension to Shell (KornShell), so the language bar shows
+# "Shell" for what is actually KSHANA code. A custom linguist-language
+# name is not accepted by Linguist, so we keep .ksh detectable and mark
+# all Python (bootstrap seed + test/bench harness) as vendored so it does
+# not dominate the language statistics. The real compiler is in self/,
+# written in KSHANA; bootstrap/ is only the seed used for the first build.
+*.ksh linguist-detectable=true
+*.py linguist-vendored
+bootstrap/** linguist-vendored

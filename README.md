@@ -170,7 +170,11 @@ C code generator AST -> C11 source
 gcc -O2          native machine-code binary
 ```
 
-The whole compiler is one file, `compiler.py` (~3,250 lines, Python standard
+The real compiler is written in KSHANA itself and lives in `self/`
+(`self/cli.ksh` plus libraries). The original Python implementation in
+`bootstrap/compiler.py` is kept only as the bootstrap seed that builds
+the first KSHANA-written binary; after that, KSHANA compiles itself.
+The seed compiler is one file, `bootstrap/compiler.py` (~3,250 lines, Python standard
 library only). Runtime allocations go through an arena allocator that is
 freed at process exit; out-of-memory is a structured `R102` error.
 
@@ -214,13 +218,13 @@ Stated plainly:
 4. Package manager; KSHANA playground inside the Intelli AI app
 5. Self-hosting: **done in v5.0.0** — the whole compiler (lexer, parser,
    analyzer, codegen, formatter, CLI) is written in KSHANA and passes the
-   bootstrap fixpoint test; `compiler.py` is the seed/reference —
+   bootstrap fixpoint test; `bootstrap/compiler.py` is the seed/reference —
    see [SELF-HOSTING.md](SELF-HOSTING.md)
 
 ## Repository layout
 
 ```
-compiler.py               bootstrap seed / reference compiler (Python)
+self/                     THE compiler, written in KSHANA (cli.ksh + libraries, bootstrap.sh)
 kshana                    CLI launcher (./kshana run file.ksh)
 logo.svg / logo-light.svg project logo (dark / light)
 examples/                 example programs
@@ -230,8 +234,7 @@ bench/                    runtime and token benchmarks
 SPEC.md                   language specification (grammar + semantics)
 DESIGN-AI.md              design rationale and research
 SELF-HOSTING.md           self-hosting stages, gaps, verification
-self/                     the compiler written in KSHANA (cli.ksh + libraries, bootstrap.sh)
-prototype_transpiler.py   the first prototype, kept for history; do not use
+bootstrap/                Python seed compiler + first prototype (history only)
 ```
 
 ## License

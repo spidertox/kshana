@@ -26,7 +26,7 @@ def main():
     files = sorted(p for p in ROOT.rglob("*.ksh") if ".git" not in str(p))
     with tempfile.TemporaryDirectory() as td:
         binary = Path(td) / "klexer"
-        build = subprocess.run([sys.executable, str(ROOT / "compiler.py"), "build",
+        build = subprocess.run([sys.executable, str(ROOT / "bootstrap" / "compiler.py"), "build",
                                 str(ROOT / "self" / "lexer.ksh"), "-o", str(binary)],
                                capture_output=True, text=True)
         if build.returncode != 0:
