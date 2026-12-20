@@ -1,0 +1,123 @@
+# KSHANA Cheatsheet (one page)
+
+Canonical syntax, v5.1.1 — for AI agents generating KSHANA.
+Symbols in depth: [SYMBOLS.md](SYMBOLS.md) · Learn it: [TUTORIAL.md](TUTORIAL.md) ·
+Full spec: `SPEC.md` in the repo (github.com/spidertox/kshana).
+
+```kshana
+$fib(n){?n<2{^n}^fib(n-1)+fib(n-2)}t:=0;@i:1..10{t+=fib(i)}!t
+```
+
+## CLI
+
+```bash
+kshana run file.ksh [-- args...]     # compile + run (args() sees args after --)
+kshana build file.ksh [-o name]      # native binary (needs cc/gcc/clang)
+kshana check --canonical file.ksh    # static verifier, one spelling enforced
+kshana check --json-errors file.ksh  # machine-readable error {code,line,col,hint,...}
+kshana run --json file.ksh           # {"ok":true,"exit_code":0,"stdout":...}
+kshana fmt file.ksh [-w]             # rewrite any alias form to canonical
+kshana check --strict file.ksh       # warnings W201-W205 become errors
+```
+
+## Types & literals
+
+`i` int · `f` float · `s` string · `b` bool · `v` void ·
+`ai af as ab` arrays · `aName` array of struct. Inference is automatic;
+annotate when needed: `x:f:=1.5`, `a:ai:=[]` (empty array needs annotation
+or a later push). `true/false` print as `sach/jhooth`. Floats print `%.15g`.
+Strings: `"..."`, escapes `\n \t \r \\ \" \' \0`, byte-indexed (ASCII ops).
+
+## Control
+
+```kshana
+?cond{a}:{b}            # if/else        :?cond{} = else-if
+~cond{}                 # while          !! break   ~~ continue
+@i:1..10{}              # range inclusive, @i:1..10;2{} step, @i:10..1{} reverse
+@x:arr{}                # for-each (array/string, length snapshot at start)
+?=x{1{!"one"}2,3{!"two-three"}:{!"other"}}   # match, literal patterns only
+^expr                   # return         ^^code exit process
+```
+
+Conditions may be bool or numeric (0 = false). Loop variable keeps its last
+value after the loop.
+
+## Functions & scope
+
+```kshana
+$add(a,b){^a+b}                 # types inferred, recursion OK
+$area(r:Rect):i{^r.w*r.h}       # annotated
+c:=0;$inc(){*c;c+=1}            # *name = writable global (else assignment = local)
+```
+
+Fixed arity everywhere (incl. builtins, `E202`). Functions/structs/imports
+are top-level only. No lambdas/closures — `map/flt/red` take a `$function`
+name. Builtin names are reserved (`E205`): no variables named `up`, `pid`,
+`ts`, `dir`, `in`, …
+
+## Arrays & strings
+
+```kshana
+a:=[3,1,2];a<<4;a[0]:=9;!a,|a|,a[-1],pop(a)   # push/index/len/pop
+b:=[10,20]+[30];!b[1:],b[:2],b==[10,20,30]     # concat/slice/equality
+sort(a);rev(a)                                  # in-place, variable only
+s:="hello";!s[0],s[1:3],sp("a,b",","),jn(["x","y"],"-")
+```
+
+Arrays are reference types (shared on assign/pass); index is bounds-checked
+(negative = from end; out-of-bounds → JSON `R101` on stderr, exit 1);
+slices clamp. No nested arrays yet. `sort` = primitive arrays only.
+
+## Structs, modules, match
+
+```kshana
+%Point{x:i,y:i}                 # define (Capital, top level)
+%Rect{origin:Point,tags:as}     # nested struct / array fields OK
+p:=Point{3,4};!p,p.x           # Point{x=3, y=4}; value type, == fieldwise
+p.x+=1;p.x++                    # field assignment
+tasks:aTask:=[Task{"a",true}]   # array of structs
+&"mod/util.ksh"                 # import, include-once, relative to file
+```
+
+## Builtins (all fixed-arity, names reserved)
+
+| Group | Builtins |
+|---|---|
+| Math | `abs(x)` `min(a,b)` `max(a,b)` `sqrt(f)` `pow(f,f)` `floor(f)` `ceil(f)` · constants `pi tau eu` |
+| Convert | `ti(x):i` `tf(x):f` `ts(x):s` |
+| Array | `sort(a)` `rev(a)` in-place · `sum(a)` `pop(a)` `idx(a,v):i` (-1 if absent) |
+| Higher-order | `map(a,f)` `flt(a,f)` `red(a,init,f)` — `f` is a `$function` name |
+| String | `sp(s,sep):as` `jn(a,sep):s` `up lo tr` `has(s,sub):b` `pre suf` `rep(s,old,new)` |
+| Input | `rd():s` line · `rdi():i` `rdf():f` next number · `eof():b` (stdin buffered whole) |
+| File | `fr(path):s` `fw(path,s):b` `fa(path,s):b` `fx(path):b` `fe():s` last I/O error |
+| Process | `args():as` `err(s)` stderr · `sys(cmd):i` stream · `sh(cmd):s` capture stdout · `shc(cmd):i` exit code · `pid():i` `cwd():s` `env(name):s` |
+| Char | `ord(s[,i]):i` `chr(c):s` `alp dig aln spc (s):b` |
+| JSON | `js(s):b` valid? · `jget(j,path):s` `jnum(j,path):f` `jarr(j,path):as` `jkeys(j[,path]):as` dotted path `"a.b.0.c"` · `jesc(s):s` `jobj(keys,vals):s` |
+| HTTP | `hget(url):s` `hpost(url,body):s` JSON POST · `hcode(url):i` — via `curl`, 30s, no custom headers/auth |
+| Time/rand | `now():i` `today():s` `date(fmt):s` strftime · `clock():f` monotonic · `seed(n)` `rnd():f` [0,1) `rndi(lo,hi):i` inclusive |
+| Regex | `rxm(s,pat):b` `rxf(s,pat):s` first match · `rxr(s,pat,repl):s` `&` = whole match (POSIX ERE, no `\1`) |
+| Paths | `ls(dir):as` `mkd(path):b` mkdir -p · `rm(path):b` file/empty dir · `cp mv (src,dst):b` `isd(path):b` `base dir ext (path):s` |
+
+**Error-as-value:** file/JSON/HTTP/regex/path builtins never throw — failure
+returns `""`/`0`/`false`/`[]` and `fe()` holds the message. Branch on it:
+`?fr(p)==""&&fe()!=""{err(fe());^^1}`. HTTP 4xx/5xx still return the body
+with `fe()==""` — check `hcode()` if status matters (second request).
+
+## Errors (stable codes, `--json-errors` for repair loops)
+
+`E100` lex · `E101` indent · `E102` string · `E103` syntax · `E104`
+non-canonical (hint = canonical spelling) · `E201` undefined (did-you-mean) ·
+`E202` arg count · `E203` type · `E204` control flow · `E205` duplicate/
+reserved · `E206` import cycle · `E900` backend · `E901` file ·
+`R101` index out of bounds · `R102` out of memory.
+Warnings: `W201` unused var · `W202` unused function · `W203` missing return ·
+`W204` unreachable · `W205` shadows global.
+
+## Honest limitations (v5.1.1)
+
+No nested arrays, classes/methods, lambdas, maps/dicts, or socket/listen
+builtin (HTTP client only). Arena memory freed at exit — no per-object free,
+so long-running processes grow. String ops are byte/ASCII, not Unicode.
+Integer overflow wraps; division by zero is C semantics (crash) — guard it.
+`jget` re-validates the whole document per call; keys with a literal `.`
+are unaddressable. PRNG is deterministic xorshift64*, not cryptographic.

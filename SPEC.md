@@ -1,4 +1,4 @@
-# Kshana Language Specification v5.1
+# Kshana Language Specification v6.0
 
 **KSHANA is a programming language designed exclusively for AI coding agents.**
 Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):
@@ -356,3 +356,163 @@ each run the command fresh — calling both runs it twice.
 | `base(path):s` | last component (`"/a/b/"` -> `"b"`, `"/"` -> `"/"`) |
 | `dir(path):s` | parent (`"file.txt"` -> `"."`, `"/file.txt"` -> `"/"`) |
 | `ext(path):s` | extension without dot; `""` for none or dotfiles |
+
+## 9. v6.0 additions — methods, try/catch, concurrency, packages, REPL
+
+All of these are implemented identically in both compilers (the KSHANA
+self-hosted compiler in `self/` and the Python seed in `bootstrap/`); the
+bootstrap fixpoint (byte-identical emitted C) still holds.
+
+### Struct methods
+
+```kshana
+%Point{x:i,y:i}
+$Point.dist2():i{^self.x*self.x+self.y*self.y}
+$Point.scale(k:i):Point{^Point{self.x*k,self.y*k}}
+p:=Point{3,4}
+!p.dist2(),p.scale(2),Point{1,2}.dist2()
+```
+
+A method is a top-level `$Struct.name(params)` definition with an implicit
+`self:Struct` first parameter; `p.name(args)` calls it with `p` as `self`.
+Methods are value-semantics like structs (no mutation of `self` in place —
+return a new struct). There is **no inheritance** (no classes/vtables);
+composition (a struct field of another struct type, plus methods on each)
+is the intended pattern. A method on an undefined struct, or a call to an
+undefined method, is a compile-time error (E203 with a define-it hint).
+
+### Error handling: `??{ }:{ }`, `thr`, `ex`
+
+```kshana
+??{thr("boom")}:{!ex()}
+x:=10;??{x/=0}:{!ex()};!x        # division by zero is catchable (R103)
+```
+
+`??{ body }:{ handler }` runs `body`; a runtime error inside it (index out
+of bounds R101, division/modulo by zero R103, or `thr("msg")` R199) jumps
+to `handler` instead of exiting, and `ex()` returns the error message.
+The handler is optional (`??{ body }` swallows the error). `break`/
+`continue`/`return` inside a `??` block correctly unwind the handler stack.
+Uncaught runtime errors print one JSON line to stderr:
+`{"ok":false,"error":{"code":"R101","severity":"error","message":...,
+"line":N,"stack":[...]}}` and exit 1. The `stack` array
+(`["main:1","f:1","g:2"]`) is populated in `--debug` builds and in
+programs that use `??`/`thr`; it is empty otherwise, because always-on
+call tracking measured ~10x slower on deep recursion (fib(35) 24ms ->
+~300ms), so tracking is compiled in only where it is used. There is no
+result/option type in v6; error-as-value builtins (`fe()`) plus `??`
+cover the agent repair loop.
+
+### Concurrency: `spn` / `join` (pthreads)
+
+```kshana
+$sq(n:i):i{slp(50);^n*n}
+a:=spn(sq,7);b:=spn(sq,8)
+!join(a),join(b)          # 49 64, computed in parallel
+```
+
+`spn(f, arg:i):i` starts `$f(i):i` on a real pthread and returns a handle
+(-1 on failure, `fe()` set); `join(handle):i` waits and returns the
+result (invalid handle -> 0 + `fe()`). At most 256 live threads. Only
+`(int)->int` functions can be spawned in v6. The arena allocator is
+mutex-protected, but shared mutable globals/arrays are **not**
+synchronized — there are no locks/channels yet, so spawn is for
+independent numeric work; racing on shared state is undefined.
+`nproc():i` returns the online CPU count, `slp(ms)` sleeps.
+
+### Standard library additions
+
+| Builtin | Meaning |
+|---|---|
+| `sin cos tan asin acos atan log log10 exp sinh cosh tanh` | libm math, `(number):f` |
+| `atan2(y,x) hypot(x,y)` | two-arg libm math `:f` |
+| `sgn(x):i` | -1 / 0 / 1 |
+| `clamp(x,lo,hi)` | clamp; int if all int, else float; bounds auto-swapped |
+| `a**b` | power operator, right-associative, binds tighter than `*` (`-2**2` = -4) |
+| `padl(s,w,c) padr(s,w,c)` | pad to width `w` with first char of `c` (space if `""`) |
+| `rpt(s,n)` | repeat string `n` times (`n<=0` -> `""`) |
+| `rvs(s)` | reverse (bytes) |
+| `cnt(s,sub):i` | non-overlapping occurrences (`sub==""` -> 0) |
+| `cap(s) ttl(s)` | capitalize first letter / title-case words (ASCII) |
+| `fsz(path):i` | file size, -1 + `fe()` on error |
+| `fmtm(path):i` | file mtime (epoch seconds), -1 + `fe()` |
+| `apth(path):s` | absolute path (realpath if it exists, else cwd-joined) |
+| `home() tmpd() exe()` | `$HOME`, `$TMPDIR` or `/tmp`, argv[0] |
+| `hgeth(url,headers:as)` | GET with `-H` headers, e.g. `["Authorization: Bearer x"]` |
+| `hposth(url,body,headers:as)` | POST with headers (no implicit JSON content-type) |
+| `hhead(url):s` | response headers only (`curl -I`) |
+| `sha256(s) md5(s)` | hex digest, own C implementation (no OpenSSL) |
+| `b64e(s) b64d(s)` | base64 encode/decode; invalid decode -> `""` + `fe()` |
+| `hex(s) unhex(s)` | hex encode/decode; invalid -> `""` + `fe()` |
+| `uuid():s` | RFC-4122 v4-shaped UUID from the PRNG (deterministic after `seed()`, not cryptographic) |
+| `thr(s)` / `ex():s` | throw / last caught error message |
+| `spn(f,arg) join(h) nproc() slp(ms)` | threads (above) |
+| `rln():s` | read one stdin line, unbuffered (`fe()=="eof"` at EOF; do not mix with `rd()`) |
+| `tty():b` | stdin is a terminal |
+| `out(s)` | print without newline + flush (prompts) |
+
+All new names are reserved like the older builtins.
+
+### REPL
+
+`kshana repl` is a line-by-line interactive session. State is the
+accumulated declarations (`$fn`, `%Struct`, `&"import"`) plus statements;
+each entry recompiles and reruns the whole session (the binary cache keeps
+this fast) and only the new stdout suffix is shown. Bare expressions are
+printed (`x*2` -> `10`); multi-line entries continue while braces are
+unbalanced; `:q` quits, `:reset` clears, `:help` explains. An entry that
+fails to compile or exits non-zero is **not** committed, so the session
+survives errors. Known limit of the rerun model: side effects of earlier
+entries (file writes, `sys`) repeat on each new entry.
+
+### Package manager (first version)
+
+```bash
+kshana install user/repo        # git clone --depth 1 into ~/.kshana/packages/repo
+kshana install https://github.com/user/repo.git
+kshana install ./local/dir      # copy a local directory
+kshana list                     # installed packages + entry file
+kshana remove repo
+```
+
+```kshana
+&"pkg:repo"              # entry: repo.ksh, else main.ksh/lib.ksh/index.ksh
+&"pkg:repo/sub/mod.ksh"  # explicit file inside the package
+```
+
+No version resolution, lockfile, or dependency graph in v6 — a package is
+a cloned directory and imports are still include-once splicing. Installing
+over an existing package needs `--force`.
+
+### Debugger: `--debug`
+
+`kshana run --debug file.ksh` (also `build --debug`, `emit-c --debug`)
+compiles in a trace: every statement line and function entry prints
+`DBG line N` / `DBG enter name (line N) depth D` to stderr, and runtime
+errors carry the full `stack` array. `KSHANA_DEBUG=1` enables the entry
+trace in builds that have tracking compiled in (`--debug` or `??`/`thr`
+programs). There are no breakpoints/stepping in v6 — it is a trace, not
+an interactive debugger.
+
+### `--strict-canonical`
+
+`check --strict-canonical` is `--canonical` plus: single-quoted strings,
+`++`/`--` (use `+=1`), `->` return types (use `:type`), and `_` in number
+literals are all rejected (E104). Plain `--canonical` still allows those.
+
+### Formatter
+
+`kshana fmt` now preserves comments: each comment is emitted on its own
+line before the next top-level statement (trailing comments become
+standalone lines; `//` and `※` normalize to `#`). Only comments from the
+main file are kept — comments inside imported modules are dropped when
+imports are inlined. Formatting is idempotent and the output passes
+`check --canonical` (verified over the whole test corpus).
+
+### Token efficiency (measured)
+
+`bench/token_compare.py` gained a v6 program (`??` + `**` + `sha256`):
+KSHANA 42 chars / ~30 approx-BPE vs Python 130 chars / ~54 (0.56x tokens,
+0.32x chars; approximate-BPE estimate, not a tiktoken count). The `**`
+operator alone is 40% fewer characters than `pow(a,b)` form on
+`x:=pow(a,b)+pow(c,2)` (20 -> 12 chars).

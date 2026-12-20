@@ -123,8 +123,14 @@ n:=mk("Assign",nt.val,op.kind,ann,nt.line,nt.col);addkid(n,v);^n
 $parsefunc():i{
 tok:=pexpect("KAAM","")
 name:=pexpect("NAME","kaam ke baad function ka naam")
-pexpect("(","function naam ke baad '('")
+fname:=name.val
 params:ai:=[]
+?(pkind()==".")&&(ppeek(1).kind=="NAME"){
+padv();mn:=padv()
+params<<mk("Param","self",name.val,"",mn.line,mn.col)
+fname:=name.val+"."+mn.val
+}
+pexpect("(","function naam ke baad '('")
 ?pkind()!=")"{
 ~true{
 p:=pexpect("NAME","parameter ka naam");ann:=""
@@ -140,7 +146,7 @@ rann:=""
 padv();rann:=parsetype("return type")}
 ?pkind()!="{"{pexpect(":","$/kaam definition ke baad '{' ya ':'")}
 body:=parseblock()
-n:=mk("FuncDef",name.val,rann,ts(|params|),tok.line,tok.col)
+n:=mk("FuncDef",fname,rann,ts(|params|),tok.line,tok.col)
 @pp:params{addkid(n,pp)}
 c:=nkid[body];~c!=-1{nx:=nnext[c];nnext[c]:=-1;addkid(n,c);c:=nx}
 ^n
@@ -270,6 +276,15 @@ t:=pexpect("NAME","* ke baad global ka naam");addkid(n,mk("Name",t.val,"","",t.l
 pendstmt();^n
 }
 ?tok.kind=="MATCH"{^parsematch()}
+?tok.kind=="TRY"{
+padv()
+?pkind()!="{"{pexpect("{","?? (try) ke baad '{'")}
+n:=mk("Try","","","",tok.line,tok.col)
+addkid(n,parseblock())
+save:=ppos;pskipnl()
+?pkind()==":"{padv();addkid(n,parseblock())}:{*ppos;ppos:=save}
+^n
+}
 ?tok.kind=="KAAM"{
 ?!top{perr("kaam (function) sirf file ke top level par ban sakta hai",tok)}
 ^parsefunc()
@@ -394,7 +409,15 @@ t:=pcur()
 padv();op:="!";?t.kind=="-"{op:="-"}
 n:=mk("UnaryOp",op,"","",t.line,t.col);addkid(n,parseunary());^n
 }
-^parseatom()
+^parsepower()
+}
+$parsepower():i{
+l:=parseatom()
+?pkind()=="**"{
+op:=padv();r:=parseunary()
+n:=mk("BinOp","**","","",op.line,op.col);addkid(n,l);addkid(n,r);^n
+}
+^l
 }
 $parseargs(close:s,parent:i){
 ?pkind()!=close{
@@ -407,7 +430,14 @@ $postfix(e:i):i{
 ~true{
 ?(pkind()==".")&&(ppeek(1).kind=="NAME"){
 padv();f:=padv()
-fnode:=mk("Field",f.val,"","",f.line,f.col);addkid(fnode,e);e:=fnode;~~
+?pkind()=="("{
+padv()
+cnode:=mk("Call","."+f.val,"","",f.line,f.col);addkid(cnode,e)
+parseargs(")",cnode);e:=cnode
+}:{
+fnode:=mk("Field",f.val,"","",f.line,f.col);addkid(fnode,e);e:=fnode
+}
+~~
 }
 ?pkind()!="["{^e}
 br:=padv();loix:=-1;hiix:=-1;isslice:=false

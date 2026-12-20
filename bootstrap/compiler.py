@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-VERSION = "5.2.0"
+VERSION = "6.0.0"
 
 KEYWORDS = {
     "kaam": "KAAM", "wapas": "WAPAS", "agar": "AGAR", "warna": "WARNA",
@@ -72,7 +72,11 @@ BUILTINS = {"abs": (1, 1), "min": (2, 2), "max": (2, 2), "sqrt": (1, 1),
             "sys": (1, 1), "pid": (0, 0), "cwd": (0, 0), "env": (1, 1),
             # v5.1 agent stdlib: JSON / HTTP(curl) / time+random /
             # regex / process capture / path utils (see SPEC.md)
-            "js": (1, 1), "jget": (2, 2), "jnum": (2, 2), "jarr": (2, 2), "jkeys": (1, 2), "jesc": (1, 1), "jobj": (2, 2), "hget": (1, 1), "hpost": (2, 2), "hcode": (1, 1), "now": (0, 0), "today": (0, 0), "date": (1, 1), "clock": (0, 0), "rnd": (0, 0), "rndi": (2, 2), "seed": (1, 1), "rxm": (2, 2), "rxf": (2, 2), "rxr": (3, 3), "sh": (1, 1), "shc": (1, 1), "ls": (1, 1), "mkd": (1, 1), "rm": (1, 1), "cp": (2, 2), "mv": (2, 2), "isd": (1, 1), "base": (1, 1), "dir": (1, 1), "ext": (1, 1)}
+            "js": (1, 1), "jget": (2, 2), "jnum": (2, 2), "jarr": (2, 2), "jkeys": (1, 2), "jesc": (1, 1), "jobj": (2, 2), "hget": (1, 1), "hpost": (2, 2), "hcode": (1, 1), "now": (0, 0), "today": (0, 0), "date": (1, 1), "clock": (0, 0), "rnd": (0, 0), "rndi": (2, 2), "seed": (1, 1), "rxm": (2, 2), "rxf": (2, 2), "rxr": (3, 3), "sh": (1, 1), "shc": (1, 1), "ls": (1, 1), "mkd": (1, 1), "rm": (1, 1), "cp": (2, 2), "mv": (2, 2), "isd": (1, 1), "base": (1, 1), "dir": (1, 1), "ext": (1, 1),
+            # v6 stdlib: math/string/file/http-headers/crypto/base64/
+            # try-catch (thr/ex) / concurrency (spn/join) -- see SPEC.md
+            "sin": (1, 1), "cos": (1, 1), "tan": (1, 1), "asin": (1, 1), "acos": (1, 1), "atan": (1, 1), "atan2": (2, 2), "log": (1, 1), "log10": (1, 1), "exp": (1, 1), "sinh": (1, 1), "cosh": (1, 1), "tanh": (1, 1), "hypot": (2, 2), "sgn": (1, 1), "clamp": (3, 3), "padl": (3, 3), "padr": (3, 3), "rpt": (2, 2), "rvs": (1, 1), "cap": (1, 1), "ttl": (1, 1), "cnt": (2, 2), "fsz": (1, 1), "fmtm": (1, 1), "apth": (1, 1), "home": (0, 0), "tmpd": (0, 0), "exe": (0, 0), "slp": (1, 1), "hgeth": (2, 2), "hposth": (3, 3), "hhead": (1, 1), "sha256": (1, 1), "md5": (1, 1), "b64e": (1, 1), "b64d": (1, 1), "hex": (1, 1), "unhex": (1, 1), "uuid": (0, 0), "thr": (1, 1), "ex": (0, 0), "spn": (2, 2), "join": (1, 1), "nproc": (0, 0),
+            "rln": (0, 0), "tty": (0, 0), "out": (1, 1)}
 # Math constants (predefined float names, shadowable): pi, tau, eu.
 CONSTANTS = {"pi": "3.141592653589793", "tau": "6.283185307179586",
              "eu": "2.718281828459045"}
@@ -158,9 +162,20 @@ class KshanaError(Exception):
         super().__init__(f"{loc}error[{self.code}]: {message}")
 
     def to_dict(self) -> dict:
+        context = ""
+        if self.filename and self.line:
+            try:
+                lines = Path(self.filename).read_text(
+                    encoding="utf-8").split("\n")
+                if 1 <= self.line <= len(lines):
+                    context = lines[self.line - 1].strip()
+            except OSError:
+                pass
         return {"file": self.filename, "line": self.line, "col": self.col,
-                "code": self.code, "message": self.message, "hint": self.hint,
-                "expected": self.expected, "got": self.got}
+                "code": self.code, "severity": "error",
+                "message": self.message, "hint": self.hint,
+                "expected": self.expected, "got": self.got,
+                "context": context}
 
 
 # --------------------------------------------------------------------------
@@ -190,6 +205,9 @@ class Lexer:
         self.src = source.replace("\r\n", "\n").replace("\r", "\n")
         self.filename = filename
         self.tokens: list[Token] = []
+        self.comments: list = []       # (line, "# text") for fmt preservation
+        self.single_quotes: list = []  # (line, col) strict-canonical
+        self.underscore_nums: list = []
 
     def error(self, msg, line, col):
         raise KshanaError(msg, line, col, self.filename)
@@ -211,7 +229,10 @@ class Lexer:
         for lineno, raw in enumerate(lines, start=1):
             expanded = raw.expandtabs(4)
             stripped = expanded.strip()
-            if not stripped or stripped.startswith("#"):
+            if not stripped:
+                continue
+            if stripped.startswith("#"):
+                self.comments.append((lineno, stripped.rstrip()))
                 continue
             indent = len(expanded) - len(expanded.lstrip(" "))
             if indent > indent_stack[-1]:
@@ -243,6 +264,12 @@ class Lexer:
                 i += 1
                 continue
             if c == "#" or c == "※" or line[i:i + 2] == "//":
+                text = line[i:].rstrip()
+                if text.startswith("//"):
+                    text = "#" + text[2:]
+                elif text.startswith("※"):
+                    text = "#" + text[1:]
+                self.comments.append((lineno, text))
                 break
             # Canonical ASCII sigils (primary syntax; Unicode = alias only).
             # $ function, @ for-range, ~ while, ^ return, !! break,
@@ -252,6 +279,10 @@ class Lexer:
             two_sigil = line[i:i + 2]
             if two_sigil == "?=":
                 self.tokens.append(Token("MATCH", "?=", lineno, col))
+                i += 2
+                continue
+            if two_sigil == "??":
+                self.tokens.append(Token("TRY", "??", lineno, col))
                 i += 2
                 continue
             if two_sigil in ("!!", "~~", "^^"):
@@ -306,12 +337,16 @@ class Lexer:
                         j = k
                         while j < n and line[j].isdigit():
                             j += 1
+                if "_" in line[i:j]:
+                    self.underscore_nums.append((lineno, col))
                 text = line[i:j].replace("_", "")
                 value = float(text) if seen_dot else int(text)
                 self.tokens.append(Token("NUMBER", value, lineno, col))
                 i = j
                 continue
             if c in "\"'":
+                if c == "'":
+                    self.single_quotes.append((lineno, col))
                 quote, j, buf = c, i + 1, []
                 escapes = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\",
                            '"': '"', "'": "'", "0": "\0"}
@@ -332,7 +367,7 @@ class Lexer:
                 continue
             two = line[i:i + 2]
             if two in ("==", "!=", "<=", ">=", "&&", "||", "..", "->",
-                       "+=", "-=", "*=", "/=", "%=", ":=", ">>", "<<", "++", "--"):
+                       "+=", "-=", "*=", "/=", "%=", ":=", ">>", "<<", "++", "--", "**"):
                 kind = {"&&": "AUR", "||": "YA", ":=": "=", ">>": "BOLO"}.get(two, two)
                 self.tokens.append(Token(kind, two, lineno, col))
                 i += 2
@@ -512,6 +547,11 @@ class Import(Node):
     path: str = ""
 
 @dataclass
+class Try(Node):
+    body: list = field(default_factory=list)
+    handler: list = field(default_factory=list)
+
+@dataclass
 class Match(Node):
     subject: object = None
     cases: list = field(default_factory=list)    # [([literal values], body)]
@@ -632,6 +672,20 @@ class Parser:
             return GlobalDecl(names=names, line=tok.line, col=tok.col)
         if tok.kind == "MATCH":
             return self.parse_match()
+        if tok.kind == "TRY":
+            self.advance()
+            if self.cur.kind != "{":
+                self.expect("{", "?? (try) ke baad '{'")
+            body = self.parse_block()
+            handler = []
+            save = self.pos
+            self.skip_newlines()
+            if self.cur.kind == ":":
+                self.advance()
+                handler = self.parse_block()
+            else:
+                self.pos = save
+            return Try(body=body, handler=handler, line=tok.line, col=tok.col)
         if tok.kind == "KAAM":
             if not top_level:
                 self.error("kaam (function) sirf file ke top level par ban sakta hai", tok)
@@ -784,8 +838,14 @@ class Parser:
     def parse_funcdef(self):
         tok = self.expect("KAAM")
         name = self.expect("NAME", "kaam ke baad function ka naam").value
-        self.expect("(", "function naam ke baad '('")
         params = []
+        if self.cur.kind == "." and self.peek().kind == "NAME":
+            # Struct method: $Point.dist(args):i{...} -- implicit self:Point
+            self.advance()
+            mname = self.advance().value
+            params.append(("self", name))
+            name = name + "." + mname
+        self.expect("(", "function naam ke baad '('")
         if self.cur.kind != ")":
             while True:
                 p = self.expect("NAME", "parameter ka naam")
@@ -983,13 +1043,23 @@ class Parser:
     def parse_multiplicative(self):
         return self._binary_level(self.parse_unary, {"*": "*", "/": "/", "%": "%"})
 
+    def parse_power(self):
+        # ** is right-associative and binds tighter than * / % (pow alias).
+        left = self.parse_atom()
+        if self.cur.kind == "**":
+            op = self.advance()
+            right = self.parse_unary()
+            return BinOp(op="**", left=left, right=right,
+                         line=op.line, col=op.col)
+        return left
+
     def parse_unary(self):
         tok = self.cur
         if tok.kind in ("-", "NAHI", "!"):
             self.advance()
             return UnaryOp(op="-" if tok.kind == "-" else "!",
                            operand=self.parse_unary(), line=tok.line, col=tok.col)
-        return self.parse_atom()
+        return self.parse_power()
 
     def parse_atom(self):
         tok = self.cur
@@ -1059,8 +1129,20 @@ class Parser:
             if self.cur.kind == "." and self.peek().kind == "NAME":
                 self.advance()
                 f = self.advance()
-                expr = Field(base=expr, field_name=f.value,
-                             line=f.line, col=f.col)
+                if self.cur.kind == "(":
+                    # Method call p.dist(args): base becomes first arg (self).
+                    self.advance()
+                    args = [expr]
+                    if self.cur.kind != ")":
+                        args.append(self.parse_expr())
+                        while self.match(","):
+                            args.append(self.parse_expr())
+                    self.expect(")", "method arguments ke baad ')'")
+                    expr = Call(func="." + f.value, args=args,
+                                line=f.line, col=f.col)
+                else:
+                    expr = Field(base=expr, field_name=f.value,
+                                 line=f.line, col=f.col)
                 continue
             if self.cur.kind != "[":
                 return expr
@@ -1179,6 +1261,9 @@ class Analyzer:
                     self.error(f"'{stmt.name}' reserved naam hai (built-in function)", stmt)
                 if stmt.name in self.functions:
                     self.error(f"function '{stmt.name}' do baar define hua hai", stmt)
+                if "." in stmt.name and stmt.name.split(".")[0] not in self.structs:
+                    self.error(f"method '{stmt.name}' ka struct "
+                               f"'{stmt.name.split('.')[0]}' define nahi hai (struct)", stmt)
                 self.functions[stmt.name] = stmt
                 stmt.param_types = [ann or "unknown" for _, ann in stmt.params]
                 stmt.return_type = stmt.return_annotation or "unknown"
@@ -1196,7 +1281,7 @@ class Analyzer:
                     for st in body:
                         if isinstance(st, GlobalDecl):
                             stmt.global_names.update(st.names)
-                        for attr in ("then_body", "else_body", "body", "default_body"):
+                        for attr in ("then_body", "else_body", "body", "default_body", "handler"):
                             if hasattr(st, attr):
                                 find_globals(getattr(st, attr))
                         if isinstance(st, Match):
@@ -1232,6 +1317,9 @@ class Analyzer:
                 self._collect_vars(stmt.else_body, scope, skip)
             elif isinstance(stmt, While):
                 self._collect_vars(stmt.body, scope, skip)
+            elif isinstance(stmt, Try):
+                self._collect_vars(stmt.body, scope, skip)
+                self._collect_vars(stmt.handler, scope, skip)
             elif isinstance(stmt, Match):
                 for _, body in stmt.cases:
                     self._collect_vars(body, scope, skip)
@@ -1324,6 +1412,9 @@ class Analyzer:
                 changed |= self._infer_body(stmt.else_body, scope, fn, upd, skip)
             elif isinstance(stmt, While):
                 changed |= self._infer_body(stmt.body, scope, fn, upd, skip)
+            elif isinstance(stmt, Try):
+                changed |= self._infer_body(stmt.body, scope, fn, upd, skip)
+                changed |= self._infer_body(stmt.handler, scope, fn, upd, skip)
             elif isinstance(stmt, Match):
                 for _, body in stmt.cases:
                     changed |= self._infer_body(body, scope, fn, upd, skip)
@@ -1331,6 +1422,9 @@ class Analyzer:
             # Call sites anywhere can pin down parameter types.
             for call in self._calls_in(stmt):
                 target = self.functions.get(call.func)
+                if target is None and call.func.startswith(".") and call.args:
+                    target = self.functions.get(
+                        self.type_of(call.args[0], scope) + call.func)
                 if target:
                     for i, arg in enumerate(call.args[:len(target.params)]):
                         if target.params[i][1]:
@@ -1357,6 +1451,8 @@ class Analyzer:
         return out
 
     def _binop_type(self, op, lt, rt):
+        if op == "**":
+            return "float"
         if op in ("&&", "||", "==", "!=", "<", "<=", ">", ">="):
             return "bool"
         if self.is_array(lt) or self.is_array(rt):
@@ -1399,6 +1495,9 @@ class Analyzer:
             if expr.func in BUILTINS:
                 return self._builtin_type(expr, scope)
             fn = self.functions.get(expr.func)
+            if fn is None and expr.func.startswith(".") and expr.args:
+                fn = self.functions.get(
+                    self.type_of(expr.args[0], scope) + expr.func)
             return fn.return_type if fn else "unknown"
         if isinstance(expr, ArrayLit):
             if not expr.elements:
@@ -1431,9 +1530,11 @@ class Analyzer:
             if "float" in arg_t:
                 return "float"
             return "int" if arg_t else "unknown"
-        if name in ("sqrt", "pow", "floor", "ceil", "rdf"):
+        if name in ("sqrt", "pow", "floor", "ceil", "rdf", "sin", "cos", "tan",
+                    "asin", "acos", "atan", "atan2", "log", "log10", "exp",
+                    "sinh", "cosh", "tanh", "hypot"):
             return "float"
-        if name in ("sort", "rev", "push", "err", "seed"):
+        if name in ("sort", "rev", "push", "err", "seed", "slp", "thr", "out"):
             return "void"
         if name == "sum":
             return "float" if arg_t and arg_t[0] == "af" else "int"
@@ -1443,15 +1544,19 @@ class Analyzer:
             return "as"
         if name in ("jn", "rd", "ts", "chr", "cwd", "env", "jget", "jesc",
                     "jobj", "hget", "hpost", "today", "date", "rxf", "rxr",
-                    "sh", "base", "dir", "ext"):
+                    "sh", "base", "dir", "ext", "rvs", "cap", "ttl", "apth",
+                    "home", "tmpd", "exe", "hhead", "sha256", "md5", "b64e",
+                    "b64d", "hex", "unhex", "uuid", "ex", "padl", "padr",
+                    "rpt", "hgeth", "hposth", "rln"):
             return "string"
         if name in ("rdi", "ti", "len", "ord", "sys", "pid", "hcode", "now",
-                    "rndi", "shc"):
+                    "rndi", "shc", "cnt", "fsz", "fmtm", "sgn", "join",
+                    "nproc", "spn"):
             return "int"
         if name in ("tf", "jnum", "clock", "rnd"):
             return "float"
         if name in ("eof", "fw", "fa", "fx", "has", "pre", "suf", "alp", "dig",
-                    "aln", "spc", "js", "rxm", "mkd", "rm", "cp", "mv", "isd"):
+                    "aln", "spc", "js", "rxm", "mkd", "rm", "cp", "mv", "isd", "tty"):
             return "bool"
         if name in ("fr", "fe", "up", "lo", "tr", "rep"):
             return "string"
@@ -1471,6 +1576,8 @@ class Analyzer:
             return arg_t[1] if len(arg_t) > 1 else "unknown"
         if name == "idx":
             return "int"
+        if name == "clamp":
+            return "float" if "float" in arg_t else "int"
         return "unknown"
 
     # checking --------------------------------------------------------------
@@ -1542,6 +1649,9 @@ class Analyzer:
             elif isinstance(stmt, While):
                 self._check_cond(stmt.cond, scope)
                 self._check_body(stmt.body, scope, fn, loop_depth + 1)
+            elif isinstance(stmt, Try):
+                self._check_body(stmt.body, scope, fn, loop_depth)
+                self._check_body(stmt.handler, scope, fn, loop_depth)
             elif isinstance(stmt, ForRange):
                 for e in (stmt.start, stmt.end, stmt.step):
                     if e is not None:
@@ -1607,15 +1717,22 @@ class Analyzer:
         if not lo <= len(expr.args) <= hi:
             self.error(f"builtin '{name}' ko {lo} argument chahiye, "
                        f"{len(expr.args)} diye", expr)
-        for a in expr.args[:-1] if name in ("map", "flt", "red") else expr.args:
+        check_args = expr.args
+        if name in ("map", "flt", "red"):
+            check_args = expr.args[:-1]
+        elif name == "spn":
+            check_args = expr.args[1:]
+        for a in check_args:
             self._check_expr(a, scope)
         arg_t = [self.type_of(a, scope) for a in expr.args]
         def need(cond, msg):
             if not cond:
                 self.error(f"builtin '{name}': {msg}", expr)
-        if name in ("abs", "sqrt", "floor", "ceil"):
+        if name in ("abs", "sqrt", "floor", "ceil", "sin", "cos", "tan", "asin",
+                    "acos", "atan", "log", "log10", "exp", "sinh", "cosh",
+                    "tanh", "sgn"):
             need(arg_t[0] in ("int", "float"), "number chahiye")
-        elif name in ("min", "max", "pow"):
+        elif name in ("min", "max", "pow", "atan2", "hypot"):
             need(all(t in ("int", "float") for t in arg_t), "numbers chahiye")
         elif name in ("sort", "rev", "pop"):
             need(self.is_array(arg_t[0]), "array chahiye")
@@ -1675,9 +1792,11 @@ class Analyzer:
         elif name == "env":
             need(arg_t == ["string"], "env(name) chahiye")
         elif name in ("js", "jesc", "hget", "hcode", "date", "sh", "shc",
-                      "ls", "mkd", "rm", "isd", "base", "dir", "ext"):
+                      "ls", "mkd", "rm", "isd", "base", "dir", "ext", "rvs",
+                      "cap", "ttl", "apth", "hhead", "sha256", "md5", "b64e",
+                      "b64d", "hex", "unhex", "fsz", "fmtm", "thr", "out"):
             need(arg_t == ["string"], f"{name}(string) chahiye")
-        elif name in ("jget", "jnum", "jarr", "hpost", "rxm", "rxf", "cp", "mv"):
+        elif name in ("jget", "jnum", "jarr", "hpost", "rxm", "rxf", "cp", "mv", "cnt"):
             need(arg_t == ["string", "string"], f"{name}(string, string) chahiye")
         elif name == "jkeys":
             need(arg_t[0] == "string" and (len(arg_t) == 1 or arg_t[1] == "string"),
@@ -1690,6 +1809,34 @@ class Analyzer:
             need(arg_t[0] in ("int", "bool"), "seed(int) chahiye")
         elif name == "rndi":
             need(all(t in ("int", "bool") for t in arg_t), "rndi(int lo, int hi) chahiye")
+        elif name == "clamp":
+            need(all(t in ("int", "float") for t in arg_t),
+                 "clamp(number, lo, hi) chahiye")
+        elif name in ("padl", "padr"):
+            need(arg_t[0] == "string" and arg_t[1] in ("int", "bool")
+                 and arg_t[2] == "string", f"{name}(string, width, pad) chahiye")
+        elif name == "rpt":
+            need(arg_t[0] == "string" and arg_t[1] in ("int", "bool"),
+                 "rpt(string, count) chahiye")
+        elif name == "hgeth":
+            need(arg_t == ["string", "as"], "hgeth(url, as headers) chahiye")
+        elif name == "hposth":
+            need(arg_t == ["string", "string", "as"],
+                 "hposth(url, body, as headers) chahiye")
+        elif name in ("slp", "join"):
+            need(arg_t[0] in ("int", "bool"), f"{name}(int) chahiye")
+        elif name == "spn":
+            fn_arg = expr.args[0]
+            if not isinstance(fn_arg, Name) or fn_arg.id not in self.functions:
+                self.error("builtin 'spn' ka pehla argument $function ka naam "
+                           "hona chahiye", expr,
+                           hint="Define $f(x:i):i{...} first, then spn(f,arg).")
+            fn = self.functions[fn_arg.id]
+            need(len(fn.params) == 1
+                 and self._compatible(fn.param_types[0], "int")
+                 and self._compatible("int", fn.return_type),
+                 f"spn function '{fn.name}' ko (int)->int hona chahiye")
+            need(arg_t[1] in ("int", "bool"), "spn(f, int arg) chahiye")
         elif name in ("map", "flt", "red"):
             self._check_higher_order(expr, scope, arg_t)
 
@@ -1729,9 +1876,16 @@ class Analyzer:
                 used_names.add((id(in_fn), node.id))
             if isinstance(node, Call):
                 called.add(node.func)
+                if node.func.startswith(".") and node.args:
+                    scope = (self.local_types[id(in_fn)] if in_fn is not None
+                             else self.main_types)
+                    called.add(self.type_of(node.args[0], scope) + node.func)
                 if node.func in ("map", "flt", "red") and node.args \
                         and isinstance(node.args[-1], Name):
                     called.add(node.args[-1].id)
+                if node.func == "spn" and node.args \
+                        and isinstance(node.args[0], Name):
+                    called.add(node.args[0].id)
             for v in vars(node).values() if hasattr(node, "__dict__") else []:
                 if isinstance(v, Node):
                     walk(v, in_fn)
@@ -1754,6 +1908,8 @@ class Analyzer:
                 if stmt.name not in called:
                     self.warn("W202", f"function '{stmt.name}' kabhi call nahi hua", stmt)
                 for pname, _ in stmt.params:
+                    if pname == "self" and "." in stmt.name:
+                        continue
                     if (id(stmt), pname) not in used_names:
                         self.warn("W201", f"parameter '{pname}' use nahi hua", stmt)
                 for vname in self.local_types[id(stmt)]:
@@ -1789,6 +1945,9 @@ class Analyzer:
         if isinstance(last, Match) and last.default_body:
             return all(self._always_returns(b) for _, b in last.cases) and \
                 self._always_returns(last.default_body)
+        if isinstance(last, Try) and last.handler:
+            return self._always_returns(last.body) and \
+                self._always_returns(last.handler)
         return False
 
     def _warn_unreachable(self, body):
@@ -1799,7 +1958,7 @@ class Analyzer:
                 terminated = False
             if isinstance(stmt, (Return, Break, Continue, Exit)):
                 terminated = True
-            for attr in ("then_body", "else_body", "body", "default_body"):
+            for attr in ("then_body", "else_body", "body", "default_body", "handler"):
                 if hasattr(stmt, attr):
                     self._warn_unreachable(getattr(stmt, attr))
             if isinstance(stmt, Match):
@@ -1890,6 +2049,26 @@ class Analyzer:
             if expr.func in BUILTINS:
                 self._check_builtin(expr, scope)
                 return
+            if expr.func.startswith("."):
+                self._check_expr(expr.args[0], scope)
+                bt = self.type_of(expr.args[0], scope)
+                fn = self.functions.get(bt + expr.func)
+                if fn is None:
+                    self.error(f"struct '{bt}' ka method '{expr.func[1:]}' "
+                               f"define nahi hai (struct)", expr,
+                               hint=f"Define $ {bt}.{expr.func[1:]}(...){{...}} first."
+                               .replace("$ ", "$"))
+                if len(expr.args) != len(fn.params):
+                    self.error(f"method '{bt}{expr.func}' ko "
+                               f"{len(fn.params) - 1} argument chahiye, "
+                               f"{len(expr.args) - 1} diye", expr)
+                for arg, ptype in zip(expr.args[1:], fn.param_types[1:]):
+                    self._check_expr(arg, scope)
+                    t = self.type_of(arg, scope)
+                    if not self._compatible(ptype, t):
+                        self.error(f"method '{bt}{expr.func}' ka argument "
+                                   f"{ptype} hai, {t} diya", arg)
+                return
             fn = self.functions.get(expr.func)
             if fn is None:
                 sug = self._did_you_mean(expr.func, scope)
@@ -1951,13 +2130,21 @@ def c_escape(text: str) -> str:
 
 
 class CodeGen:
-    def __init__(self, program: Program, analyzer: Analyzer):
+    def __init__(self, program: Program, analyzer: Analyzer, debug=False):
         self.program, self.an = program, analyzer
         self.lines: list[str] = []
         self.scope: dict[str, str] = {}
         self.in_function = False
         self.helpers: dict[tuple, str] = {}
         self.temp_id = 0
+        self.debug = debug
+        # Call-stack tracking costs ~10x on deep recursion (global RMW per
+        # call, measured fib(35) 25ms -> 300ms), so it is compiled in only
+        # for --debug builds or programs that use ??/thr error handling.
+        self.track = debug or self._program_uses_try()
+        self.try_ct = 0          # compile-time ?? nesting (for break/return)
+        self.loop_try: list = []  # try_ct at each enclosing loop entry
+        self.fn_has_try = False
 
     def c_type(self, t: str) -> str:
         if t in self.an.structs:
@@ -1993,11 +2180,13 @@ class CodeGen:
         # R102 error instead of a NULL dereference.
         e('static char *kshana_rt_chunk = NULL; static size_t kshana_rt_chunk_left = 0;')
         e('static void **kshana_rt_chunks = NULL; static size_t kshana_rt_nchunks = 0; static size_t kshana_rt_chunks_cap = 0;')
+        e('static pthread_mutex_t kshana_rt_alloc_mu = PTHREAD_MUTEX_INITIALIZER;')
         e('static void kshana_oom(void) {')
         e('fprintf(stderr, "{\\"ok\\":false,\\"error\\":{\\"code\\":\\"R102\\",\\"message\\":\\"out of memory\\"}}\\n");', 1)
         e('exit(1);', 1)
         e('}')
         e('static void *kshana_alloc(size_t n) {')
+        e('pthread_mutex_lock(&kshana_rt_alloc_mu);', 1)
         e('size_t need = ((n ? n : 1) + 31) & ~(size_t)15;', 1)
         e('if (need > kshana_rt_chunk_left) {', 1)
         e('size_t cs = need > 1048576 ? need : 1048576;', 2)
@@ -2006,7 +2195,7 @@ class CodeGen:
         e('kshana_rt_chunks[kshana_rt_nchunks++] = kshana_rt_chunk; kshana_rt_chunk_left = cs;', 2)
         e('}', 1)
         e('char *raw = kshana_rt_chunk; kshana_rt_chunk += need; kshana_rt_chunk_left -= need;', 1)
-        e('*(size_t *)raw = n; return raw + 16;', 1)
+        e('*(size_t *)raw = n; pthread_mutex_unlock(&kshana_rt_alloc_mu); return raw + 16;', 1)
         e('}')
         e('static void *kshana_realloc(void *old, size_t n) {')
         e('if (!old) return kshana_alloc(n);', 1)
@@ -2018,11 +2207,11 @@ class CodeGen:
         e('for (size_t k = 0; k < kshana_rt_nchunks; k++) free(kshana_rt_chunks[k]);', 1)
         e('free(kshana_rt_chunks); kshana_rt_chunks = NULL; kshana_rt_nchunks = 0; kshana_rt_chunk = NULL; kshana_rt_chunk_left = 0;', 1)
         e('}')
+        e("static void kshana_rt_error(const char *code, const char *msg, int line);")
         e("static void kshana_oob(long long idx, long long len, int line) {")
-        e('fprintf(stderr, "{\\"ok\\":false,\\"error\\":{\\"code\\":\\"R101\\",'
-          '\\"message\\":\\"index %lld out of bounds (length %lld)\\",\\"line\\":%d}}\\n",'
-          " idx, len, line);", 1)
-        e("exit(1);", 1)
+        e("static char buf[160];", 1)
+        e('snprintf(buf, sizeof(buf), "index %lld out of bounds (length %lld)", idx, len);', 1)
+        e('kshana_rt_error("R101", buf, line);', 1)
         e("}")
         e("static long long kshana_norm(long long idx, long long len, int line) {")
         e("long long j = idx < 0 ? idx + len : idx;", 1)
@@ -2851,6 +3040,436 @@ class CodeGen:
         e('    if (!dot || dot == b || !dot[1]) return "";')
         e('    return dot + 1;')
         e('}')
+        e('/* ---- v6: call stack, try/catch (setjmp), debug trace ---- */')
+        e('static const char *kshana_rt_stack_fn[256];')
+        e('static int kshana_rt_stack_line[256];')
+        e('static int kshana_rt_stack_depth = 0;')
+        e('static int kshana_rt_debug = -1;')
+        e('static const char *kshana_rt_ex = "";')
+        e('static jmp_buf kshana_try_stack[64];')
+        e('static int kshana_try_depth = 0;')
+        e('static int kshana_rt_stack_at_try[64];')
+        e('static void kshana_trace_enter(const char *fn, int line) {')
+        e('    fprintf(stderr, "DBG enter %s (line %d) depth %d\\n", fn, line, kshana_rt_stack_depth);')
+        e('}')
+        e('static void kshana_trace_pop(void) {')
+        e('    if (kshana_rt_stack_depth > 0) kshana_rt_stack_depth--;')
+        e('}')
+        e('static void kshana_trace_line(int line) {')
+        e('    if (kshana_rt_debug > 0) fprintf(stderr, "DBG line %d\\n", line);')
+        e('}')
+        e('static const char *kshana_stack_json(void) {')
+        e('    kshana_sb b = {0, 0, 0};')
+        e('    char tmp[64];')
+        e("    kshana_sb_putc(&b, '[');")
+        e('    for (int k = 0; k < kshana_rt_stack_depth; k++) {')
+        e("        if (k) kshana_sb_putc(&b, ',');")
+        e('        kshana_sb_putc(&b, \'"\');')
+        e('        kshana_sb_puts(&b, kshana_rt_stack_fn[k]);')
+        e('        snprintf(tmp, sizeof(tmp), ":%d", kshana_rt_stack_line[k]);')
+        e('        kshana_sb_puts(&b, tmp);')
+        e('        kshana_sb_putc(&b, \'"\');')
+        e('    }')
+        e("    kshana_sb_putc(&b, ']');")
+        e('    return kshana_sb_done(&b);')
+        e('}')
+        e('static void kshana_rt_error(const char *code, const char *msg, int line) {')
+        e('    kshana_rt_ex = msg;')
+        e('    if (kshana_try_depth > 0) {')
+        e('        kshana_try_depth--;')
+        e('        kshana_rt_stack_depth = kshana_rt_stack_at_try[kshana_try_depth];')
+        e('        longjmp(kshana_try_stack[kshana_try_depth], 1);')
+        e('    }')
+        e('    fprintf(stderr, "{\\"ok\\":false,\\"error\\":{\\"code\\":\\"%s\\",\\"severity\\":\\"error\\",\\"message\\":\\"%s\\",\\"line\\":%d,\\"stack\\":%s}}\\n",')
+        e('            code, kshana_jesc(msg), line, kshana_stack_json());')
+        e('    exit(1);')
+        e('}')
+        e('static void kshana_thr(const char *msg) { kshana_rt_error("R199", msg, 0); }')
+        e('static const char *kshana_ex(void) { return kshana_rt_ex; }')
+        e('static long long kshana_idiv(long long a, long long b, int line) {')
+        e('    if (!b) kshana_rt_error("R103", "division by zero", line);')
+        e('    if (a == LLONG_MIN && b == -1) return a;')
+        e('    return a / b;')
+        e('}')
+        e('static long long kshana_imod(long long a, long long b, int line) {')
+        e('    if (!b) kshana_rt_error("R103", "modulo by zero", line);')
+        e('    if (a == LLONG_MIN && b == -1) return 0;')
+        e('    return a % b;')
+        e('}')
+        e('/* ---- v6 math ---- */')
+        e('static double kshana_sin(double x) { return sin(x); }')
+        e('static double kshana_cos(double x) { return cos(x); }')
+        e('static double kshana_tan(double x) { return tan(x); }')
+        e('static double kshana_asin(double x) { return asin(x); }')
+        e('static double kshana_acos(double x) { return acos(x); }')
+        e('static double kshana_atan(double x) { return atan(x); }')
+        e('static double kshana_atan2(double y, double x) { return atan2(y, x); }')
+        e('static double kshana_log(double x) { return log(x); }')
+        e('static double kshana_log10(double x) { return log10(x); }')
+        e('static double kshana_exp(double x) { return exp(x); }')
+        e('static double kshana_sinh(double x) { return sinh(x); }')
+        e('static double kshana_cosh(double x) { return cosh(x); }')
+        e('static double kshana_tanh(double x) { return tanh(x); }')
+        e('static double kshana_hypot(double x, double y) { return hypot(x, y); }')
+        e('static long long kshana_sgn(double x) { return (x > 0) - (x < 0); }')
+        e('static long long kshana_clamp_i(long long x, long long lo, long long hi) {')
+        e('    if (hi < lo) { long long t = lo; lo = hi; hi = t; }')
+        e('    return x < lo ? lo : (x > hi ? hi : x);')
+        e('}')
+        e('static double kshana_clamp_f(double x, double lo, double hi) {')
+        e('    if (hi < lo) { double t = lo; lo = hi; hi = t; }')
+        e('    return x < lo ? lo : (x > hi ? hi : x);')
+        e('}')
+        e('/* ---- v6 strings ---- */')
+        e('static const char *kshana_padl(const char *s, long long w, const char *c) {')
+        e('    long long n = (long long)strlen(s);')
+        e('    if (w <= n) return s;')
+        e("    char ch = c[0] ? c[0] : ' ';")
+        e('    char *r = (char *)kshana_alloc((size_t)w + 1);')
+        e('    memset(r, ch, (size_t)(w - n));')
+        e('    memcpy(r + (w - n), s, (size_t)n + 1);')
+        e('    return r;')
+        e('}')
+        e('static const char *kshana_padr(const char *s, long long w, const char *c) {')
+        e('    long long n = (long long)strlen(s);')
+        e('    if (w <= n) return s;')
+        e("    char ch = c[0] ? c[0] : ' ';")
+        e('    char *r = (char *)kshana_alloc((size_t)w + 1);')
+        e('    memcpy(r, s, (size_t)n);')
+        e('    memset(r + n, ch, (size_t)(w - n));')
+        e('    r[w] = 0;')
+        e('    return r;')
+        e('}')
+        e('static const char *kshana_rpt(const char *s, long long count) {')
+        e('    if (count <= 0) return "";')
+        e('    size_t n = strlen(s);')
+        e('    char *r = (char *)kshana_alloc(n * (size_t)count + 1);')
+        e('    for (long long k = 0; k < count; k++) memcpy(r + (size_t)k * n, s, n);')
+        e('    r[n * (size_t)count] = 0;')
+        e('    return r;')
+        e('}')
+        e('static const char *kshana_rvs(const char *s) {')
+        e('    size_t n = strlen(s);')
+        e('    char *r = (char *)kshana_alloc(n + 1);')
+        e('    for (size_t k = 0; k < n; k++) r[k] = s[n - 1 - k];')
+        e('    r[n] = 0;')
+        e('    return r;')
+        e('}')
+        e('static long long kshana_cnt(const char *s, const char *sub) {')
+        e('    size_t m = strlen(sub);')
+        e('    if (!m) return 0;')
+        e('    long long count = 0;')
+        e('    const char *p = s;')
+        e('    while ((p = strstr(p, sub)) != NULL) { count++; p += m; }')
+        e('    return count;')
+        e('}')
+        e('static const char *kshana_cap(const char *s) {')
+        e('    char *r = (char *)kshana_strdup_n(s, strlen(s));')
+        e("    if (r[0] >= 'a' && r[0] <= 'z') r[0] = (char)(r[0] - 32);")
+        e('    return r;')
+        e('}')
+        e('static const char *kshana_ttl(const char *s) {')
+        e('    char *r = (char *)kshana_strdup_n(s, strlen(s));')
+        e('    int start = 1;')
+        e('    for (size_t k = 0; r[k]; k++) {')
+        e("        if (r[k] == ' ' || r[k] == '\\t' || r[k] == '\\n') { start = 1; continue; }")
+        e("        if (start && r[k] >= 'a' && r[k] <= 'z') r[k] = (char)(r[k] - 32);")
+        e("        else if (!start && r[k] >= 'A' && r[k] <= 'Z') r[k] = (char)(r[k] + 32);")
+        e('        start = 0;')
+        e('    }')
+        e('    return r;')
+        e('}')
+        e('/* ---- v6 files / paths / process ---- */')
+        e('static long long kshana_fsz(const char *path) {')
+        e('    struct stat st;')
+        e('    if (stat(path, &st) != 0) { kshana_rt_file_err = "cannot stat file"; return -1; }')
+        e('    kshana_rt_file_err = "";')
+        e('    return (long long)st.st_size;')
+        e('}')
+        e('static long long kshana_fmtm(const char *path) {')
+        e('    struct stat st;')
+        e('    if (stat(path, &st) != 0) { kshana_rt_file_err = "cannot stat file"; return -1; }')
+        e('    kshana_rt_file_err = "";')
+        e('    return (long long)st.st_mtime;')
+        e('}')
+        e('static const char *kshana_apth(const char *path) {')
+        e('    char *rp = realpath(path, NULL);')
+        e('    if (rp) {')
+        e('        const char *r = kshana_strdup_n(rp, strlen(rp));')
+        e('        free(rp);')
+        e('        kshana_rt_file_err = "";')
+        e('        return r;')
+        e('    }')
+        e('    kshana_rt_file_err = "path does not exist";')
+        e("    if (path[0] == '/') return path;")
+        e('    kshana_sb b = {0, 0, 0};')
+        e('    kshana_sb_puts(&b, kshana_cwd());')
+        e("    kshana_sb_putc(&b, '/');")
+        e('    kshana_sb_puts(&b, path);')
+        e('    return kshana_sb_done(&b);')
+        e('}')
+        e('static const char *kshana_home(void) {')
+        e('    const char *v = getenv("HOME");')
+        e('    return v ? v : "";')
+        e('}')
+        e('static const char *kshana_tmpd(void) {')
+        e('    const char *v = getenv("TMPDIR");')
+        e('    return (v && v[0]) ? v : "/tmp";')
+        e('}')
+        e('static const char *kshana_exe(void) {')
+        e('    return kshana_rt_argc > 0 ? kshana_rt_argv[0] : "";')
+        e('}')
+        e('static void kshana_slp(long long ms) {')
+        e('    if (ms <= 0) return;')
+        e('    struct timespec ts;')
+        e('    ts.tv_sec = (time_t)(ms / 1000);')
+        e('    ts.tv_nsec = (long)(ms % 1000) * 1000000L;')
+        e('    nanosleep(&ts, NULL);')
+        e('}')
+        e('static long long kshana_nproc(void) {')
+        e('    long n = sysconf(_SC_NPROCESSORS_ONLN);')
+        e('    return n > 0 ? (long long)n : 1;')
+        e('}')
+        e('static const char *kshana_uuid(void) {')
+        e('    unsigned long long a = kshana_rng_next();')
+        e('    unsigned long long b = kshana_rng_next();')
+        e('    char *r = (char *)kshana_alloc(37);')
+        e('    snprintf(r, 37, "%08llx-%04llx-4%03llx-%llx%03llx-%012llx",')
+        e('             a >> 32, (a >> 16) & 0xffffULL, a & 0xfffULL,')
+        e('             8ULL | ((b >> 60) & 3ULL), (b >> 48) & 0xfffULL,')
+        e('             b & 0xffffffffffffULL);')
+        e('    return r;')
+        e('}')
+        e('/* ---- v6 HTTP with headers (curl subprocess) ---- */')
+        e('static const char *kshana_http_h(const char *url, const char *body, int is_post, kshana_arr_s *headers, int head_only) {')
+        e('    kshana_sb b = {0, 0, 0};')
+        e('    kshana_sb_puts(&b, "curl -sS -L -m 30");')
+        e('    if (head_only) kshana_sb_puts(&b, " -I");')
+        e('    if (headers) {')
+        e('        for (long long k = 0; k < headers->len; k++) {')
+        e('            kshana_sb_puts(&b, " -H ");')
+        e('            kshana_sb_puts(&b, kshana_shq(headers->data[k]));')
+        e('        }')
+        e('    }')
+        e('    if (is_post) {')
+        e('        kshana_sb_puts(&b, " --data-binary ");')
+        e('        kshana_sb_puts(&b, kshana_shq(body));')
+        e('    }')
+        e('    kshana_sb_puts(&b, " -- ");')
+        e('    kshana_sb_puts(&b, kshana_shq(url));')
+        e('    kshana_sb_puts(&b, " 2>/dev/null");')
+        e('    long long code = 0;')
+        e('    const char *out = kshana_capture(kshana_sb_done(&b), &code);')
+        e('    kshana_rt_file_err = code == 0 ? "" : "http request failed (curl missing or network error)";')
+        e('    return out;')
+        e('}')
+        e('static const char *kshana_hgeth(const char *url, kshana_arr_s *headers) {')
+        e('    return kshana_http_h(url, "", 0, headers, 0);')
+        e('}')
+        e('static const char *kshana_hposth(const char *url, const char *body, kshana_arr_s *headers) {')
+        e('    return kshana_http_h(url, body, 1, headers, 0);')
+        e('}')
+        e('static const char *kshana_hhead(const char *url) {')
+        e('    return kshana_http_h(url, "", 0, NULL, 1);')
+        e('}')
+        e('/* ---- v6 crypto: SHA-256 + MD5 (own implementation, no OpenSSL) ---- */')
+        e('static const unsigned int kshana_sha_k[64] = {0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2};')
+        e('static unsigned int kshana_rotr(unsigned int x, int n) { return (x >> n) | (x << (32 - n)); }')
+        e('static const char *kshana_sha256(const char *s) {')
+        e('    unsigned int h[8] = {0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19};')
+        e('    size_t len = strlen(s);')
+        e('    size_t total = ((len + 9 + 63) / 64) * 64;')
+        e('    unsigned char *msg = (unsigned char *)kshana_alloc(total);')
+        e('    memcpy(msg, s, len);')
+        e('    msg[len] = 0x80;')
+        e('    memset(msg + len + 1, 0, total - len - 1);')
+        e('    unsigned long long bits = (unsigned long long)len * 8;')
+        e('    for (int k = 0; k < 8; k++) msg[total - 1 - k] = (unsigned char)(bits >> (8 * k));')
+        e('    for (size_t off = 0; off < total; off += 64) {')
+        e('        unsigned int w[64];')
+        e('        for (int k = 0; k < 16; k++)')
+        e('            w[k] = ((unsigned int)msg[off + 4*k] << 24) | ((unsigned int)msg[off + 4*k + 1] << 16) | ((unsigned int)msg[off + 4*k + 2] << 8) | (unsigned int)msg[off + 4*k + 3];')
+        e('        for (int k = 16; k < 64; k++) {')
+        e('            unsigned int s0 = kshana_rotr(w[k-15], 7) ^ kshana_rotr(w[k-15], 18) ^ (w[k-15] >> 3);')
+        e('            unsigned int s1 = kshana_rotr(w[k-2], 17) ^ kshana_rotr(w[k-2], 19) ^ (w[k-2] >> 10);')
+        e('            w[k] = w[k-16] + s0 + w[k-7] + s1;')
+        e('        }')
+        e('        unsigned int a=h[0],bb=h[1],c=h[2],d=h[3],e=h[4],f=h[5],g=h[6],hh=h[7];')
+        e('        for (int k = 0; k < 64; k++) {')
+        e('            unsigned int s1 = kshana_rotr(e, 6) ^ kshana_rotr(e, 11) ^ kshana_rotr(e, 25);')
+        e('            unsigned int ch = (e & f) ^ (~e & g);')
+        e('            unsigned int t1 = hh + s1 + ch + kshana_sha_k[k] + w[k];')
+        e('            unsigned int s0 = kshana_rotr(a, 2) ^ kshana_rotr(a, 13) ^ kshana_rotr(a, 22);')
+        e('            unsigned int maj = (a & bb) ^ (a & c) ^ (bb & c);')
+        e('            unsigned int t2 = s0 + maj;')
+        e('            hh=g; g=f; f=e; e=d+t1; d=c; c=bb; bb=a; a=t1+t2;')
+        e('        }')
+        e('        h[0]+=a; h[1]+=bb; h[2]+=c; h[3]+=d; h[4]+=e; h[5]+=f; h[6]+=g; h[7]+=hh;')
+        e('    }')
+        e('    char *r = (char *)kshana_alloc(65);')
+        e('    for (int k = 0; k < 8; k++) snprintf(r + 8*k, 9, "%08x", h[k]);')
+        e('    return r;')
+        e('}')
+        e('static const unsigned int kshana_md5_k[64] = {0xd76aa478,0xe8c7b756,0x242070db,0xc1bdceee,0xf57c0faf,0x4787c62a,0xa8304613,0xfd469501,0x698098d8,0x8b44f7af,0xffff5bb1,0x895cd7be,0x6b901122,0xfd987193,0xa679438e,0x49b40821,0xf61e2562,0xc040b340,0x265e5a51,0xe9b6c7aa,0xd62f105d,0x02441453,0xd8a1e681,0xe7d3fbc8,0x21e1cde6,0xc33707d6,0xf4d50d87,0x455a14ed,0xa9e3e905,0xfcefa3f8,0x676f02d9,0x8d2a4c8a,0xfffa3942,0x8771f681,0x6d9d6122,0xfde5380c,0xa4beea44,0x4bdecfa9,0xf6bb4b60,0xbebfbc70,0x289b7ec6,0xeaa127fa,0xd4ef3085,0x04881d05,0xd9d4d039,0xe6db99e5,0x1fa27cf8,0xc4ac5665,0xf4292244,0x432aff97,0xab9423a7,0xfc93a039,0x655b59c3,0x8f0ccc92,0xffeff47d,0x85845dd1,0x6fa87e4f,0xfe2ce6e0,0xa3014314,0x4e0811a1,0xf7537e82,0xbd3af235,0x2ad7d2bb,0xeb86d391};')
+        e('static const int kshana_md5_s[64] = {7,12,17,22,7,12,17,22,7,12,17,22,7,12,17,22,5,9,14,20,5,9,14,20,5,9,14,20,5,9,14,20,4,11,16,23,4,11,16,23,4,11,16,23,4,11,16,23,6,10,15,21,6,10,15,21,6,10,15,21,6,10,15,21};')
+        e('static const char *kshana_md5(const char *s) {')
+        e('    unsigned int a0=0x67452301,b0=0xefcdab89,c0=0x98badcfe,d0=0x10325476;')
+        e('    size_t len = strlen(s);')
+        e('    size_t total = ((len + 9 + 63) / 64) * 64;')
+        e('    unsigned char *msg = (unsigned char *)kshana_alloc(total);')
+        e('    memcpy(msg, s, len);')
+        e('    msg[len] = 0x80;')
+        e('    memset(msg + len + 1, 0, total - len - 1);')
+        e('    unsigned long long bits = (unsigned long long)len * 8;')
+        e('    for (int k = 0; k < 8; k++) msg[total - 8 + k] = (unsigned char)(bits >> (8 * k));')
+        e('    for (size_t off = 0; off < total; off += 64) {')
+        e('        unsigned int m[16];')
+        e('        for (int k = 0; k < 16; k++)')
+        e('            m[k] = (unsigned int)msg[off + 4*k] | ((unsigned int)msg[off + 4*k + 1] << 8) | ((unsigned int)msg[off + 4*k + 2] << 16) | ((unsigned int)msg[off + 4*k + 3] << 24);')
+        e('        unsigned int a=a0,b=b0,c=c0,d=d0;')
+        e('        for (int k = 0; k < 64; k++) {')
+        e('            unsigned int f; int g;')
+        e('            if (k < 16) { f = (b & c) | (~b & d); g = k; }')
+        e('            else if (k < 32) { f = (d & b) | (~d & c); g = (5*k + 1) % 16; }')
+        e('            else if (k < 48) { f = b ^ c ^ d; g = (3*k + 5) % 16; }')
+        e('            else { f = c ^ (b | ~d); g = (7*k) % 16; }')
+        e('            f = f + a + kshana_md5_k[k] + m[g];')
+        e('            a = d; d = c; c = b;')
+        e('            b = b + ((f << kshana_md5_s[k]) | (f >> (32 - kshana_md5_s[k])));')
+        e('        }')
+        e('        a0+=a; b0+=b; c0+=c; d0+=d;')
+        e('    }')
+        e('    unsigned int h[4] = {a0, b0, c0, d0};')
+        e('    char *r = (char *)kshana_alloc(33);')
+        e('    for (int k = 0; k < 4; k++)')
+        e('        snprintf(r + 8*k, 9, "%02x%02x%02x%02x", h[k] & 0xff, (h[k] >> 8) & 0xff, (h[k] >> 16) & 0xff, (h[k] >> 24) & 0xff);')
+        e('    return r;')
+        e('}')
+        e('/* ---- v6 base64 + hex ---- */')
+        e('static const char *kshana_b64e(const char *s) {')
+        e('    static const char *tab = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";')
+        e('    size_t n = strlen(s);')
+        e('    char *r = (char *)kshana_alloc(((n + 2) / 3) * 4 + 1);')
+        e('    size_t o = 0;')
+        e('    for (size_t k = 0; k < n; k += 3) {')
+        e('        unsigned int v = (unsigned char)s[k] << 16;')
+        e('        if (k + 1 < n) v |= (unsigned char)s[k + 1] << 8;')
+        e('        if (k + 2 < n) v |= (unsigned char)s[k + 2];')
+        e('        r[o++] = tab[(v >> 18) & 63];')
+        e('        r[o++] = tab[(v >> 12) & 63];')
+        e("        r[o++] = k + 1 < n ? tab[(v >> 6) & 63] : '=';")
+        e("        r[o++] = k + 2 < n ? tab[v & 63] : '=';")
+        e('    }')
+        e('    r[o] = 0;')
+        e('    kshana_rt_file_err = "";')
+        e('    return r;')
+        e('}')
+        e('static int kshana_b64val(char c) {')
+        e("    if (c >= 'A' && c <= 'Z') return c - 'A';")
+        e("    if (c >= 'a' && c <= 'z') return c - 'a' + 26;")
+        e("    if (c >= '0' && c <= '9') return c - '0' + 52;")
+        e("    if (c == '+') return 62;")
+        e("    if (c == '/') return 63;")
+        e('    return -1;')
+        e('}')
+        e('static const char *kshana_b64d(const char *s) {')
+        e('    size_t n = strlen(s);')
+        e('    char *r = (char *)kshana_alloc(n + 1);')
+        e('    size_t o = 0;')
+        e('    unsigned int acc = 0;')
+        e('    int nbits = 0;')
+        e('    for (size_t k = 0; k < n; k++) {')
+        e("        if (s[k] == '=' || s[k] == ' ' || s[k] == '\\n' || s[k] == '\\r' || s[k] == '\\t') continue;")
+        e('        int v = kshana_b64val(s[k]);')
+        e('        if (v < 0) { kshana_rt_file_err = "invalid base64"; return ""; }')
+        e('        acc = (acc << 6) | (unsigned int)v;')
+        e('        nbits += 6;')
+        e('        if (nbits >= 8) {')
+        e('            nbits -= 8;')
+        e('            r[o++] = (char)((acc >> nbits) & 0xff);')
+        e('        }')
+        e('    }')
+        e('    r[o] = 0;')
+        e('    kshana_rt_file_err = "";')
+        e('    return r;')
+        e('}')
+        e('static const char *kshana_hex(const char *s) {')
+        e('    size_t n = strlen(s);')
+        e('    char *r = (char *)kshana_alloc(n * 2 + 1);')
+        e('    for (size_t k = 0; k < n; k++) snprintf(r + 2*k, 3, "%02x", (unsigned char)s[k]);')
+        e('    kshana_rt_file_err = "";')
+        e('    return r;')
+        e('}')
+        e('static int kshana_hexval(char c) {')
+        e("    if (c >= '0' && c <= '9') return c - '0';")
+        e("    if (c >= 'a' && c <= 'f') return c - 'a' + 10;")
+        e("    if (c >= 'A' && c <= 'F') return c - 'A' + 10;")
+        e('    return -1;')
+        e('}')
+        e('static const char *kshana_unhex(const char *s) {')
+        e('    size_t n = strlen(s);')
+        e('    if (n % 2) { kshana_rt_file_err = "invalid hex (odd length)"; return ""; }')
+        e('    char *r = (char *)kshana_alloc(n / 2 + 1);')
+        e('    for (size_t k = 0; k < n; k += 2) {')
+        e('        int hi = kshana_hexval(s[k]), lo = kshana_hexval(s[k + 1]);')
+        e('        if (hi < 0 || lo < 0) { kshana_rt_file_err = "invalid hex"; return ""; }')
+        e('        r[k / 2] = (char)(hi * 16 + lo);')
+        e('    }')
+        e('    r[n / 2] = 0;')
+        e('    kshana_rt_file_err = "";')
+        e('    return r;')
+        e('}')
+        e('/* ---- v6 interactive I/O (REPL) ---- */')
+        e('static const char *kshana_rln(void) {')
+        e('    char *line = NULL;')
+        e('    size_t cap = 0;')
+        e('    ssize_t n = getline(&line, &cap, stdin);')
+        e('    if (n < 0) { free(line); kshana_rt_file_err = "eof"; return ""; }')
+        e("    while (n > 0 && (line[n - 1] == '\\n' || line[n - 1] == '\\r')) line[--n] = 0;")
+        e('    const char *r = kshana_strdup_n(line, (size_t)n);')
+        e('    free(line);')
+        e('    kshana_rt_file_err = "";')
+        e('    return r;')
+        e('}')
+        e('static int kshana_tty(void) { return isatty(0) ? 1 : 0; }')
+        e('static void kshana_out(const char *s) { fputs(s, stdout); fflush(stdout); }')
+        e('/* ---- v6 concurrency: pthread spawn/join, $f(i):i functions ---- */')
+        e('typedef struct kshana_spn_slot { pthread_t th; long long (*fn)(long long); long long arg; long long result; int used; } kshana_spn_slot;')
+        e('static kshana_spn_slot kshana_spn_slots[256];')
+        e('static void *kshana_spn_run(void *p) {')
+        e('    kshana_spn_slot *slot = (kshana_spn_slot *)p;')
+        e('    slot->result = slot->fn(slot->arg);')
+        e('    return NULL;')
+        e('}')
+        e('static long long kshana_spn(void *fn, long long arg) {')
+        e('    for (int k = 0; k < 256; k++) {')
+        e('        if (!kshana_spn_slots[k].used) {')
+        e('            kshana_spn_slots[k].used = 1;')
+        e('            kshana_spn_slots[k].fn = (long long (*)(long long))fn;')
+        e('            kshana_spn_slots[k].arg = arg;')
+        e('            kshana_spn_slots[k].result = 0;')
+        e('            if (pthread_create(&kshana_spn_slots[k].th, NULL, kshana_spn_run, &kshana_spn_slots[k]) != 0) {')
+        e('                kshana_spn_slots[k].used = 0;')
+        e('                kshana_rt_file_err = "cannot start thread";')
+        e('                return -1;')
+        e('            }')
+        e('            kshana_rt_file_err = "";')
+        e('            return k;')
+        e('        }')
+        e('    }')
+        e('    kshana_rt_file_err = "too many threads (max 256 live)";')
+        e('    return -1;')
+        e('}')
+        e('static long long kshana_thr_join(long long id) {')
+        e('    if (id < 0 || id >= 256 || !kshana_spn_slots[id].used) {')
+        e('        kshana_rt_file_err = "invalid thread handle";')
+        e('        return 0;')
+        e('    }')
+        e('    pthread_join(kshana_spn_slots[id].th, NULL);')
+        e('    kshana_spn_slots[id].used = 0;')
+        e('    kshana_rt_file_err = "";')
+        e('    return kshana_spn_slots[id].result;')
+        e('}')
         e()
         e('/* kshana:runtime-end */')
 
@@ -2869,6 +3488,9 @@ class CodeGen:
         self.emit("#include <dirent.h>")
         self.emit("#include <sys/stat.h>")
         self.emit("#include <errno.h>")
+        self.emit("#include <limits.h>")
+        self.emit("#include <setjmp.h>")
+        self.emit("#include <pthread.h>")
         self.emit()
         self.emit("static void *kshana_alloc(size_t n);")
         self.emit("static void *kshana_realloc(void *old, size_t n);")
@@ -2891,7 +3513,8 @@ class CodeGen:
         for fn in self.an.functions.values():
             params = ", ".join(f"{self.c_type(t)} ku_{p}"
                                for (p, _), t in zip(fn.params, fn.param_types)) or "void"
-            self.emit(f"static {self.c_type(fn.return_type)} kf_{fn.name}({params});")
+            self.emit(f"static {self.c_type(fn.return_type)} "
+                      f"kf_{fn.name.replace('.', '_')}({params});")
         if self.an.functions:
             self.emit()
         self._emit_helpers()
@@ -3110,18 +3733,71 @@ class CodeGen:
         if self.helpers:
             self.emit()
 
+    def _program_uses_try(self) -> bool:
+        def walk(node):
+            if isinstance(node, Try):
+                return True
+            if isinstance(node, Call) and node.func == "thr":
+                return True
+            for v in vars(node).values() if hasattr(node, "__dict__") else []:
+                if isinstance(v, Node) and walk(v):
+                    return True
+                if isinstance(v, list):
+                    for item in v:
+                        if isinstance(item, Node) and walk(item):
+                            return True
+                        if isinstance(item, tuple):
+                            for sub in item:
+                                if isinstance(sub, list) and any(
+                                        walk(x) for x in sub
+                                        if isinstance(x, Node)):
+                                    return True
+            return False
+        return any(walk(stmt) for stmt in self.program.body)
+
+    def _has_try(self, body) -> bool:
+        for stmt in body:
+            if isinstance(stmt, Try):
+                return True
+            for attr in ("then_body", "else_body", "body", "default_body",
+                         "handler"):
+                if hasattr(stmt, attr) and self._has_try(getattr(stmt, attr)):
+                    return True
+            if isinstance(stmt, Match) and any(
+                    self._has_try(b) for _, b in stmt.cases):
+                return True
+        return False
+
     def gen_function(self, fn: FuncDef):
         self.scope = self.an.local_types[id(fn)]
         self.in_function = True
+        self.fn_has_try = self._has_try(fn.body)
+        self.try_ct = 0
+        self.loop_try = []
         params = ", ".join(f"{self.c_type(t)} ku_{p}"
                            for (p, _), t in zip(fn.params, fn.param_types)) or "void"
-        self.emit(f"static {self.c_type(fn.return_type)} kf_{fn.name}({params}) {{")
+        self.emit(f"static {self.c_type(fn.return_type)} "
+                  f"kf_{fn.name.replace('.', '_')}({params}) {{")
         param_names = {p for p, _ in fn.params}
         for name, t in self.scope.items():
             if name not in param_names:
                 self.emit(f"{self.c_type(t)} ku_{name} = {self.c_default(t)};", 1)
+        if fn.return_type != "void":
+            self.emit(f"{self.c_type(fn.return_type)} kshana_ret;", 1)
+        if self.fn_has_try:
+            self.emit("int kshana_try_save = kshana_try_depth;", 1)
+        if self.track:
+            self.emit(f'if (kshana_rt_stack_depth < 256) {{ '
+                      f'kshana_rt_stack_fn[kshana_rt_stack_depth] = "{fn.name}"; '
+                      f'kshana_rt_stack_line[kshana_rt_stack_depth] = {fn.line}; '
+                      f'kshana_rt_stack_depth++; }}', 1)
+            self.emit(f'if (kshana_rt_debug > 0) '
+                      f'kshana_trace_enter("{fn.name}", {fn.line});', 1)
         for stmt in fn.body:
             self.gen_stmt(stmt, 1)
+        if self.track:
+            self.emit("if (kshana_rt_stack_depth > 0) "
+                      "kshana_rt_stack_depth--;", 1)
         if fn.return_type != "void":
             default = self.c_default(fn.return_type)
             if fn.return_type in self.an.structs:
@@ -3134,13 +3810,33 @@ class CodeGen:
     def gen_main(self):
         self.scope = self.an.main_types
         self.in_function = False
+        self.fn_has_try = self._has_try(
+            [s for s in self.program.body if not isinstance(s, FuncDef)])
+        self.try_ct = 0
+        self.loop_try = []
         self.emit("int main(int argc, char **argv) {")
         self.emit("kshana_rt_argc = argc; kshana_rt_argv = argv;", 1)
         self.emit("atexit(kshana_arena_free);", 1)
+        if self.track:
+            self.emit('kshana_rt_debug = getenv("KSHANA_DEBUG") ? 1 : 0;', 1)
+            if self.debug:
+                self.emit("kshana_rt_debug = 1;", 1)
+        if self.fn_has_try:
+            self.emit("int kshana_try_save = kshana_try_depth;", 1)
+        if self.track:
+            self.emit('if (kshana_rt_stack_depth < 256) { '
+                      'kshana_rt_stack_fn[kshana_rt_stack_depth] = "main"; '
+                      'kshana_rt_stack_line[kshana_rt_stack_depth] = 1; '
+                      'kshana_rt_stack_depth++; }', 1)
+            self.emit('if (kshana_rt_debug > 0) '
+                      'kshana_trace_enter("main", 1);', 1)
         # Top-level variables are C globals, already declared above.
         for stmt in self.program.body:
             if not isinstance(stmt, FuncDef):
                 self.gen_stmt(stmt, 1)
+        if self.track:
+            self.emit("if (kshana_rt_stack_depth > 0) "
+                      "kshana_rt_stack_depth--;", 1)
         self.emit("return 0;", 1)
         self.emit("}")
 
@@ -3152,6 +3848,23 @@ class CodeGen:
 
     def gen_stmt(self, stmt, indent):
         if isinstance(stmt, (StructDef, Import, GlobalDecl)):
+            return
+        if self.debug:
+            self.emit(f"kshana_trace_line({stmt.line});", indent)
+        if isinstance(stmt, Try):
+            self.emit("if (setjmp(kshana_try_stack[kshana_try_depth]) == 0) {",
+                      indent)
+            self.emit("kshana_rt_stack_at_try[kshana_try_depth] = "
+                      "kshana_rt_stack_depth;", indent + 1)
+            self.emit("kshana_try_depth++;", indent + 1)
+            self.try_ct += 1
+            self.gen_body(stmt.body, indent + 1)
+            self.try_ct -= 1
+            self.emit("kshana_try_depth--;", indent + 1)
+            if stmt.handler:
+                self.emit("} else {", indent)
+                self.gen_body(stmt.handler, indent + 1)
+            self.emit("}", indent)
             return
         if isinstance(stmt, Match):
             self.temp_id += 1
@@ -3187,6 +3900,10 @@ class CodeGen:
             ft = self.an.type_of(stmt.target, self.scope)
             if stmt.op == "=":
                 self.emit(f"{target} = {self.gen_expr(stmt.value)};", indent)
+            elif stmt.op in ("/=", "%=") and ft in ("int", "bool"):
+                fn = "kshana_idiv" if stmt.op == "/=" else "kshana_imod"
+                self.emit(f"{target} = {fn}({target}, "
+                          f"{self.gen_expr(stmt.value)}, {stmt.line});", indent)
             elif stmt.op == "+=" and ft == "string":
                 self.emit(f"{target} = kshana_concat({target}, "
                           f"{self.gen_expr(stmt.value)});", indent)
@@ -3204,6 +3921,11 @@ class CodeGen:
                 value = self.gen_expr(stmt.value)
             if stmt.op == "=":
                 self.emit(f"ku_{stmt.name} = {value};", indent)
+            elif stmt.op in ("/=", "%=") and self.scope.get(
+                    stmt.name, self.an.global_types.get(stmt.name)) in ("int", "bool"):
+                fn = "kshana_idiv" if stmt.op == "/=" else "kshana_imod"
+                self.emit(f"ku_{stmt.name} = {fn}(ku_{stmt.name}, {value}, "
+                          f"{stmt.line});", indent)
             elif stmt.op == "+=" and self.scope.get(stmt.name, self.an.global_types.get(stmt.name)) == "string":
                 self.emit(f"ku_{stmt.name} = kshana_concat(ku_{stmt.name}, {value});", indent)
             else:
@@ -3241,7 +3963,9 @@ class CodeGen:
             self.emit("}", indent)
         elif isinstance(stmt, While):
             self.emit(f"while ({self.gen_expr(stmt.cond)}) {{", indent)
+            self.loop_try.append(self.try_ct)
             self.gen_body(stmt.body, indent + 1)
+            self.loop_try.pop()
             self.emit("}", indent)
         elif isinstance(stmt, ForRange):
             # Bounds/step evaluated exactly once (agent programs may call
@@ -3265,7 +3989,9 @@ class CodeGen:
                 else:
                     header = f"for ({var} = {self.gen_expr(stmt.start)}; {var} <= {e_}; {var}++)"
             self.emit(header + " {", indent)
+            self.loop_try.append(self.try_ct)
             self.gen_body(stmt.body, indent + 1)
+            self.loop_try.pop()
             self.emit("}", indent)
         elif isinstance(stmt, ForEach):
             self.temp_id += 1
@@ -3285,7 +4011,9 @@ class CodeGen:
                 self.emit(f"long long {n} = {src} ? {src}->len : 0;", indent)
                 self.emit(f"for (long long {k} = 0; {k} < {n}; {k}++) {{", indent)
                 self.emit(f"ku_{stmt.var} = {src}->data[{k}];", indent + 1)
+            self.loop_try.append(self.try_ct)
             self.gen_body(stmt.body, indent + 1)
+            self.loop_try.pop()
             self.emit("}", indent)
         elif isinstance(stmt, PushStmt):
             bt = self.scope.get(stmt.base.id,
@@ -3310,6 +4038,10 @@ class CodeGen:
                 if stmt.op == "+=" and self.an.elem_of(bt) == "string":
                     rhs = (f"kshana_concat(kshana_get_{code}(ku_{stmt.base.id}, {iv}, {stmt.line}), "
                            f"{val})")
+                elif stmt.op in ("/=", "%=") and self.an.elem_of(bt) in ("int", "bool"):
+                    fn = "kshana_idiv" if stmt.op == "/=" else "kshana_imod"
+                    rhs = (f"{fn}(kshana_get_{code}(ku_{stmt.base.id}, {iv}, "
+                           f"{stmt.line}), {val}, {stmt.line})")
                 else:
                     rhs = (f"kshana_get_{code}(ku_{stmt.base.id}, {iv}, {stmt.line}) "
                            f"{stmt.op[0]} ({val})")
@@ -3317,14 +4049,23 @@ class CodeGen:
                           f"kshana_set_{code}(ku_{stmt.base.id}, {iv}, {rhs}, {stmt.line}); }}",
                           indent)
         elif isinstance(stmt, Return):
+            if stmt.value is not None:
+                self.emit(f"kshana_ret = {self.gen_expr(stmt.value)};", indent)
+            if self.fn_has_try:
+                self.emit("kshana_try_depth = kshana_try_save;", indent)
+            if self.track:
+                self.emit("if (kshana_rt_stack_depth > 0) "
+                          "kshana_rt_stack_depth--;", indent)
             if stmt.value is None:
                 self.emit("return;", indent)
             else:
-                self.emit(f"return {self.gen_expr(stmt.value)};", indent)
-        elif isinstance(stmt, Break):
-            self.emit("break;", indent)
-        elif isinstance(stmt, Continue):
-            self.emit("continue;", indent)
+                self.emit("return kshana_ret;", indent)
+        elif isinstance(stmt, (Break, Continue)):
+            if self.loop_try and self.try_ct > self.loop_try[-1]:
+                self.emit(f"kshana_try_depth -= {self.try_ct - self.loop_try[-1]};",
+                          indent)
+            self.emit("break;" if isinstance(stmt, Break) else "continue;",
+                      indent)
         elif isinstance(stmt, Exit):
             code = self.gen_expr(stmt.value) if stmt.value is not None else "0"
             self.emit(f"exit((int)({code}));", indent)
@@ -3356,6 +4097,9 @@ class CodeGen:
             if expr.func in BUILTINS:
                 return self.gen_builtin(expr)
             args = ", ".join(self.gen_expr(a) for a in expr.args)
+            if expr.func.startswith("."):
+                bt = self.an.type_of(expr.args[0], self.scope)
+                return f"kf_{bt}_{expr.func[1:]}({args})"
             return f"kf_{expr.func}({args})"
         if isinstance(expr, ArrayLit):
             t = self.an.type_of(expr, self.scope)
@@ -3406,6 +4150,12 @@ class CodeGen:
                 return f"({eq})" if expr.op == "==" else f"(!{eq})"
             if expr.op in ("==", "!=", "<", "<=", ">", ">=") and lt == "string":
                 return f"(strcmp({left}, {right}) {expr.op} 0)"
+            if expr.op == "**":
+                return f"pow({left}, {right})"
+            if expr.op == "/" and lt in ("int", "bool"):
+                return f"kshana_idiv({left}, {right}, {expr.line})"
+            if expr.op == "%":
+                return f"kshana_imod({left}, {right}, {expr.line})"
             return f"({left} {expr.op} {right})"
         raise AssertionError(f"unknown expr {expr!r}")
 
@@ -3467,8 +4217,15 @@ class CodeGen:
             path = args[1] if len(args) > 1 else '""'
             return f"kshana_jkeys({args[0]}, {path})"
         if name in ("fr", "fw", "fa", "fx", "up", "lo", "tr", "has",
-                    "pre", "suf", "rep", "js", "jget", "jnum", "jarr", "jesc", "jobj", "hget", "hpost", "hcode", "now", "today", "date", "clock", "rnd", "rndi", "seed", "rxm", "rxf", "rxr", "sh", "shc", "ls", "mkd", "rm", "cp", "mv", "isd", "base", "dir", "ext"):
+                    "pre", "suf", "rep", "js", "jget", "jnum", "jarr", "jesc", "jobj", "hget", "hpost", "hcode", "now", "today", "date", "clock", "rnd", "rndi", "seed", "rxm", "rxf", "rxr", "sh", "shc", "ls", "mkd", "rm", "cp", "mv", "isd", "base", "dir", "ext", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "log", "log10", "exp", "sinh", "cosh", "tanh", "hypot", "sgn", "padl", "padr", "rpt", "rvs", "cap", "ttl", "cnt", "fsz", "fmtm", "apth", "home", "tmpd", "exe", "slp", "hgeth", "hposth", "hhead", "sha256", "md5", "b64e", "b64d", "hex", "unhex", "uuid", "thr", "ex", "nproc", "rln", "tty", "out"):
             return f"kshana_{name}({', '.join(args)})"
+        if name == "clamp":
+            suffix = "f" if "float" in arg_t else "i"
+            return f"kshana_clamp_{suffix}({args[0]}, {args[1]}, {args[2]})"
+        if name == "join":
+            return f"kshana_thr_join({args[0]})"
+        if name == "spn":
+            return f"kshana_spn((void *)kf_{expr.args[0].id}, {args[1]})"
         if name == "fe":
             return "kshana_fe()"
         if name == "args":
@@ -3531,7 +4288,7 @@ class CodeGen:
 # fmt(fmt(x)) == fmt(x), and passes `check --canonical`.
 # --------------------------------------------------------------------------
 _PREC = {"||": 1, "&&": 2, "==": 3, "!=": 3, "<": 4, "<=": 4, ">": 4,
-         ">=": 4, "+": 5, "-": 5, "*": 6, "/": 6, "%": 6}
+         ">=": 4, "+": 5, "-": 5, "*": 6, "/": 6, "%": 6, "**": 7}
 
 
 def _fmt_expr(expr, parent_prec=0) -> str:
@@ -3562,6 +4319,9 @@ def _fmt_expr(expr, parent_prec=0) -> str:
     if isinstance(expr, Call):
         if expr.func == "len" and len(expr.args) == 1:
             return f"|{_fmt_expr(expr.args[0])}|"
+        if expr.func.startswith("."):
+            rest = ",".join(_fmt_expr(a) for a in expr.args[1:])
+            return f"{_fmt_expr(expr.args[0], 8)}{expr.func}({rest})"
         return f"{expr.func}({','.join(_fmt_expr(a) for a in expr.args)})"
     if isinstance(expr, UnaryOp):
         inner = _fmt_expr(expr.operand, 7)
@@ -3571,8 +4331,11 @@ def _fmt_expr(expr, parent_prec=0) -> str:
         return f"{expr.op}{inner}"
     if isinstance(expr, BinOp):
         prec = _PREC[expr.op]
-        text = (f"{_fmt_expr(expr.left, prec)}{expr.op}"
-                f"{_fmt_expr(expr.right, prec + 1)}")
+        if expr.op == "**":  # right-associative
+            text = f"{_fmt_expr(expr.left, 8)}**{_fmt_expr(expr.right, 7)}"
+        else:
+            text = (f"{_fmt_expr(expr.left, prec)}{expr.op}"
+                    f"{_fmt_expr(expr.right, prec + 1)}")
         return f"({text})" if prec < parent_prec else text
     raise AssertionError(f"cannot format {expr!r}")
 
@@ -3605,9 +4368,10 @@ def _fmt_stmt(stmt) -> str:
         op = ":=" if stmt.op == "=" else stmt.op
         return f"{_fmt_expr(stmt.target)}{op}{_fmt_expr(stmt.value)}"
     if isinstance(stmt, FuncDef):
+        shown = stmt.params[1:] if "." in stmt.name else stmt.params
         params = ",".join(
             name + (f":{_fmt_type(ann)}" if ann else "")
-            for name, ann in stmt.params)
+            for name, ann in shown)
         ret = f":{_fmt_type(stmt.return_annotation)}" if stmt.return_annotation else ""
         return f"${stmt.name}({params}){ret}{_fmt_block(stmt.body)}"
     if isinstance(stmt, Assign):
@@ -3651,6 +4415,11 @@ def _fmt_stmt(stmt) -> str:
         return "~~"
     if isinstance(stmt, Exit):
         return "^^" + (_fmt_expr(stmt.value) if stmt.value is not None else "")
+    if isinstance(stmt, Try):
+        text = "??" + _fmt_block(stmt.body)
+        if stmt.handler:
+            text += ":" + _fmt_block(stmt.handler)
+        return text
     if isinstance(stmt, ExprStmt):
         v = stmt.value
         if isinstance(v, Call) and v.func == "push" and len(v.args) == 2 \
@@ -3658,6 +4427,32 @@ def _fmt_stmt(stmt) -> str:
             return f"{v.args[0].id}<<{_fmt_expr(v.args[1])}"
         return _fmt_expr(v)
     raise AssertionError(f"cannot format {stmt!r}")
+
+
+def _pkg_entry(name: str):
+    home = os.environ.get("HOME", "")
+    if not home:
+        return None
+    base = Path(home) / ".kshana" / "packages" / name
+    for cand in (f"{name}.ksh", "main.ksh", "lib.ksh", "index.ksh"):
+        if (base / cand).is_file():
+            return base / cand
+    return None
+
+
+def _resolve_import(path: str, base: Path):
+    if path.startswith("pkg:"):
+        rest = path[4:]
+        name, _, sub = rest.partition("/")
+        if sub:
+            home = os.environ.get("HOME", "")
+            return Path(home) / ".kshana" / "packages" / name / sub
+        entry = _pkg_entry(name)
+        if entry is not None:
+            return entry
+        home = os.environ.get("HOME", "")
+        return Path(home) / ".kshana" / "packages" / name / f"{name}.ksh"
+    return (base / path).resolve()
 
 
 def _expand_imports(program: Program, filename: str,
@@ -3669,7 +4464,9 @@ def _expand_imports(program: Program, filename: str,
     body = []
     for stmt in program.body:
         if isinstance(stmt, Import):
-            target = (base / stmt.path).resolve()
+            target = _resolve_import(stmt.path, base)
+            if not target.is_absolute():
+                target = target.resolve()
             if target in stack:
                 raise KshanaError(
                     f"import cycle hai: {stmt.path} khud ko import karta hai",
@@ -3678,9 +4475,12 @@ def _expand_imports(program: Program, filename: str,
             if target in seen:
                 continue
             if not target.is_file():
+                hint = ("Install it first: kshana install <user/repo>, "
+                        "then &\"pkg:name\"." if stmt.path.startswith("pkg:")
+                        else "Path is relative to the importing .ksh file.")
                 raise KshanaError(f"import file nahi mili: {stmt.path}",
                                   stmt.line, stmt.col, filename, code="E901",
-                                  hint="Path is relative to the importing .ksh file.")
+                                  hint=hint)
             seen.add(target)
             sub_src = target.read_text(encoding="utf-8")
             sub = Parser(Lexer(sub_src, str(target)).tokenize(),
@@ -3713,7 +4513,19 @@ def format_source(source: str, filename: str) -> str:
     self-contained single file.  Semantic check runs too, so fmt never
     emits a program that does not compile."""
     program, _ = analyze(source, filename)
-    return "\n".join(_fmt_stmt(stmt) for stmt in program.body) + "\n"
+    lexer = Lexer(source, filename)
+    lexer.tokenize()
+    comments = lexer.comments
+    parts, ci = [], 0
+    for stmt in program.body:
+        while ci < len(comments) and comments[ci][0] < stmt.line:
+            parts.append(comments[ci][1])
+            ci += 1
+        parts.append(_fmt_stmt(stmt))
+    while ci < len(comments):
+        parts.append(comments[ci][1])
+        ci += 1
+    return "\n".join(parts) + "\n"
 
 
 # --------------------------------------------------------------------------
@@ -3731,14 +4543,38 @@ NONCANONICAL_WORDS = {
 }
 
 
-def canonical_violations(source: str, filename: str) -> list[KshanaError]:
+def canonical_violations(source: str, filename: str,
+                         strict: bool = False) -> list[KshanaError]:
     """Static verifier: canonical KSHANA is ASCII-sigil only, := assignment,
     { } blocks.  Aliases still compile (backward compat) but fail here."""
     errors: list[KshanaError] = []
+    lexer = Lexer(source, filename)
     try:
-        tokens = Lexer(source, filename).tokenize()
+        tokens = lexer.tokenize()
     except KshanaError as exc:
         return [exc]
+    if strict:
+        for line, col in lexer.single_quotes:
+            errors.append(KshanaError(
+                "non-canonical single-quote string; canonical hai double quote",
+                line, col, filename, code="E104",
+                hint='Use "text" (one construct, one spelling).'))
+        for line, col in lexer.underscore_nums:
+            errors.append(KshanaError(
+                "non-canonical number underscore; canonical hai plain digits",
+                line, col, filename, code="E104",
+                hint="Write 1000000, not 1_000_000."))
+        for tok in tokens:
+            if tok.kind in ("++", "--"):
+                errors.append(KshanaError(
+                    f"non-canonical '{tok.kind}'; canonical hai '+=1'/'-=1'",
+                    tok.line, tok.col, filename, code="E104",
+                    hint="Use a+=1 (one construct, one spelling)."))
+            elif tok.kind == "->":
+                errors.append(KshanaError(
+                    "non-canonical return-type '->'; canonical hai ':type'",
+                    tok.line, tok.col, filename, code="E104",
+                    hint="Use $f(x):i{...}."))
     for tok in tokens:
         v = tok.value
         if isinstance(v, str) and v in NONCANONICAL_WORDS and tok.kind != "STRING":
@@ -3771,9 +4607,9 @@ def canonical_violations(source: str, filename: str) -> list[KshanaError]:
 # --------------------------------------------------------------------------
 # Driver / CLI
 # --------------------------------------------------------------------------
-def compile_to_c(source: str, filename: str) -> str:
+def compile_to_c(source: str, filename: str, debug: bool = False) -> str:
     program, analyzer = analyze(source, filename)
-    return CodeGen(program, analyzer).generate()
+    return CodeGen(program, analyzer, debug=debug).generate()
 
 
 def default_cc() -> str:
@@ -3868,10 +4704,10 @@ def _cc_run(cc: str, args) -> None:
 
 def build(source_path: Path, output: Optional[Path] = None,
           keep_c: bool = False, cc: Optional[str] = None,
-          use_cache: bool = True) -> Path:
+          use_cache: bool = True, debug: bool = False) -> Path:
     cc = cc or default_cc()
     source = source_path.read_text(encoding="utf-8")
-    c_code = compile_to_c(source, str(source_path))
+    c_code = compile_to_c(source, str(source_path), debug=debug)
     output = output or source_path.with_suffix("")
     if str(output) == str(source_path):
         output = source_path.with_name(source_path.name + ".out")
@@ -3904,11 +4740,11 @@ def build(source_path: Path, output: Optional[Path] = None,
             user_c.write_text(_runtime_header(runtime) + user, encoding="utf-8")
             user_o = td / "user.o"
             _cc_run(cc, CC_FLAGS + ["-c", str(user_c), "-o", str(user_o)])
-            _cc_run(cc, [str(rt_obj), str(user_o), "-o", str(output), "-lm"])
+            _cc_run(cc, [str(rt_obj), str(user_o), "-o", str(output), "-lm", "-pthread"])
         else:
             c_path = td / "program.c"
             c_path.write_text(c_code, encoding="utf-8")
-            _cc_run(cc, CC_FLAGS + [str(c_path), "-o", str(output), "-lm"])
+            _cc_run(cc, CC_FLAGS + [str(c_path), "-o", str(output), "-lm", "-pthread"])
     if cache_bin is not None:
         tmp_bin = _cache_dir() / f"bin-tmp-{os.getpid()}"
         shutil.copyfile(output, tmp_bin)
@@ -3927,6 +4763,176 @@ def _emit_error(exc: KshanaError, json_errors: bool) -> None:
             print(f"  hint: {exc.hint}", file=sys.stderr)
 
 
+def _repl_entry_is_decl(entry: str) -> bool:
+    return entry.lstrip()[:1] in ("$", "%", "&")
+
+
+def _repl_is_statement(entry: str) -> bool:
+    t = entry.lstrip()
+    if t[:1] in ("$", "%", "&", "!", "?", "~", "@", "*", "^"):
+        return True
+    if ":=" in t or "+=" in t or "-=" in t or "*=" in t or "/=" in t \
+            or "%=" in t or "<<" in t:
+        return True
+    return False
+
+
+def run_repl(json_errors: bool = False) -> int:
+    """Line-by-line REPL: state = accumulated decls + statements, each entry
+    recompiles and reruns the whole session (binary cache keeps it fast)
+    and only the new stdout suffix is shown. An entry that fails to compile
+    or exits non-zero is not committed, so the session survives errors.
+    Bare expressions are printed. :q quit, :reset clear, :help."""
+    decls: list = []
+    stmts: list = []
+    prev_out = ""
+    interactive = sys.stdin.isatty()
+    if interactive:
+        print(f"KSHANA {VERSION} repl -- :q quit, :reset clear, :help",
+              file=sys.stderr)
+    while True:
+        try:
+            line = input("ksh> " if interactive else "")
+        except EOFError:
+            print(file=sys.stderr) if interactive else None
+            return 0
+        entry = line
+        while entry.count("{") > entry.count("}"):
+            try:
+                more = input("... " if interactive else "")
+            except EOFError:
+                break
+            entry += "\n" + more
+        entry = entry.strip()
+        if not entry:
+            continue
+        if entry in (":q", ":quit", "exit"):
+            return 0
+        if entry == ":reset":
+            decls, stmts, prev_out = [], [], ""
+            continue
+        if entry == ":help":
+            print("Type KSHANA: x:=5, !x, bare expression prints, "
+                  "$f(n){^n*n}, ??{...}:{!ex()}. :q :reset", file=sys.stderr)
+            continue
+        is_decl = _repl_entry_is_decl(entry)
+        forms = [entry] if _repl_is_statement(entry) else [f"!({entry})", entry]
+        committed = False
+        last_err = ""
+        for form in forms:
+            if is_decl:
+                program = "\n".join(decls + [form] + stmts) + "\n"
+            else:
+                program = "\n".join(decls + stmts + [form]) + "\n"
+            with tempfile.TemporaryDirectory(prefix="kshana-repl-") as td:
+                src = Path(td) / "repl.ksh"
+                src.write_text(program, encoding="utf-8")
+                try:
+                    binary = build(src, Path(td) / "prog")
+                except KshanaError as exc:
+                    last_err = json.dumps({"ok": False, "error": exc.to_dict()},
+                                          ensure_ascii=False) \
+                        if json_errors else str(exc)
+                    continue
+                result = subprocess.run([str(binary)], capture_output=True,
+                                        text=True, timeout=30)
+            out = result.stdout
+            suffix = out[len(prev_out):] if out.startswith(prev_out) else out
+            if result.returncode == 0:
+                sys.stdout.write(suffix)
+                sys.stdout.flush()
+                if result.stderr:
+                    sys.stderr.write(result.stderr)
+                prev_out = out
+                (decls if is_decl else stmts).append(entry)
+                committed = True
+                break
+            last_err = result.stderr.strip() or f"exit code {result.returncode}"
+            if suffix:
+                sys.stdout.write(suffix)
+                sys.stdout.flush()
+            break
+        if not committed and last_err:
+            print(last_err, file=sys.stderr)
+
+
+def _pkg_dir() -> Path:
+    return Path(os.environ.get("HOME", "")) / ".kshana" / "packages"
+
+
+def pkg_install(spec: str, force: bool = False) -> int:
+    name = spec.rstrip("/").split("/")[-1]
+    if name.endswith(".git"):
+        name = name[:-4]
+    if not name or name in (".", ".."):
+        print(f"error: bad package spec {spec!r}", file=sys.stderr)
+        return 1
+    dest = _pkg_dir() / name
+    if dest.exists():
+        if not force:
+            print(f"error: '{name}' already installed at {dest} "
+                  f"(use --force to reinstall)", file=sys.stderr)
+            return 1
+        shutil.rmtree(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    local = Path(spec).expanduser()
+    if local.is_dir():
+        shutil.copytree(local, dest,
+                        ignore=shutil.ignore_patterns(".git", "__pycache__"))
+    else:
+        if "://" in spec or spec.startswith("git@"):
+            url = spec
+        elif spec.count("/") == 1:
+            url = f"https://github.com/{spec}.git"
+        else:
+            print("error: install spec hai <github-user/repo>, git URL, "
+                  "ya local directory", file=sys.stderr)
+            return 1
+        result = subprocess.run(["git", "clone", "--depth", "1", url, str(dest)],
+                                capture_output=True, text=True)
+        if result.returncode != 0:
+            print(f"error: git clone fail hua:\n{result.stderr.strip()}",
+                  file=sys.stderr)
+            return 1
+    entry = _pkg_entry(name)
+    if entry is None:
+        print(f"warning: '{name}' installed at {dest} but no entry file "
+              f"({name}.ksh/main.ksh/lib.ksh/index.ksh); "
+              f'use &"pkg:{name}/file.ksh"', file=sys.stderr)
+    else:
+        print(f"installed {name} -> {dest} (entry {entry.name}); "
+              f'use &"pkg:{name}"')
+    return 0
+
+
+def pkg_list() -> int:
+    base = _pkg_dir()
+    if not base.is_dir():
+        print("(no packages installed)")
+        return 0
+    names = sorted(d.name for d in base.iterdir() if d.is_dir())
+    if not names:
+        print("(no packages installed)")
+        return 0
+    for name in names:
+        entry = _pkg_entry(name)
+        print(f"{name}\t{entry.name if entry else '(no entry file)'}")
+    return 0
+
+
+def pkg_remove(name: str) -> int:
+    if "/" in name or name in ("", ".", ".."):
+        print(f"error: bad package name {name!r}", file=sys.stderr)
+        return 1
+    dest = _pkg_dir() / name
+    if not dest.is_dir():
+        print(f"error: '{name}' installed nahi hai", file=sys.stderr)
+        return 1
+    shutil.rmtree(dest)
+    print(f"removed {name}")
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         prog="kshana",
@@ -3939,21 +4945,35 @@ def main(argv=None) -> int:
                         help="canonical ASCII-sigil form enforce karo (aliases reject)")
     parser.add_argument("--strict", action="store_true",
                         help="warnings (unused/unreachable/missing-return) ko error banao")
+    parser.add_argument("--strict-canonical", action="store_true",
+                        help="canonical form sakht: aliases, single-quote, "
+                             "++/--, ->, number underscore sab reject")
+    parser.add_argument("--debug", action="store_true",
+                        help="debug trace: har line/function entry stderr par")
     sub = parser.add_subparsers(dest="command")
 
     for name, help_text in [("build", "compile karke native binary banao"),
                             ("run", "compile karke turant chalao"),
                             ("check", "static verifier: syntax/type/canonical check"),
                             ("emit-c", "generated C code dikhao"),
-                            ("fmt", "canonical symbol form mein badlo")]:
+                            ("fmt", "canonical symbol form mein badlo"),
+                            ("repl", "interactive line-by-line REPL"),
+                            ("install", "package install karo (github user/repo)"),
+                            ("list", "installed packages dikhao"),
+                            ("remove", "package hatao")]:
         p = sub.add_parser(name, help=help_text)
-        p.add_argument("file", help=".ksh source file")
+        p.add_argument("file", nargs="?" if name in ("repl", "list") else None,
+                       help=".ksh source file / package spec")
         p.add_argument("--json-errors", action="store_true", default=argparse.SUPPRESS,
                        help="errors JSON mein do")
         p.add_argument("--canonical", action="store_true", default=argparse.SUPPRESS,
                        help="canonical form enforce karo")
         p.add_argument("--strict", action="store_true", default=argparse.SUPPRESS,
                        help="warnings ko error banao")
+        p.add_argument("--strict-canonical", action="store_true",
+                       default=argparse.SUPPRESS, help="sakht canonical check")
+        p.add_argument("--debug", action="store_true", default=argparse.SUPPRESS,
+                       help="debug trace on karo")
         if name == "build":
             p.add_argument("-o", "--output", help="binary ka naam/path")
             p.add_argument("--keep-c", action="store_true", help="generated .c file rakho")
@@ -3975,6 +4995,9 @@ def main(argv=None) -> int:
                            help="file ko wahi canonical form se overwrite karo")
             p.add_argument("--json", action="store_true",
                            help='structured output: {"ok":true,"formatted":...}')
+        if name == "install":
+            p.add_argument("--force", action="store_true",
+                           help="pehle se installed hai to dobara install karo")
 
     # `run file.ksh -- a b`: everything after -- goes to the program
     # (args() builtin); compiler flags stay before it.
@@ -3990,6 +5013,14 @@ def main(argv=None) -> int:
         parser.print_help()
         return 2
     json_errors = getattr(args, "json_errors", False) or getattr(args, "json", False)
+    if args.command == "repl":
+        return run_repl(json_errors=json_errors)
+    if args.command == "list":
+        return pkg_list()
+    if args.command == "install":
+        return pkg_install(args.file, force=getattr(args, "force", False))
+    if args.command == "remove":
+        return pkg_remove(args.file)
     source_path = Path(args.file)
     if not source_path.is_file():
         _emit_error(KshanaError(f"file nahi mili: {source_path}",
@@ -3997,8 +5028,11 @@ def main(argv=None) -> int:
         return 1
     try:
         source = source_path.read_text(encoding="utf-8")
-        if getattr(args, "canonical", False):
-            violations = canonical_violations(source, str(source_path))
+        if getattr(args, "canonical", False) or \
+                getattr(args, "strict_canonical", False):
+            violations = canonical_violations(
+                source, str(source_path),
+                strict=getattr(args, "strict_canonical", False))
             if violations:
                 for exc in violations:
                     _emit_error(exc, json_errors)
@@ -4034,11 +5068,13 @@ def main(argv=None) -> int:
             elif not args.write:
                 print(formatted, end="")
         elif args.command == "emit-c":
-            print(compile_to_c(source, str(source_path)), end="")
+            print(compile_to_c(source, str(source_path),
+                               debug=getattr(args, "debug", False)), end="")
         elif args.command == "build":
             out = build(source_path, Path(args.output) if args.output else None,
                         keep_c=args.keep_c, cc=args.cc,
-                        use_cache=not args.no_cache)
+                        use_cache=not args.no_cache,
+                        debug=getattr(args, "debug", False))
             if getattr(args, "json", False):
                 print(json.dumps({"ok": True, "binary": str(out)}))
             else:
@@ -4046,7 +5082,8 @@ def main(argv=None) -> int:
         elif args.command == "run":
             with tempfile.TemporaryDirectory(prefix="kshana-") as td:
                 binary = build(source_path, Path(td) / "program", cc=args.cc,
-                           use_cache=not args.no_cache)
+                           use_cache=not args.no_cache,
+                           debug=getattr(args, "debug", False))
                 if getattr(args, "json", False):
                     result = subprocess.run([str(binary)] + args.prog_args, capture_output=True, text=True)
                     print(json.dumps({"ok": result.returncode == 0,

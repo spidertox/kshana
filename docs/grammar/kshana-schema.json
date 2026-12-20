@@ -1,0 +1,105 @@
+{
+  "$id": "https://github.com/spidertox/kshana/blob/main/docs/grammar/kshana-schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Schema for an agent tool call or structured-output response that carries a generated KSHANA program plus everything needed to verify and run it. It validates the envelope only: 'source' is opaque text here. KSHANA correctness (syntax, canonical form, types, arity) can only be established by running `kshana check --canonical --json-errors` and then `kshana run --json`; see README.md in this directory.",
+  "examples": [
+    {
+      "args": [],
+      "filename": "sum.ksh",
+      "intent": "Print the sum of 1..10",
+      "source": "t:=0;@i:1..10{t+=i}!t\n",
+      "stdin": "",
+      "verify": {
+        "canonical": true,
+        "expected_exit_code": 0,
+        "stdout_contains": [
+          "55"
+        ],
+        "stdout_exact": "55\n",
+        "strict": false
+      }
+    }
+  ],
+  "properties": {
+    "args": {
+      "default": [],
+      "description": "Command-line arguments visible via args(). With the CLI they go after `--`: kshana run program.ksh -- arg1 arg2.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "filename": {
+      "default": "program.ksh",
+      "description": "Suggested file name, no directory components.",
+      "pattern": "^[A-Za-z0-9_.-]+\\.ksh$",
+      "type": "string"
+    },
+    "intent": {
+      "description": "What the program should do, in the requester's words. Kept with the program so a repair loop can re-check intent, not just syntax.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "notes": {
+      "description": "Generator's notes: assumptions, limitations hit (e.g. no nested arrays, no sockets), or why a workaround was chosen.",
+      "type": "string"
+    },
+    "source": {
+      "description": "Complete canonical KSHANA program (ASCII sigils, one spelling per construct). No markdown fences. Must pass `kshana check --canonical`.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "stdin": {
+      "default": "",
+      "description": "Exact stdin to feed the program (rd/rdi/rdf/eof read it buffered). Empty string means no input.",
+      "type": "string"
+    },
+    "verify": {
+      "additionalProperties": false,
+      "description": "How the receiver should verify before trusting the program.",
+      "properties": {
+        "canonical": {
+          "default": true,
+          "description": "Run `kshana check --canonical --json-errors` first; on failure, return the JSON error to the generator for repair.",
+          "type": "boolean"
+        },
+        "expected_exit_code": {
+          "default": 0,
+          "description": "Exit code a correct run produces (^^code sets it; compile error is 1).",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stdout_contains": {
+          "default": [],
+          "description": "Substrings that must appear in stdout. Remember bools print as sach/jhooth, not true/false.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "stdout_exact": {
+          "default": null,
+          "description": "Exact expected stdout, or null if only substring checks apply. Prefer null for programs printing dates, pids, or random values (unless seed() is fixed).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "strict": {
+          "default": false,
+          "description": "Also fail on warnings W201-W205 (unused/unreachable/missing return/shadowing) via --strict.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "required": [
+    "intent",
+    "source"
+  ],
+  "title": "KSHANA program generation request/response",
+  "type": "object"
+}

@@ -84,8 +84,22 @@ def report(title, programs):
               f"{r['approx_bpe']:>10} {r['approx_bpe']/base:>9.2f}x")
 
 
+# v6: pow operator, try/catch, crypto + HTTP headers one-liners
+V6_PROGRAMS = {
+    "kshana-ascii (canonical)": (
+        '??{x:=2**10+3**2;!sha256("abc"),x}:{!ex()}'),
+    "python": (
+        "import hashlib\n"
+        "try:\n"
+        "    x = 2 ** 10 + 3 ** 2\n"
+        "    print(hashlib.sha256(b'abc').hexdigest(), x)\n"
+        "except Exception as e:\n"
+        "    print(e)\n"),
+}
+
 if __name__ == "__main__":
     report("fib + loop program", PROGRAMS)
     report("v3 data demo (stdin numbers -> sort -> stats)", DEMO_PROGRAMS)
+    report("v6 pow + try + sha256", V6_PROGRAMS)
     print("\nMethod: see module docstring. Approx BPE is an estimate, "
           "not a tiktoken measurement.")

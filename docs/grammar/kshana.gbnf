@@ -1,0 +1,117 @@
+# kshana.gbnf -- GBNF grammar for constrained decoding of canonical KSHANA
+# (v5.1.1 syntax). For llama.cpp-style grammar-constrained generation:
+#   llama-cli -m model.gguf --grammar-file kshana.gbnf -p "..."
+#
+# SCOPE, HONESTLY: this grammar constrains *surface syntax only*. It cannot
+# enforce types, fixed arity, reserved builtin names, struct field counts,
+# match-pattern types, defined-before-use, or canonical-form rules beyond
+# the spellings below. A grammar-valid program can still fail
+# `kshana check --canonical --json-errors` -- always run that verifier and
+# feed its JSON error back to the model. See README.md in this directory.
+#
+# Design notes:
+# - No left recursion (iterative tails), so pushdown parsers accept it.
+# - Whitespace (incl. newlines) and ";" are free separators; comments are
+#   allowed. Indentation carries no meaning in KSHANA, and none here.
+# - Identifiers/numbers/strings are lexical approximations: the real lexer
+#   also accepts 1_000_000, 2.5e3, single-quoted strings and legacy aliases,
+#   none of which are canonical generation targets.
+
+root ::= ws program ws
+
+program ::= (statement sep*)*
+sep ::= ws ";" ws | ws
+
+statement ::=
+    funcdef
+  | structdef
+  | import
+  | if-stmt
+  | match-stmt
+  | while-stmt
+  | for-stmt
+  | print-stmt
+  | return-stmt
+  | exit-stmt
+  | break-stmt
+  | continue-stmt
+  | global-decl
+  | assign-stmt
+  | expr
+
+# --- definitions -----------------------------------------------------------
+
+funcdef ::= "$" ws name ws "(" ws params? ws ")" ws (":" ws type ws)? block
+params ::= param (ws "," ws param)*
+param ::= name (ws ":" ws type)?
+
+structdef ::= "%" ws cap-name ws "{" ws fields? ws "}"
+fields ::= field (ws "," ws field)*
+field ::= name ws ":" ws type
+
+import ::= "&" ws string
+
+# --- control ---------------------------------------------------------------
+
+block ::= "{" ws (statement sep*)* ws "}"
+
+if-stmt ::= "?" ws expr ws block (ws ":" ws (block | if-stmt))?
+match-stmt ::= "?=" ws expr ws "{" ws match-case* ws "}"
+match-case ::= match-patterns ws block | ":" ws block
+match-patterns ::= match-literal (ws "," ws match-literal)*
+match-literal ::= "-"? ws number | string | "true" | "false"
+
+while-stmt ::= "~" ws expr ws block
+# for-range: @i:1..10{} / @i:1..10;2{}   for-each: @x:arr{}
+for-stmt ::= "@" ws name ws ":" ws expr ws (".." ws expr ws (";" ws expr ws)?)? block
+
+print-stmt ::= "!" (ws expr (ws "," ws expr)*)?
+return-stmt ::= "^" (ws expr)?
+exit-stmt ::= "^^" ws expr
+break-stmt ::= "!!"
+continue-stmt ::= "~~"
+global-decl ::= "*" ws name (ws "," ws name)*
+
+assign-stmt ::=
+    name ws (":" ws type ws)? assign-op ws expr
+  | name ws "[" ws expr ws "]" ws assign-op ws expr
+  | name ws ("." ws name)+ ws assign-op ws expr
+  | name ws "<<" ws expr
+  | name ws ("++" | "--")
+  | name ws "[" ws expr ws "]" ws ("++" | "--")
+  | name ws ("." ws name)+ ws ("++" | "--")
+assign-op ::= ":=" | "+=" | "-=" | "*=" | "/=" | "%="
+
+# --- expressions (precedence: || < && < == < cmp < add < mul < unary) ------
+
+expr ::= or-expr
+or-expr ::= and-expr (ws "||" ws and-expr)*
+and-expr ::= eq-expr (ws "&&" ws eq-expr)*
+eq-expr ::= cmp-expr (ws ("==" | "!=") ws cmp-expr)*
+cmp-expr ::= add-expr (ws ("<" | "<=" | ">" | ">=") ws add-expr)*
+add-expr ::= mul-expr (ws ("+" | "-") ws mul-expr)*
+mul-expr ::= unary-expr (ws ("*" | "/" | "%") ws unary-expr)*
+unary-expr ::= ("-" | "!") ws unary-expr | postfix-expr
+postfix-expr ::= atom (ws "[" ws expr? ws (":" ws expr? ws)? "]" | ws "." ws name)*
+atom ::=
+    number
+  | string
+  | "true"
+  | "false"
+  | "[" ws (expr (ws "," ws expr)*)? ws "]"
+  | "|" ws expr ws "|"
+  | cap-name ws "{" ws (expr (ws "," ws expr)*)? ws "}"
+  | name ws "(" ws (expr (ws "," ws expr)*)? ws ")"
+  | name
+  | "(" ws expr ws ")"
+
+# --- lexical ---------------------------------------------------------------
+
+type ::= "i" | "f" | "s" | "b" | "v" | "ai" | "af" | "as" | "ab"
+       | "a" cap-name | cap-name
+name ::= [a-z_] [a-zA-Z0-9_]*
+cap-name ::= [A-Z] [a-zA-Z0-9_]*
+number ::= [0-9]+ ("." [0-9]+)? ([eE] [+-]? [0-9]+)?
+string ::= "\"" ([^"\\] | "\\" ["\\bfnrt0'])* "\""
+comment ::= "#" [^\n]*
+ws ::= ([ \t\r\n] | comment)*

@@ -1,0 +1,54 @@
+{
+  "name": "vscode-kshana",
+  "displayName": "KSHANA",
+  "description": "Syntax highlighting and snippets for KSHANA, the symbol-based language for AI coding agents (.ksh)",
+  "version": "0.1.0",
+  "publisher": "kshana-lang",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Snippets"
+  ],
+  "keywords": [
+    "kshana",
+    "ksh",
+    "ai-agents",
+    "symbol-language"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/spidertox/kshana"
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "kshana",
+        "aliases": [
+          "KSHANA",
+          "kshana"
+        ],
+        "extensions": [
+          ".ksh",
+          ".kshana"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "kshana",
+        "scopeName": "source.kshana",
+        "path": "./syntaxes/kshana.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "kshana",
+        "path": "./snippets/kshana.json"
+      }
+    ]
+  }
+}

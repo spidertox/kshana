@@ -1,0 +1,17 @@
+%Point{x:i,y:i}
+$Point.dist2():i{^self.x*self.x+self.y*self.y}
+$Point.scale(k:i):Point{^Point{self.x*k,self.y*k}}
+$Point.sum():i{^self.x+self.y}
+p:=Point{3,4}
+!p.dist2(),p.sum(),p.scale(2)
+!Point{1,2}.sum()
+??{thr("boom")}:{!ex()}
+x:=10;??{x/=0}:{!ex()};!x
+$a(n:i):i{??{^100/n}:{^-1}}
+!a(0),a(4)
+tot:=0
+@i:1..5{??{?i==3{thr("skip")};tot+=i}:{tot+=100}}
+!tot
+@i:1..10{??{?i==3{!!};tot+=1}:{tot+=1000}}
+!tot
+??{a:=[1];!a[9]}:{!ex()}

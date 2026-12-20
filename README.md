@@ -94,6 +94,11 @@ tasks:=[Task{"design",true,30},Task{"code",false,90}]
 | `js jget jnum jarr jkeys jesc jobj` | JSON parse/build (dotted paths) | `hget hpost hcode` | HTTP via curl |
 | `now today date clock rnd rndi seed` | time + random | `rxm rxf rxr` | POSIX regex match/find/replace |
 | `sh shc` | shell capture / exit code | `ls mkd rm cp mv isd base dir ext` | path + file utils |
+| `$Point.dist()` `p.dist()` | struct method (implicit `self`) | `??{ }:{ }` `thr ex` | try/catch + throw |
+| `a**b` | power operator | `sin cos log exp atan2 hypot clamp sgn` | math (v6) |
+| `padl padr rpt rvs cnt cap ttl` | string ops (v6) | `sha256 md5 b64e b64d hex unhex uuid` | crypto/encoding |
+| `hgeth hposth hhead` | HTTP with headers | `spn join nproc slp` | pthreads |
+| `&"pkg:name"` | package import | `kshana repl` / `install` / `--debug` | REPL, packages, trace |
 | `self/` | **compiler written in KSHANA (v5)** | `self/bootstrap.sh` | fixpoint test |
 
 ## Agent standard library (v5.1)
@@ -120,12 +125,56 @@ Legacy keyword syntax (Hinglish, English, and Unicode aliases) still
 compiles for backward compatibility, but it is non-canonical; `kshana fmt`
 rewrites any alias form into the canonical symbol form.
 
+## What's new in v6.0.0
+
+Struct methods, try/catch, real threads, a package manager, a REPL, a
+debug trace, and a much bigger stdlib — in both compilers, fixpoint
+(byte-identical emitted C) intact. Full details + limits in
+[SPEC.md](SPEC.md#9-v60-additions--methods-trycatch-concurrency-packages-repl);
+demo in `examples/v6.ksh`.
+
+```kshana
+%Point{x:i,y:i}
+$Point.dist2():i{^self.x*self.x+self.y*self.y}
+p:=Point{3,4}
+!p.dist2(),2**10,sha256("abc")
+??{thr("boom")}:{!ex()}
+$sq(n:i):i{slp(50);^n*n}
+a:=spn(sq,7);b:=spn(sq,8);!join(a),join(b)
+```
+
+- **Methods**: `$Point.dist()` with implicit `self`, called as `p.dist()`.
+  No inheritance — composition is the pattern.
+- **Try/catch**: `??{ }:{ }` catches `thr("msg")`, index errors (R101) and
+  division by zero (R103, now a structured error instead of a crash);
+  `ex()` is the message. Uncaught errors are one JSON line with
+  code/severity/message/line/stack.
+- **Concurrency**: `spn(f,arg)`/`join(h)` on real pthreads for
+  `$f(i):i` functions. No locks/channels yet; shared mutable state races.
+- **Stdlib**: trig/log/exp, `clamp`, `**`, string pad/repeat/reverse/
+  count/capitalize/title, file size/mtime/abs-path, HTTP with custom
+  headers (`hgeth`/`hposth`/`hhead`), SHA-256/MD5 (own C code, no
+  OpenSSL), base64, hex, UUID, `rln`/`tty`/`out` for interactive I/O.
+- **REPL**: `kshana repl` — stateful, bare expressions print, errors
+  don't kill the session (`:q`, `:reset`).
+- **Packages**: `kshana install user/repo` clones into
+  `~/.kshana/packages/`; `&"pkg:name"` imports it. `list`/`remove`
+  included; no version resolution yet.
+- **Debugger**: `kshana run --debug` traces every line + function entry
+  to stderr and puts the call stack into runtime-error JSON. Tracking is
+  compiled in only for `--debug`/`??` programs — always-on tracking
+  measured fib(35) 24ms -> ~300ms, so normal builds pay nothing.
+- **`--strict-canonical`**: `--canonical` plus single-quote strings,
+  `++`/`--`, `->`, and number underscores rejected.
+- **Formatter** preserves comments (own line before the next statement)
+  and stays idempotent over the whole corpus.
+
 ## Quick start
 
 Requirements: any C compiler (`cc`/`gcc`/`clang`). **Python is not needed** —
 the compiler ships as a single generated C file, `release/kshana.c`
 (the KSHANA-written compiler from `self/`, emitted as C), and one command
-builds the native `kshana-bin` (235 KB on linux-x86_64):
+builds the native `kshana-bin` (292 KB on linux-x86_64):
 
 ```bash
 ./install.sh                          # build ./kshana-bin, no Python
@@ -138,6 +187,9 @@ builds the native `kshana-bin` (235 KB on linux-x86_64):
 ./kshana run --no-cache file.ksh      # binary cache band (default: cache on)
 ./kshana fmt file.ksh                 # rewrite to canonical form (-w in place)
 ./kshana check --strict file.ksh      # unused/unreachable/missing-return = error
+./kshana repl                         # interactive REPL (state, expr prints)
+./kshana install user/repo            # package -> ~/.kshana/packages/repo
+./kshana run --debug file.ksh         # line/function trace + error stack
 ./kshana run examples/app.ksh         # structs + modules + file I/O demo
 ./demo                                # run the binary directly, no Python needed
 ```
@@ -163,6 +215,22 @@ cd kshana
 ./install.sh --prefix "$PREFIX"
 kshana run examples/data.ksh
 ```
+
+## Docs and tooling
+
+- [docs/TUTORIAL.md](docs/TUTORIAL.md) — learn KSHANA end to end
+- [docs/SYMBOLS.md](docs/SYMBOLS.md) — every symbol in depth
+- [docs/CHEATSHEET.md](docs/CHEATSHEET.md) — one-page builtin reference
+- [docs/grammar/](docs/grammar/README.md) — GBNF grammar + JSON schema for
+  constrained generation (llama.cpp-style)
+- [docs/examples-real2/](docs/examples-real2/README.md) — real programs:
+  a log file processor and a static web server (verified on v6.0.0)
+- [playground/index.html](playground/index.html) — browser playground
+  (JavaScript subset interpreter, not the full compiler; open the file)
+- [vscode-kshana/](vscode-kshana/README.md) — VS Code extension source
+  (syntax highlighting + snippets; build the `.vsix` with `vsce package`)
+- [termux/kshana/](termux/kshana/SUBMIT.md) — Termux package files
+  (`build.sh` + submission guide; not yet submitted upstream)
 
 ## Benchmarks
 
@@ -230,8 +298,9 @@ freed at process exit; out-of-memory is a structured `R102` error.
 
 ```bash
 python3 tests/run_tests.py               # 8 legacy-syntax tests
-python3 tests-symbol/run_tests.py        # 20 canonical tests (structs, match, modules, ...)
-python3 tests-symbol/run_fmt_tests.py    # 28 formatter idempotence checks
+python3 tests-symbol/run_tests.py        # 32 canonical tests (structs, match, modules, v6, ...)
+python3 tests-symbol/run_fmt_tests.py    # 40 formatter idempotence checks
+python3 tests-symbol/run_v6_tests.py     # 13 REPL/package/strict/debug/HTTP-header checks
 python3 self/compare_lexer.py            # KSHANA lexer vs Python lexer, token-for-token
 python3 self/compare_expr.py             # KSHANA expression parser vs Python parser
 python3 self/compare_ast.py             # KSHANA parser vs Python parser, AST-for-AST
@@ -241,9 +310,11 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 ```
 
 Every test program is compiled to a native binary and verified against its
-expected output. Latest run (v5.0.0): **8/8, 20/20, 28/28, 8/8, lexer 52/52
-files token-identical, expression parser 23/23, full parser 52/52 AST-identical,
-emit-c byte-identical 47/47, fixpoint identical, 80/80 under the self-compiler**.
+expected output. Latest run (v6.0.0): **8/8 legacy, 32/32 canonical,
+40/40 formatter, 8/8 v4, 13/13 v6, fixpoint identical (Python/stage1/stage2
+emit byte-identical C, 11,977 lines), 108/108 under the self-compiler with
+emit-c byte-identical 62/62**. fib(35) is unchanged at ~24ms on the
+development machine (call-stack tracking is opt-in, see above).
 
 **v5.2.0** — Termux/Android fixes (temp files under `$TMPDIR`, default C
 compiler `$CC` or first of `cc`/`gcc`/`clang`, `--cc` overrides), plus
@@ -280,21 +351,26 @@ wrong C type. Regression coverage: `tests-symbol/26_regressions.ksh`.
 
 Stated plainly:
 
-- No nested arrays or classes/methods yet (structs are plain records;
-  arrays of structs are supported).
+- No nested arrays or classes/inheritance (structs have methods since
+  v6, but no vtables; arrays of structs are supported).
 - Memory is arena-allocated and freed at process exit — no per-object
   free during the run, so long-running servers would grow.
 - String indexing and case mapping are byte/ASCII-based, not
   Unicode-codepoint-based.
-- Integer overflow and division by zero follow C semantics.
+- Integer overflow wraps (defined, `-fwrapv`); division/modulo by zero is
+  a structured R103 error, catchable with `??{ }:{ }`.
+- Threads (`spn`/`join`) have no locks/channels; racing on shared mutable
+  globals/arrays is undefined. Spawn is `(int)->int` only.
+- The package manager has no version resolution or lockfile; the REPL
+  reruns the session per entry, so earlier side effects repeat.
 - `sort` works on primitive arrays only, not arrays of structs.
 
 ## Roadmap
 
-1. Nested arrays and struct methods
+1. Nested arrays; locks/channels for threads; result type
 2. LLVM backend (direct LLVM IR instead of C)
 3. MCP server so agents can call the compiler as a structured tool
-4. Package manager; KSHANA playground inside the Intelli AI app
+4. Package versions/lockfile; KSHANA playground inside the Intelli AI app
 5. Self-hosting: **done in v5.0.0** — the whole compiler (lexer, parser,
    analyzer, codegen, formatter, CLI) is written in KSHANA and passes the
    bootstrap fixpoint test; `bootstrap/compiler.py` is the seed/reference —
@@ -316,6 +392,10 @@ SPEC.md                   language specification (grammar + semantics)
 DESIGN-AI.md              design rationale and research
 SELF-HOSTING.md           self-hosting stages, gaps, verification
 bootstrap/                Python seed compiler + first prototype (history only)
+docs/                     tutorial, symbols, cheatsheet, grammar (GBNF/schema), real examples
+playground/               browser playground (JS subset interpreter, single HTML file)
+vscode-kshana/            VS Code extension source (highlighting + snippets)
+termux/                   Termux package files (build.sh + submission guide)
 ```
 
 ## License

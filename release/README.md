@@ -10,10 +10,10 @@ Build the native compiler with any C compiler — no Python anywhere:
 ./install.sh                 # builds ./kshana-bin and smoke-tests it
 ./kshana-bin run demo.ksh
 # or manually:
-cc -O2 -std=c11 -w release/kshana.c -o kshana-bin -lm
+cc -O2 -std=c11 -w release/kshana.c -o kshana-bin -lm -pthread
 ```
 
-Verified: the resulting binary (235 KB, linux-x86_64) compiles and runs
+Verified: the resulting binary (292 KB, linux-x86_64, v6.0.0) compiles and runs
 KSHANA programs with `python3` absent from `PATH`, and recompiling
 `self/cli.ksh` with it emits byte-identical C (bootstrap fixpoint).
 

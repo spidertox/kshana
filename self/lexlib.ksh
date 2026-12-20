@@ -11,6 +11,12 @@ syK:as:=["KAAM","ARROW","AGAR","DOHRAO","JABTAK","IN","KADAM","AUR","YA","NAHI",
 tyT:as:=["ℤ","ℝ","𝕋","𝔹","∅"]
 tyV:as:=["int","float","string","bool","void"]
 failed:b:=false
+cmtline:ai:=[]
+cmttext:as:=[]
+sqline:ai:=[]
+sqcol:ai:=[]
+usline:ai:=[]
+uscol:ai:=[]
 
 $esc(s:s):s{^rep(rep(rep(rep(rep(s,"\\","\\\\"),"|","\\|"),"\n","\\n"),"\t","\\t"),"\r","\\r")}
 $emit(k:s,v:s,ln:i,cl:i){*toks;toks<<Tok{k,v,ln,cl}}
@@ -26,9 +32,15 @@ i:=0;n:=|line|
 ~i<n&&!failed{
 c:=line[i];cl:=colof(line,i)
 ?(c==" ")||(c=="\t"){i+=1;~~}
-?(c=="#")||pre(line[i:],"※")||pre(line[i:],"//"){^}
+?(c=="#")||pre(line[i:],"※")||pre(line[i:],"//"){
+*cmtline,cmttext
+ctext:=tr(line[i:])
+?pre(ctext,"//"){ctext:="#"+ctext[2:]}:?pre(ctext,"※"){ctext:="#"+ctext[1:]}
+cmtline<<ln;cmttext<<ctext
+^}
 two:=line[i:i+2]
 ?two=="?="{emit("MATCH","?=",ln,cl);i+=2;~~}
+?two=="??"{emit("TRY","??",ln,cl);i+=2;~~}
 ?(two=="!!")||(two=="~~")||(two=="^^"){
 k:="ROKO";?two=="~~"{k:="JAARI"};?two=="^^"{k:="EXIT"}
 emit(k,two,ln,cl);i+=2;~~}
@@ -51,6 +63,7 @@ isf:=false
 ?(j<n)&&((line[j]=="e")||(line[j]=="E")){
 m:=j+1;?(m<n)&&((line[m]=="+")||(line[m]=="-")){m+=1}
 ?(m<n)&&dig(line[m]){isf:=true;j:=m;~j<n&&dig(line[j]){j+=1}}}
+?has(line[i:j],"_"){*usline,uscol;usline<<ln;uscol<<cl}
 txt:=rep(line[i:j],"_","")
 ?isf{
 fv:=ts(tf(txt))
@@ -58,6 +71,7 @@ fv:=ts(tf(txt))
 emit("NUMBER",fv,ln,cl)}:{emit("NUMBER",ts(ti(txt)),ln,cl)}
 i:=j;~~}
 ?(c=="\"")||(c=="'"){
+?c=="'"{*sqline,sqcol;sqline<<ln;sqcol<<cl}
 q:=c;j:=i+1;buf:="";closed:=false
 ~j<n&&!closed{
 ?(line[j]=="\\")&&(j+1<n){
@@ -67,7 +81,7 @@ j+=2
 }:?line[j]==q{closed:=true;j+=1}:{buf+=line[j];j+=1}}
 ?!closed{fail("unterminated string",ln,cl);^}
 emit("STRING",buf,ln,cl);i:=j;~~}
-ops:as:=["==","!=","<=",">=","&&","||","..","->","+=","-=","*=","/=","%=",":=",">>","<<","++","--"]
+ops:as:=["==","!=","<=",">=","&&","||","..","->","+=","-=","*=","/=","%=",":=",">>","<<","++","--","**"]
 @kk:0..|ops|-1{?!hit&&(two==ops[kk]){
 knd:=two;?two=="&&"{knd:="AUR"};?two=="||"{knd:="YA"};?two==":="{knd:="="};?two==">>"{knd:="BOLO"}
 emit(knd,two,ln,cl);i+=2;hit:=true}}
@@ -78,9 +92,10 @@ fail("unknown character "+c,ln,cl);^
 }
 
 $lexall(src:s):aTok{
-*failed,toks
+*failed,toks,cmtline,cmttext,sqline,sqcol,usline,uscol
 failed:=false
 toks:=[]
+cmtline:=[];cmttext:=[];sqline:=[];sqcol:=[];usline:=[];uscol:=[]
 src:=rep(rep(src,"\r\n","\n"),"\r","\n")
 lines:=sp(src,"\n")
 ?has(src,"{"){
@@ -93,6 +108,7 @@ emit("EOF","",|lines|,1)
 stack:ai:=[0]
 @ln:1..|lines|{
 raw:=expand(lines[ln-1]);st:=strip(raw)
+?pre(st,"#"){cmtline<<ln;cmttext<<st}
 ?(st!="")&&!pre(st,"#"){
 ind:=0;~ind<|raw|&&raw[ind]==" "{ind+=1}
 ?ind>stack[|stack|-1]{stack<<ind;emit("INDENT",ts(ind),ln,1)}

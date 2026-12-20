@@ -1,0 +1,249 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "KSHANA",
+  "scopeName": "source.kshana",
+  "patterns": [
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#string"
+    },
+    {
+      "include": "#struct-def"
+    },
+    {
+      "include": "#import"
+    },
+    {
+      "include": "#function-def"
+    },
+    {
+      "include": "#match"
+    },
+    {
+      "include": "#control"
+    },
+    {
+      "include": "#number"
+    },
+    {
+      "include": "#constant"
+    },
+    {
+      "include": "#builtin"
+    },
+    {
+      "include": "#type"
+    },
+    {
+      "include": "#function-call"
+    },
+    {
+      "include": "#field"
+    },
+    {
+      "include": "#operator"
+    },
+    {
+      "include": "#variable"
+    }
+  ],
+  "repository": {
+    "comment": {
+      "name": "comment.line.number-sign.kshana",
+      "match": "#.*$"
+    },
+    "string": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.kshana",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.kshana",
+              "match": "\\\\(n|t|r|0|\\\\|\"|'|u[0-9a-fA-F]{4})"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.kshana",
+          "begin": "'",
+          "end": "'",
+          "patterns": [
+            {
+              "name": "constant.character.escape.kshana",
+              "match": "\\\\(n|t|r|0|\\\\|\"|')"
+            }
+          ]
+        }
+      ]
+    },
+    "struct-def": {
+      "match": "(%)\\s*([A-Z][A-Za-z0-9_]*)",
+      "captures": {
+        "1": {
+          "name": "keyword.declaration.struct.kshana"
+        },
+        "2": {
+          "name": "entity.name.type.struct.kshana"
+        }
+      }
+    },
+    "import": {
+      "match": "(&)(?=\\s*[\"'])",
+      "captures": {
+        "1": {
+          "name": "keyword.control.import.kshana"
+        }
+      }
+    },
+    "function-def": {
+      "match": "(\\$)\\s*([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": {
+          "name": "keyword.declaration.function.kshana"
+        },
+        "2": {
+          "name": "entity.name.function.kshana"
+        }
+      }
+    },
+    "match": {
+      "match": "\\?=",
+      "name": "keyword.control.match.kshana"
+    },
+    "control": {
+      "patterns": [
+        {
+          "name": "keyword.control.flow.kshana",
+          "match": "\\^\\^|!!|~~"
+        },
+        {
+          "name": "keyword.control.return.kshana",
+          "match": "\\^"
+        },
+        {
+          "name": "keyword.control.conditional.kshana",
+          "match": "\\?"
+        },
+        {
+          "name": "keyword.control.loop.kshana",
+          "match": "[@~]"
+        },
+        {
+          "name": "support.function.print.kshana",
+          "match": "!(?![=!])"
+        },
+        {
+          "name": "keyword.control.legacy.kshana",
+          "match": "\\b(kaam|wapas|agar|warna|jabtak|dohrao|in|bolo|roko|jaari|kadam|if|else|while|for|return|print|break|continue)\\b"
+        }
+      ]
+    },
+    "number": {
+      "patterns": [
+        {
+          "name": "constant.numeric.float.kshana",
+          "match": "\\b\\d[\\d_]*\\.\\d[\\d_]*([eE][+-]?\\d+)?\\b|\\b\\d[\\d_]*[eE][+-]?\\d+\\b"
+        },
+        {
+          "name": "constant.numeric.integer.kshana",
+          "match": "\\b\\d[\\d_]*\\b"
+        }
+      ]
+    },
+    "constant": {
+      "patterns": [
+        {
+          "name": "constant.language.boolean.kshana",
+          "match": "\\b(true|false|sach|jhooth)\\b"
+        },
+        {
+          "name": "constant.language.math.kshana",
+          "match": "\\b(pi|tau|eu)\\b"
+        }
+      ]
+    },
+    "builtin": {
+      "name": "support.function.builtin.kshana",
+      "match": "\\b(abs|min|max|sqrt|pow|floor|ceil|sort|rev|sum|pop|sp|jn|ti|tf|ts|rd|rdi|rdf|eof|args|err|ord|chr|alp|dig|aln|spc|sys|pid|cwd|env|js|jget|jnum|jarr|jkeys|jesc|jobj|hget|hpost|hcode|now|today|date|clock|rnd|rndi|seed|rxm|rxf|rxr|sh|shc|ls|mkd|rm|cp|mv|isd|base|dir|ext|fr|fw|fa|fx|fe|up|lo|tr|has|pre|suf|rep|idx|map|flt|red)(?=\\s*\\()"
+    },
+    "type": {
+      "patterns": [
+        {
+          "name": "storage.type.kshana",
+          "match": "(?<=:)\\s*(ai|af|as|ab|a[A-Z][A-Za-z0-9_]*|[ifsbv])\\b"
+        },
+        {
+          "name": "storage.type.legacy.kshana",
+          "match": "\\b(int|float|string|bool|void)\\b"
+        },
+        {
+          "name": "entity.name.type.kshana",
+          "match": "\\b[A-Z][A-Za-z0-9_]*(?=\\s*\\{)"
+        }
+      ]
+    },
+    "function-call": {
+      "match": "\\b([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
+      "captures": {
+        "1": {
+          "name": "entity.name.function.call.kshana"
+        }
+      }
+    },
+    "field": {
+      "match": "(\\.)([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": {
+          "name": "punctuation.accessor.kshana"
+        },
+        "2": {
+          "name": "variable.other.property.kshana"
+        }
+      }
+    },
+    "operator": {
+      "patterns": [
+        {
+          "name": "keyword.operator.assignment.kshana",
+          "match": ":=|\\+=|-=|\\*=|/=|%=|<<|\\+\\+|--"
+        },
+        {
+          "name": "keyword.operator.comparison.kshana",
+          "match": "==|!=|<=|>=|<|>"
+        },
+        {
+          "name": "keyword.operator.logical.kshana",
+          "match": "&&|\\|\\||\\b(and|or|not|aur|ya|nahi)\\b"
+        },
+        {
+          "name": "keyword.operator.range.kshana",
+          "match": "\\.\\."
+        },
+        {
+          "name": "keyword.operator.arithmetic.kshana",
+          "match": "[+\\-*/%]"
+        },
+        {
+          "name": "keyword.operator.length.kshana",
+          "match": "\\|"
+        },
+        {
+          "name": "keyword.operator.global.kshana",
+          "match": "\\*(?=[A-Za-z_])"
+        },
+        {
+          "name": "punctuation.separator.kshana",
+          "match": "[;,:]"
+        }
+      ]
+    },
+    "variable": {
+      "name": "variable.other.kshana",
+      "match": "\\b[A-Za-z_][A-Za-z0-9_]*\\b"
+    }
+  }
+}

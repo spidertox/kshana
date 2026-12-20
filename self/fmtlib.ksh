@@ -16,6 +16,7 @@ $prec(op:s):i{
 ?op=="||"{^1}?op=="&&"{^2}?(op=="==")||(op=="!="){^3}
 ?has(" < <= > >= "," "+op+" "){^4}
 ?(op=="+")||(op=="-"){^5}
+?op=="**"{^7}
 ^6
 }
 $fmtexpr(n:i,pp:i):s{
@@ -47,6 +48,12 @@ loix:="";hiix:="";ix:=1
 ?k=="Length"{^"|"+fmtexpr(kidat(n,0),0)+"|"}
 ?k=="Call"{
 ?(nv[n]=="len")&&(nkids(n)==1){^"|"+fmtexpr(kidat(n,0),0)+"|"}
+?pre(nv[n],"."){
+r:=fmtexpr(kidat(n,0),8)+nv[n]+"("
+c:=nnext[nkid[n]];first:=true
+~c!=-1{?!first{r+=","};r+=fmtexpr(c,0);first:=false;c:=nnext[c]}
+^r+")"
+}
 r:=nv[n]+"(";c:=nkid[n];first:=true
 ~c!=-1{?!first{r+=","};r+=fmtexpr(c,0);first:=false;c:=nnext[c]}
 ^r+")"
@@ -58,7 +65,9 @@ inner:=fmtexpr(kidat(n,0),7)
 }
 ?k=="BinOp"{
 p:=prec(nv[n])
-txt:=fmtexpr(kidat(n,0),p)+nv[n]+fmtexpr(kidat(n,1),p+1)
+?nv[n]=="**"{
+txt:=fmtexpr(kidat(n,0),8)+"**"+fmtexpr(kidat(n,1),7)
+}:{txt:=fmtexpr(kidat(n,0),p)+nv[n]+fmtexpr(kidat(n,1),p+1)}
 ?p<pp{^"("+txt+")"}
 ^txt
 }
@@ -104,8 +113,9 @@ op:=naux[n];?op=="="{op:=":="}
 ?k=="FuncDef"{
 np:=ti(naux2[n])
 r:="$"+nv[n]+"("
-@ix:0..np-1{
-?ix>0{r+=","}
+start:=0;?has(nv[n],"."){start:=1}
+@ix:start..np-1{
+?ix>start{r+=","}
 p:=kidat(n,ix);r+=nv[p]
 ?naux[p]!=""{r+=":"+fmttype(naux[p])}
 }
@@ -161,6 +171,11 @@ r:="@"+nv[n]+":"+fmtexpr(kidat(n,0),5)+".."+fmtexpr(kidat(n,1),5)
 ?nkids(n)>0{^"^^"+fmtexpr(kidat(n,0),0)}
 ^"^^"
 }
+?k=="Try"{
+r:="??"+fmtblock(kidat(n,0))
+?nkids(n)>1{r+=":"+fmtblock(kidat(n,1))}
+^r
+}
 ?k=="ExprStmt"{
 v:=kidat(n,0)
 ?(nk[v]=="Call")&&(nv[v]=="push")&&(nkids(v)==2)&&(nk[kidat(v,0)]=="Name"){
@@ -172,7 +187,12 @@ v:=kidat(n,0)
 }
 $fmtprog(root:i):s{
 parts:as:=[]
+ci:=0
 c:=nkid[root]
-~c!=-1{parts<<fmtstmt(c);c:=nnext[c]}
+~c!=-1{
+~ci<|cmtline|&&cmtline[ci]<nl[c]{parts<<cmttext[ci];ci+=1}
+parts<<fmtstmt(c);c:=nnext[c]
+}
+~ci<|cmtline|{parts<<cmttext[ci];ci+=1}
 ^jn(parts,"\n")+"\n"
 }
