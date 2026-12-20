@@ -90,6 +90,43 @@ bolo &quot;Namaste,&quot;, naam
 dohrao i in 1..5:
     bolo i, &quot;ka varg =&quot;, i * i
 </code></pre>
+<h2>router.ksh</h2>
+<p>v7.1 HTTP router framework demo (stdlib/kweb.ksh).</p>
+<pre><code># v7.1 HTTP router framework demo (stdlib/kweb.ksh).
+# Run: kshana run examples/router.ksh -- 8080
+#      kshana run examples/router.ksh -- 0 3   (ephemeral, 3 requests)
+# Fir: curl localhost:8080/  curl localhost:8080/users/42
+#      curl -X POST -d hello localhost:8080/echo
+&amp;&quot;../stdlib/kweb.ksh&quot;
+%Home{tag:s}
+$Home.handle(req:ms):s{^krhtml(&quot;&lt;h1&gt;Namaste from KSHANA router&lt;/h1&gt;&quot;)}
+%User{tag:s}
+$User.handle(req:ms):s{^krjson(&quot;{\&quot;id\&quot;:\&quot;&quot;+req[&quot;id&quot;]+&quot;\&quot;}&quot;)}
+%Echo{tag:s}
+$Echo.handle(req:ms):s{^krtext(&quot;echo: &quot;+req[&quot;body&quot;])}
+%Auth{tag:s}
+$Auth.before(req:ms):s{
+?req[&quot;path&quot;]==&quot;/admin&quot;&amp;&amp;mget(req,&quot;header:x-key&quot;,&quot;&quot;)!=&quot;secret&quot;{
+^krresp(401,&quot;text/plain; charset=utf-8&quot;,&quot;401 unauthorized&quot;)
+}
+^&quot;&quot;
+}
+krget(&quot;/&quot;,Home{&quot;h&quot;})
+krget(&quot;/users/:id&quot;,User{&quot;u&quot;})
+krpost(&quot;/echo&quot;,Echo{&quot;e&quot;})
+krget(&quot;/admin&quot;,Home{&quot;a&quot;})
+kruse(Auth{&quot;a&quot;})
+a:=args()
+port:=8080
+?|a|&gt;=1{port:=ti(a[0])}
+maxreq:=-1
+?|a|&gt;=2{maxreq:=ti(a[1])}
+srv:=tcplisten(port)
+?srv&lt;0{err(&quot;listen fail: &quot;+tcperr());^^1}
+!&quot;listening &quot;+ts(tcpport(srv))
+out(&quot;&quot;)
+!&quot;served &quot;+ts(krservefd(srv,maxreq))
+</code></pre>
 <h2>stdlib_kshana.ksh</h2>
 <p>Runtime-in-KSHANA stdlib demo (v6.5.0): JSON + string utils written in</p>
 <pre><code># Runtime-in-KSHANA stdlib demo (v6.5.0): JSON + string utils written in
@@ -281,6 +318,30 @@ sqlexecp(db,&quot;insert into t values(?,?)&quot;,[&quot;x&#x27;); drop table t;
 !sqlqueryp(db,&quot;select name,n from t where n=?&quot;,[&quot;42&quot;])
 !kbpow(&quot;2&quot;,200)
 # tlsconnect verifies certs by default now; tlsconnecti = insecure opt-out.
+</code></pre>
+<h2>v71.ksh</h2>
+<p>v7.1 stdlib demo: bigint div/mod, decimal/money, date/time,</p>
+<pre><code># v7.1 stdlib demo: bigint div/mod, decimal/money, date/time,
+# CSV/XML/TOML/YAML, query builder + ORM-lite. Router: router.ksh.
+&amp;&quot;../stdlib/kdec.ksh&quot;
+&amp;&quot;../stdlib/kdate.ksh&quot;
+&amp;&quot;../stdlib/kcsv.ksh&quot;
+&amp;&quot;../stdlib/kxml.ksh&quot;
+&amp;&quot;../stdlib/kconf.ksh&quot;
+&amp;&quot;../stdlib/korm.ksh&quot;
+!&quot;bigint:&quot;,kbdiv(kbpow(&quot;2&quot;,128),&quot;10000000000000000000&quot;),kbmod(kbpow(&quot;2&quot;,128),&quot;97&quot;),kbgcd(&quot;1071&quot;,&quot;462&quot;)
+!&quot;money:&quot;,kdmoney(kdmul(&quot;499.50&quot;,&quot;3&quot;),&quot;Rs &quot;),kddiv(&quot;100&quot;,&quot;3&quot;,2)
+e:=ktparse(&quot;2026-12-20T18:59:54+05:30&quot;)
+!&quot;date:&quot;,ktformat(e,330),ktfmt(e,330,&quot;%a %d %b %Y&quot;),ktdiffdays(ktparse(&quot;2027-01-01&quot;),e,330)
+!&quot;csv:&quot;,kcsvmaps(&quot;name,city\nkr,Patna\nshiv,Delhi\n&quot;)
+x:=kxparse(&quot;&lt;shop&gt;&lt;item price=\&quot;499\&quot;&gt;book&lt;/item&gt;&lt;item price=\&quot;299\&quot;&gt;pen&lt;/item&gt;&lt;/shop&gt;&quot;)
+!&quot;xml:&quot;,|kxfind(x,&quot;item&quot;)|,kxattr(kxfind(x,&quot;item&quot;)[0],&quot;price&quot;),kxtext(x)
+!&quot;toml:&quot;,ktoml(&quot;[server]\nport=8080\n&quot;)
+!&quot;yaml:&quot;,kyaml(&quot;server:\n  port: 8080\n&quot;)
+db:=sqlopen(&quot;:memory:&quot;)
+kormtable(db,&quot;users&quot;,[&quot;name&quot;,&quot;age&quot;])
+id:=korminsert(db,&quot;users&quot;,{&quot;name&quot;:&quot;kr&quot;,&quot;age&quot;:&quot;20&quot;})
+!&quot;orm:&quot;,id,kormfind(db,&quot;users&quot;,id),kormcount(db,&quot;users&quot;)
 </code></pre>
 <h2>webserver.ksh</h2>
 <p>KSHANA v6.7 web server: asal TCP socket par HTTP/1.1 jawab.</p>

@@ -10,6 +10,27 @@ before that), so early entries summarize what those documents record
 rather than quoting per-commit history. Dates are given only where the
 project record states them.
 
+## [7.1.0] - 2026-12-20
+
+Stdlib expansion (pure KSHANA): bigint div/mod/gcd/powmod, exact
+decimal/money, complete date/time with fixed tz offsets, CSV/XML,
+TOML/YAML subsets, HTTP router framework with middleware, query
+builder + ORM-lite over SQLite. Self-compile 2.6x faster
+(`validutf8` -> C `uvalid`). Fuzz 50,000 + 3,000x3 cases, 0 bugs.
+Both compilers, fixpoint intact.
+Full notes: `docs/releases/v7.1.0.md`.
+
+### Added
+- `kbig`: `kbdiv/kbmod/kbdivmod/kbgcd/kbpowmod`.
+- `stdlib/kdec.ksh`, `kdate.ksh`, `kcsv.ksh`, `kxml.ksh`,
+  `kconf.ksh`, `kweb.ksh`, `korm.ksh`; `examples/v71.ksh`,
+  `examples/router.ksh`; canonical test 44,
+  `tests-symbol/run_v71_tests.py` (12 checks, both compilers).
+
+### Fixed
+- Self-hosted compiler `check` on its own source: 1.85s -> 0.72s
+  (UTF-8 validation via the C `uvalid` builtin, same strictness).
+
 ## [7.0.0] - 2026-12-20
 
 Multi-error reporting, safe TLS default (breaking), SQLite param

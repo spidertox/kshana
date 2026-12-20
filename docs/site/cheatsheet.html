@@ -9,7 +9,7 @@ table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
 nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
 h1,h2,h3{color:#16213e}
 </style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>KSHANA Cheatsheet (one page)</h1>
-<p>Canonical syntax, v7.0.0 — for AI agents generating KSHANA.</p>
+<p>Canonical syntax, v7.1.0 — for AI agents generating KSHANA.</p>
 <p>Symbols in depth: <a href="symbols.html">SYMBOLS.md</a> · Learn it: <a href="tutorial.html">TUTORIAL.md</a> ·</p>
 <p>Full spec: <code>SPEC.md</code> in the repo (github.com/spidertox/kshana).</p>
 <pre><code class="language-kshana">$fib(n){?n&lt;2{^n}^fib(n-1)+fib(n-2)}t:=0;@i:1..10{t+=fib(i)}!t</code></pre>
@@ -146,9 +146,24 @@ n:=kjparse(&quot;{\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&q
 <p>methods <code>.get/.str/.num/.keys/.stringify/.isok</code>); kind -1 = error.</p>
 <p>~13x slower than the C JSON builtins, numbers normalized (<code>2.50</code>→<code>2.5</code>).</p>
 <p><code>kstr</code>: <code>kslev ksslug kswords kswrap kscenter kstrunc ksrevwords</code>.</p>
-<p><code>kbig</code> (<code>stdlib/kbig.ksh</code>, v7.0): bigint as decimal string —</p>
+<p><code>kbig</code> (<code>stdlib/kbig.ksh</code>): bigint as decimal string —</p>
 <p><code>kbadd/kbsub/kbmul/kbneg/kbabs/kbcmp/kbpow(a,n)/kbfact(n)/kbvalid</code></p>
-<p>(no division yet).</p>
+<p>plus v7.1 <code>kbdiv/kbmod/kbdivmod</code> (truncated, C-style), <code>kbgcd</code>,</p>
+<p><code>kbpowmod</code>. v7.1 stdlib modules (all pure KSHANA):</p>
+<p><code>kdec</code> exact decimal/money (`kdadd/kdsub/kdmul/kddiv(a,b,scale)/</p>
+<p>kdround/kdcmp/kdfmt/kdmoney(a,cur)` Indian grouping, half-up);</p>
+<p><code>kdate</code> date/time (`ktparse/ktformat(epoch,off)/ktparts/ktadd/</p>
+<p>ktdiff/ktdiffdays/ktfmt`, fixed tz offset minutes, no DST);</p>
+<p><code>kcsv</code> (<code>kcsvparse/kcsvwrite/kcsvmaps</code>), <code>kxml</code> (<code>kxparse</code> -&gt; <code>KXml</code></p>
+<p>tree, <code>kxfind/kxattr/kxtext/kxstringify</code>), <code>kconf</code> (<code>ktoml/kyaml</code></p>
+<p>subset -&gt; flat dotted-key <code>ms</code>); <code>kweb</code> HTTP router</p>
+<p>(<code>krget/krpost/krroute(pattern,handler)</code>, <code>:param</code>/<code>*</code> patterns,</p>
+<p><code>KHandler</code>/<code>KBefore</code>/<code>KAfter</code> interface middleware, `krserve(port,</p>
+<p>maxreq)<code>, </code>krhandle(...)<code> pure dispatch, </code>krtext/krjson/krresp`);</p>
+<p><code>korm</code> query builder + ORM-lite (`kqselect/kqwhere/kqorder/kqlimit/</p>
+<p>kqrun<code>, </code>kormtable/korminsert/kormfind/kormall/kormupdate/</p>
+<p>kormdelete/kormcount<code>; values </code>?`-bound, identifiers validated).</p>
+<p>Demo: <code>examples/v71.ksh</code>, server: <code>examples/router.ksh</code>.</p>
 <p>Details: <code>docs/RUNTIME-KSHANA.md</code>.</p>
 <h2>Errors (stable codes, <code>--json-errors</code> for repair loops)</h2>
 <p><code>E100</code> lex · <code>E101</code> indent · <code>E102</code> string · <code>E103</code> syntax · <code>E104</code></p>
@@ -163,7 +178,7 @@ n:=kjparse(&quot;{\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&q
 <p>catchable with <code>??{ }:{ }</code> and always carry a <code>&quot;stack&quot;</code> in JSON.</p>
 <p>Warnings: <code>W201</code> unused var · <code>W202</code> unused function · <code>W203</code> missing return ·</p>
 <p><code>W204</code> unreachable · <code>W205</code> shadows global.</p>
-<h2>Honest limitations (v7.0.0)</h2>
+<h2>Honest limitations (v7.1.0)</h2>
 <p>No classes/class inheritance (embedding + interfaces instead) or</p>
 <p>lambdas. Sockets are TCP/text only (POSIX; Windows stubs return -1 +</p>
 <p><code>tcperr()</code>), bool prints <code>true</code>/<code>false</code> (<code>sach</code>/<code>jhooth</code> input still accepted);</p>
@@ -181,8 +196,13 @@ n:=kjparse(&quot;{\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&q
 <p>binding binds TEXT only (<code>?</code> placeholders), query rows are tab-joined</p>
 <p>text. Multi-error reporting caps at 20 errors; parse/collect-phase</p>
 <p>errors are still single, and the two compilers may report different</p>
-<p>counts (first error identical). Bigint (<code>stdlib/kbig.ksh</code>) has no</p>
-<p>division yet. Coverage is</p>
+<p>counts (first error identical). v7.1 stdlib limits: date/time is</p>
+<p>fixed-offset only (no tz database/DST); TOML/YAML are subsets (no</p>
+<p>multiline strings, anchors, flow maps — see <code>stdlib/kconf.ksh</code></p>
+<p>header); XML has no namespaces/DTD validation and its parser is not</p>
+<p>reentrant; the router is HTTP/1.1 one-request-per-connection,</p>
+<p>Content-Length bodies only, no TLS; ORM columns are TEXT (plus</p>
+<p>integer id) and tab/newline in values cannot round-trip. Coverage is</p>
 <p>statement-line, not branch; profiling is inclusive time (recursion</p>
 <p>accumulates, <code>exit()</code> may omit main total). Interface signature match</p>
 <p>is exact types; no conversion between different interfaces. Maps have</p>

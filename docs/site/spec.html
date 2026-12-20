@@ -8,7 +8,7 @@ overflow-x:auto} pre code{background:none;color:inherit;padding:0}
 table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
 nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
 h1,h2,h3{color:#16213e}
-</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Kshana Language Specification v7.0</h1>
+</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Kshana Language Specification v7.1</h1>
 <p><strong>KSHANA is a programming language designed exclusively for AI coding agents.</strong></p>
 <p>Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):</p>
 <p><code>$</code> function, <code>^</code> return, <code>?</code>/<code>:</code> if/else, <code>@i:a..b[;step]</code> for-range,</p>
@@ -933,9 +933,52 @@ kshana remove repo</code></pre>
 <li><strong>Bigint stdlib</strong>: <code>stdlib/kbig.ksh</code> (pure KSHANA, decimal-string</li>
 </ul>
 <p>  representation, base-1e9 limbs): `kbadd/kbsub/kbmul/kbneg/kbabs/</p>
-<p>  kbcmp/kbpow(a,n:i)/kbfact(n)/kbvalid`. No division yet.</p>
+<p>  kbcmp/kbpow(a,n:i)/kbfact(n)/kbvalid`. (Division: v7.1.)</p>
 <ul>
 <li><strong>Playground</strong> synced: bool prints <code>true</code>/<code>false</code>, <code>sorted</code>,</li>
 </ul>
 <p>  <code>sortcmp</code>, generic function/struct syntax subset (type arguments</p>
-<p>  parsed; the interpreter is dynamic).</p></body></html>
+<p>  parsed; the interpreter is dynamic).</p>
+<h2>19. v7.1 additions — stdlib expansion, self-compile speed</h2>
+<p>All additions are pure-KSHANA importable modules in <code>stdlib/</code>; no</p>
+<p>syntax or builtin changes. Headers in each file are the API contract.</p>
+<ul>
+<li><strong>Bigint division</strong>: <code>kbig</code> gains <code>kbdiv/kbmod/kbdivmod</code></li>
+</ul>
+<p>  (truncated, C-style signs, <code>a == kbdiv(a,b)*b + kbmod(a,b)</code>),</p>
+<p>  <code>kbgcd</code>, <code>kbpowmod</code>. Division by zero throws.</p>
+<ul>
+<li><strong>Decimal/money</strong> (<code>kdec</code>, on kbig): exact decimal strings;</li>
+</ul>
+<p>  <code>kdadd/kdsub/kdmul</code> exact, <code>kddiv(a,b,scale)</code>/<code>kdround</code> half-up</p>
+<p>  on magnitude, <code>kdmoney</code> Indian digit grouping.</p>
+<ul>
+<li><strong>Date/time</strong> (<code>kdate</code>): epoch seconds + fixed tz offset minutes;</li>
+</ul>
+<p>  ISO 8601 <code>ktparse</code> (validated), `ktformat/ktparts/ktadd/ktdiff/</p>
+<p>  ktdiffdays/ktfmt`. No tz database/DST.</p>
+<ul>
+<li><strong>CSV/XML</strong> (<code>kcsv</code>, <code>kxml</code>): RFC 4180 subset; XML subset with</li>
+</ul>
+<p>  <code>%KXml</code> tree, entities/CDATA, no namespaces/DTD, non-reentrant</p>
+<p>  parser cursor.</p>
+<ul>
+<li><strong>TOML/YAML subsets</strong> (<code>kconf</code>): flat dotted-key <code>ms</code> maps;</li>
+</ul>
+<p>  unsupported constructs (multiline strings, anchors, flow maps,</p>
+<p>  <code>[[array-of-tables]]</code>) are documented and throw where detectable.</p>
+<ul>
+<li><strong>HTTP router</strong> (<code>kweb</code>): interface handlers/middleware</li>
+</ul>
+<p>  (<code>KHandler/KBefore/KAfter</code>), <code>:param</code>/<code>/*</code> patterns, query/header</p>
+<p>  access via the <code>req</code> map, <code>krserve</code> socket server, <code>krhandle</code></p>
+<p>  pure dispatch. HTTP/1.1, Content-Length bodies, no TLS.</p>
+<ul>
+<li><strong>Query builder + ORM-lite</strong> (<code>korm</code>): values always <code>?</code>-bound,</li>
+</ul>
+<p>  identifiers validated; TEXT columns + integer <code>id</code>.</p>
+<ul>
+<li><strong>Self-compile speed</strong>: the self-hosted compiler validates source</li>
+</ul>
+<p>  UTF-8 via the C <code>uvalid</code> builtin (identical strictness);</p>
+<p>  <code>check self/cli.ksh</code> 1.85s -&gt; 0.72s on the reference machine.</p></body></html>

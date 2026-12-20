@@ -132,6 +132,21 @@ Legacy keyword syntax (Hinglish, English, and Unicode aliases) still
 compiles for backward compatibility, but it is non-canonical; `kshana fmt`
 rewrites any alias form into the canonical symbol form.
 
+## What's new in v7.1.0
+
+Stdlib expansion (pure KSHANA, importable): bigint division/mod/gcd/
+powmod (`kbig`), exact decimal + Indian-format money (`kdec`),
+complete date/time with fixed tz offsets (`kdate`: ISO parse/format/
+add/diff), CSV + XML (`kcsv`/`kxml`), TOML/YAML subset parsers
+(`kconf`), an HTTP router framework with interface handlers and
+middleware on the socket server (`kweb`, `examples/router.ksh`), and
+a query builder + ORM-lite over SQLite with `?`-bound values and
+validated identifiers (`korm`). Compiler self-compile profiled:
+`validutf8` now uses the C `uvalid` builtin (was 44% of check time;
+`check self/cli.ksh` 1.85s -> 0.72s). Fuzz: 50,000 Python-compiler
+cases + 3,000x3 self-compiler cases, 0 bugs. Both compilers,
+fixpoint intact. Full notes: `docs/releases/v7.1.0.md`.
+
 ## What's new in v7.0.0
 
 Multi-error reporting, safe-by-default TLS (**breaking**:
@@ -693,20 +708,17 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 ```
 
 Every test program is compiled to a native binary and verified against its
-expected output. Latest run (v7.0.0): **8/8 legacy, 43/43 canonical,
-51/51 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
+expected output. Latest run (v7.1.0): **8/8 legacy, 44/44 canonical,
+52/52 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
 50/50 v6.3 LSP/debugger/platform (both compilers; mingw cross-compile
 skipped, no toolchain), 70/70 v6.4 fuzz-regression/security/memory
-(both compilers), 44/44 v6.6 fast/channels/int-maps/hush-REPL/LSP/
-stack-guard (both compilers), 41/41 v6.7 sockets/futures/UTF-8/
-generics/LSP-rename/docs-site (both compilers), 42/42 v6.8 generics/
-string-futures/TLS/SQLite/test-framework/prof (both compilers),
-44/44 v6.9 external-report fixes (both compilers), 18/18 v7.0
-multi-error/SQLite-bind/TLS-verify/sortcmp/bigint (both compilers),
-lexer 101/101, expr 23/23, AST 101/101, fixpoint identical
-(Python/stage1/stage2 emit byte-identical C, 24,155 lines), 152/152
-under the self-compiler with emit-c byte-identical 96/96, playground
-47/47 under node, version check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through
+(both compilers), 44/44 v6.6, 41/41 v6.7, 42/42 v6.8, 44/44 v6.9,
+18/18 v7.0, 12/12 v7.1 stdlib/router/ORM (both compilers, incl. a
+real socket-server run), lexer 112/112, expr 23/23, AST 112/112,
+fixpoint identical (Python/stage1/stage2 emit byte-identical C,
+24,096 lines), 164/164 under the self-compiler with emit-c
+byte-identical 107/107, playground 47/47 under node, fuzz 50,000
+Python + 3,000x3 self cases 0 bugs, version check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through
 the Python compiler, 2,400 through the self-hosted compiler under
 ASan/UBSan, zero crashes/hangs; v6.6.0 smoke re-run 3,000 + 200x3,
 zero bugs. fib(35) is ~73ms on the development machine with the

@@ -5,7 +5,7 @@
 &"analyze.ksh"
 &"codegen.ksh"
 &"fmtlib.ksh"
-VERSION:s:="7.0.0"
+VERSION:s:="7.1.0"
 clifile:s:=""
 jsonerr:b:=false
 $classify(msg:s):as{
@@ -137,21 +137,9 @@ $validcommit(c:s):b{
 ^true
 }
 $validutf8(src:s):b{
-k:=0;n:=|src|
-~k<n{
-b:=ord(src,k)
-?b<128{k+=1;~~}
-need:=0
-?b>=194&&b<=223{need:=1}:?b>=224&&b<=239{need:=2}:?b>=240&&b<=244{need:=3}:{^false}
-?k+need>=n{^false}
-@j:1..need{cb:=ord(src,k+j);?cb<128||cb>191{^false}
-?j==1&&b==224&&cb<160{^false}
-?j==1&&b==237&&cb>159{^false}
-?j==1&&b==240&&cb<144{^false}
-?j==1&&b==244&&cb>143{^false}}
-k+=need+1
-}
-^true
+# C builtin uvalid is strict (overlong/surrogate/truncated reject) and
+# was 44% of self-compile time as a pure-KSHANA byte loop (v7.1 profile)
+^uvalid(src)
 }
 $readsource(path:s):s{
 *srcerr

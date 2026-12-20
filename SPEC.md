@@ -1,4 +1,4 @@
-# Kshana Language Specification v7.0
+# Kshana Language Specification v7.1
 
 **KSHANA is a programming language designed exclusively for AI coding agents.**
 Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):
@@ -972,7 +972,37 @@ C/KSHANA runtime boundary: `docs/RUNTIME-KSHANA.md` and
   (was insertion sort). Equal elements keep their relative order.
 - **Bigint stdlib**: `stdlib/kbig.ksh` (pure KSHANA, decimal-string
   representation, base-1e9 limbs): `kbadd/kbsub/kbmul/kbneg/kbabs/
-  kbcmp/kbpow(a,n:i)/kbfact(n)/kbvalid`. No division yet.
+  kbcmp/kbpow(a,n:i)/kbfact(n)/kbvalid`. (Division: v7.1.)
 - **Playground** synced: bool prints `true`/`false`, `sorted`,
   `sortcmp`, generic function/struct syntax subset (type arguments
   parsed; the interpreter is dynamic).
+
+## 19. v7.1 additions — stdlib expansion, self-compile speed
+
+All additions are pure-KSHANA importable modules in `stdlib/`; no
+syntax or builtin changes. Headers in each file are the API contract.
+
+- **Bigint division**: `kbig` gains `kbdiv/kbmod/kbdivmod`
+  (truncated, C-style signs, `a == kbdiv(a,b)*b + kbmod(a,b)`),
+  `kbgcd`, `kbpowmod`. Division by zero throws.
+- **Decimal/money** (`kdec`, on kbig): exact decimal strings;
+  `kdadd/kdsub/kdmul` exact, `kddiv(a,b,scale)`/`kdround` half-up
+  on magnitude, `kdmoney` Indian digit grouping.
+- **Date/time** (`kdate`): epoch seconds + fixed tz offset minutes;
+  ISO 8601 `ktparse` (validated), `ktformat/ktparts/ktadd/ktdiff/
+  ktdiffdays/ktfmt`. No tz database/DST.
+- **CSV/XML** (`kcsv`, `kxml`): RFC 4180 subset; XML subset with
+  `%KXml` tree, entities/CDATA, no namespaces/DTD, non-reentrant
+  parser cursor.
+- **TOML/YAML subsets** (`kconf`): flat dotted-key `ms` maps;
+  unsupported constructs (multiline strings, anchors, flow maps,
+  `[[array-of-tables]]`) are documented and throw where detectable.
+- **HTTP router** (`kweb`): interface handlers/middleware
+  (`KHandler/KBefore/KAfter`), `:param`/`/*` patterns, query/header
+  access via the `req` map, `krserve` socket server, `krhandle`
+  pure dispatch. HTTP/1.1, Content-Length bodies, no TLS.
+- **Query builder + ORM-lite** (`korm`): values always `?`-bound,
+  identifiers validated; TEXT columns + integer `id`.
+- **Self-compile speed**: the self-hosted compiler validates source
+  UTF-8 via the C `uvalid` builtin (identical strictness);
+  `check self/cli.ksh` 1.85s -> 0.72s on the reference machine.

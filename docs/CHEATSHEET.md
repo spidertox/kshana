@@ -1,6 +1,6 @@
 # KSHANA Cheatsheet (one page)
 
-Canonical syntax, v7.0.0 — for AI agents generating KSHANA.
+Canonical syntax, v7.1.0 — for AI agents generating KSHANA.
 Symbols in depth: [SYMBOLS.md](SYMBOLS.md) · Learn it: [TUTORIAL.md](TUTORIAL.md) ·
 Full spec: `SPEC.md` in the repo (github.com/spidertox/kshana).
 
@@ -177,9 +177,24 @@ kjstringify/kjesc`, constructors `kjint/kjstrv/kjarrv/kjobjv/…`,
 methods `.get/.str/.num/.keys/.stringify/.isok`); kind -1 = error.
 ~13x slower than the C JSON builtins, numbers normalized (`2.50`→`2.5`).
 `kstr`: `kslev ksslug kswords kswrap kscenter kstrunc ksrevwords`.
-`kbig` (`stdlib/kbig.ksh`, v7.0): bigint as decimal string —
+`kbig` (`stdlib/kbig.ksh`): bigint as decimal string —
 `kbadd/kbsub/kbmul/kbneg/kbabs/kbcmp/kbpow(a,n)/kbfact(n)/kbvalid`
-(no division yet).
+plus v7.1 `kbdiv/kbmod/kbdivmod` (truncated, C-style), `kbgcd`,
+`kbpowmod`. v7.1 stdlib modules (all pure KSHANA):
+`kdec` exact decimal/money (`kdadd/kdsub/kdmul/kddiv(a,b,scale)/
+kdround/kdcmp/kdfmt/kdmoney(a,cur)` Indian grouping, half-up);
+`kdate` date/time (`ktparse/ktformat(epoch,off)/ktparts/ktadd/
+ktdiff/ktdiffdays/ktfmt`, fixed tz offset minutes, no DST);
+`kcsv` (`kcsvparse/kcsvwrite/kcsvmaps`), `kxml` (`kxparse` -> `KXml`
+tree, `kxfind/kxattr/kxtext/kxstringify`), `kconf` (`ktoml/kyaml`
+subset -> flat dotted-key `ms`); `kweb` HTTP router
+(`krget/krpost/krroute(pattern,handler)`, `:param`/`*` patterns,
+`KHandler`/`KBefore`/`KAfter` interface middleware, `krserve(port,
+maxreq)`, `krhandle(...)` pure dispatch, `krtext/krjson/krresp`);
+`korm` query builder + ORM-lite (`kqselect/kqwhere/kqorder/kqlimit/
+kqrun`, `kormtable/korminsert/kormfind/kormall/kormupdate/
+kormdelete/kormcount`; values `?`-bound, identifiers validated).
+Demo: `examples/v71.ksh`, server: `examples/router.ksh`.
 Details: `docs/RUNTIME-KSHANA.md`.
 
 ## Errors (stable codes, `--json-errors` for repair loops)
@@ -197,7 +212,7 @@ catchable with `??{ }:{ }` and always carry a `"stack"` in JSON.
 Warnings: `W201` unused var · `W202` unused function · `W203` missing return ·
 `W204` unreachable · `W205` shadows global.
 
-## Honest limitations (v7.0.0)
+## Honest limitations (v7.1.0)
 
 No classes/class inheritance (embedding + interfaces instead) or
 lambdas. Sockets are TCP/text only (POSIX; Windows stubs return -1 +
@@ -216,8 +231,13 @@ Windows stubs unsupported); `tlsconnect` verifies certs by default
 binding binds TEXT only (`?` placeholders), query rows are tab-joined
 text. Multi-error reporting caps at 20 errors; parse/collect-phase
 errors are still single, and the two compilers may report different
-counts (first error identical). Bigint (`stdlib/kbig.ksh`) has no
-division yet. Coverage is
+counts (first error identical). v7.1 stdlib limits: date/time is
+fixed-offset only (no tz database/DST); TOML/YAML are subsets (no
+multiline strings, anchors, flow maps — see `stdlib/kconf.ksh`
+header); XML has no namespaces/DTD validation and its parser is not
+reentrant; the router is HTTP/1.1 one-request-per-connection,
+Content-Length bodies only, no TLS; ORM columns are TEXT (plus
+integer id) and tab/newline in values cannot round-trip. Coverage is
 statement-line, not branch; profiling is inclusive time (recursion
 accumulates, `exit()` may omit main total). Interface signature match
 is exact types; no conversion between different interfaces. Maps have

@@ -1,0 +1,150 @@
+# korm.ksh — query builder + ORM-lite over SQLite (v7.1.0).
+# Import:  &"stdlib/korm.ksh"          (path relative to your file)
+# Values are ALWAYS bound with ? parameters (sqlexecp/sqlqueryp) —
+# never string-interpolated. Identifiers (table/column names) cannot
+# be bound, so they are validated: [A-Za-z_][A-Za-z0-9_]* only,
+# anything else throws. That pair is the injection story.
+#
+# Query builder:
+#   q:=kqselect("users",["id","name"])   %KQ{sql:s,params:as}
+#   q:=kqwhere(q,"age",">","18")         op whitelist = != < <= > >= LIKE
+#   q:=kqorder(q,"name",false)           q:=kqlimit(q,10)
+#   rows:=kqrun(db,q)                    as, tab-joined rows
+# ORM-lite (all columns TEXT except id INTEGER PRIMARY KEY):
+#   kormtable(db,"users",["name","age"]):b   CREATE TABLE IF NOT EXISTS
+#   korminsert(db,"users",{"name":"kr","age":"20"}):i   new id, -1 err
+#   kormfind(db,"users",1):ms            {} if absent; includes "id"
+#   kormall(db,"users"):ams              kormwhere(db,t,col,val):ams
+#   kormupdate(db,"users",1,{"age":"21"}):b
+#   kormdelete(db,"users",1):b           kormcount(db,"users"):i
+# Column lists come from PRAGMA table_info, so tables created outside
+# korm work too. Values containing tab/newline cannot round-trip
+# through sqlquery's tab-joined rows (inherited limit).
+
+%KQ{sql:s,params:as}
+
+$kqident(name:s):s{
+?|name|==0{thr("korm: empty identifier")}
+?!(alp(name[0])||name[0]=="_"){thr("korm: bad identifier '"+name+"'")}
+@i:1..|name|-1{
+?!(aln(name[i])||name[i]=="_"){thr("korm: bad identifier '"+name+"'")}
+}
+^name
+}
+$kqselect(table:s,cols:as):KQ{
+?|cols|==0{thr("korm: kqselect needs at least one column")}
+checked:as:=[]
+@c:cols{checked<<kqident(c)}
+empty:as:=[]
+^KQ{"select "+jn(checked,",")+" from "+kqident(table),empty}
+}
+$kqwhere(q:KQ,col:s,op:s,val:s):KQ{
+ok:=false
+@o:["=","!=","<","<=",">",">=","LIKE"]{?op==o{ok:=true}}
+?!ok{thr("korm: bad operator '"+op+"'")}
+sep:=" where "
+?has(q.sql," where "){sep:=" and "}
+params:=q.params
+params<<val
+^KQ{q.sql+sep+kqident(col)+" "+op+" ?",params}
+}
+$kqorder(q:KQ,col:s,desc:b):KQ{
+dir:=" asc"
+?desc{dir:=" desc"}
+^KQ{q.sql+" order by "+kqident(col)+dir,q.params}
+}
+$kqlimit(q:KQ,n:i):KQ{
+?n<0{thr("korm: negative limit")}
+^KQ{q.sql+" limit "+ts(n),q.params}
+}
+$kqoffset(q:KQ,n:i):KQ{
+?n<0{thr("korm: negative offset")}
+^KQ{q.sql+" offset "+ts(n),q.params}
+}
+$kqrun(db:i,q:KQ):as{^sqlqueryp(db,q.sql,q.params)}
+# --- ORM-lite -------------------------------------------------------
+$kormcols(db:i,table:s):as{
+rows:=sqlquery(db,"pragma table_info("+kqident(table)+")")
+cols:as:=[]
+@r:rows{
+parts:=sp(r,"\t")
+?|parts|>=2{cols<<parts[1]}
+}
+^cols
+}
+$kormtable(db:i,table:s,cols:as):b{
+defs:as:=["id integer primary key autoincrement"]
+@c:cols{defs<<kqident(c)+" text"}
+^sqlexec(db,"create table if not exists "+kqident(table)+" ("+jn(defs,",")+")")
+}
+$korminsert(db:i,table:s,row:ms):i{
+cols:as:=[]
+marks:as:=[]
+params:as:=[]
+@k:row{
+cols<<kqident(k)
+marks<<"?"
+params<<row[k]
+}
+?|cols|==0{thr("korm: insert of empty row")}
+ok:=sqlexecp(db,"insert into "+kqident(table)+" ("+jn(cols,",")+") values ("+jn(marks,",")+")",params)
+?!ok{^-1}
+ids:=sqlquery(db,"select last_insert_rowid()")
+?|ids|==0{^-1}
+^ti(ids[0])
+}
+$kormrow(cols:as,line:s):ms{
+parts:=sp(line,"\t")
+row:ms:={}
+@i:0..|cols|-1{
+v:=""
+?i<|parts|{v:=parts[i]}
+row[cols[i]]:=v
+}
+^row
+}
+$kormfind(db:i,table:s,id:i):ms{
+cols:=kormcols(db,table)
+empty:ms:={}
+?|cols|==0{^empty}
+rows:=sqlqueryp(db,"select "+jn(cols,",")+" from "+kqident(table)+" where id=?",[ts(id)])
+?|rows|==0{^empty}
+^kormrow(cols,rows[0])
+}
+$kormall(db:i,table:s):ams{
+cols:=kormcols(db,table)
+out:ams:=[]
+?|cols|==0{^out}
+@line:sqlquery(db,"select "+jn(cols,",")+" from "+kqident(table)+" order by id"){
+out<<kormrow(cols,line)
+}
+^out
+}
+$kormwhere(db:i,table:s,col:s,val:s):ams{
+cols:=kormcols(db,table)
+out:ams:=[]
+?|cols|==0{^out}
+@line:sqlqueryp(db,"select "+jn(cols,",")+" from "+kqident(table)+" where "+kqident(col)+"=? order by id",[val]){
+out<<kormrow(cols,line)
+}
+^out
+}
+$kormupdate(db:i,table:s,id:i,row:ms):b{
+sets:as:=[]
+params:as:=[]
+@k:row{
+sets<<kqident(k)+"=?"
+params<<row[k]
+}
+?|sets|==0{thr("korm: update of empty row")}
+params<<ts(id)
+^sqlexecp(db,"update "+kqident(table)+" set "+jn(sets,",")+" where id=?",params)
+}
+$kormdelete(db:i,table:s,id:i):b{
+^sqlexecp(db,"delete from "+kqident(table)+" where id=?",[ts(id)])
+}
+$kormcount(db:i,table:s):i{
+rows:=sqlquery(db,"select count(*) from "+kqident(table))
+?|rows|==0{^-1}
+^ti(rows[0])
+}
