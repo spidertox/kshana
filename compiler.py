@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-VERSION = "4.1.0"
+VERSION = "5.0.0"
 
 KEYWORDS = {
     "kaam": "KAAM", "wapas": "WAPAS", "agar": "AGAR", "warna": "WARNA",
@@ -66,7 +66,9 @@ BUILTINS = {"abs": (1, 1), "min": (2, 2), "max": (2, 2), "sqrt": (1, 1),
             "map": (2, 2), "flt": (2, 2), "red": (3, 3), "idx": (2, 2),
             # v4.1 self-hosting: argv, stderr, char codes/classification
             "args": (0, 0), "err": (1, 1), "ord": (1, 2), "chr": (1, 1),
-            "alp": (1, 1), "dig": (1, 1), "aln": (1, 1), "spc": (1, 1)}
+            "alp": (1, 1), "dig": (1, 1), "aln": (1, 1), "spc": (1, 1),
+            # v5 self-hosting CLI: run a shell command, process id
+            "sys": (1, 1), "pid": (0, 0), "cwd": (0, 0), "env": (1, 1)}
 # Math constants (predefined float names, shadowable): pi, tau, eu.
 CONSTANTS = {"pi": "3.141592653589793", "tau": "6.283185307179586",
              "eu": "2.718281828459045"}
@@ -1435,9 +1437,9 @@ class Analyzer:
             return self.elem_of(arg_t[0]) if arg_t else "unknown"
         if name in ("sp", "args"):
             return "as"
-        if name in ("jn", "rd", "ts", "chr"):
+        if name in ("jn", "rd", "ts", "chr", "cwd", "env"):
             return "string"
-        if name in ("rdi", "ti", "len", "ord"):
+        if name in ("rdi", "ti", "len", "ord", "sys", "pid"):
             return "int"
         if name == "tf":
             return "float"
@@ -1660,6 +1662,10 @@ class Analyzer:
             need(arg_t[0] in ("int", "bool"), "chr(int code) chahiye")
         elif name in ("alp", "dig", "aln", "spc"):
             need(arg_t[0] in ("string", "int", "bool"), f"{name}(char string ya code) chahiye")
+        elif name == "sys":
+            need(arg_t == ["string"], "sys(command string) chahiye")
+        elif name == "env":
+            need(arg_t == ["string"], "env(name) chahiye")
         elif name in ("map", "flt", "red"):
             self._check_higher_order(expr, scope, arg_t)
 
@@ -1961,35 +1967,33 @@ class CodeGen:
         # at process exit (atexit in main).  No per-object free during the
         # run -- deliberate for agent-sized programs; OOM is a structured
         # R102 error instead of a NULL dereference.
-        e("static void **kshana_arena = NULL; static size_t kshana_arena_len = 0;"
-          " static size_t kshana_arena_cap = 0;")
-        e("static void kshana_oom(void) {")
-        e('fprintf(stderr, "{\\\"ok\\\":false,\\\"error\\\":{\\\"code\\\":\\\"R102\\\",'
-          '\\\"message\\\":\\\"out of memory\\\"}}\\n");', 1)
-        e("exit(1);", 1)
-        e("}")
-        e("static void kshana_arena_track(void *ptr) {")
-        e("if (kshana_arena_len == kshana_arena_cap) {", 1)
-        e("kshana_arena_cap = kshana_arena_cap ? kshana_arena_cap * 2 : 256;", 2)
-        e("kshana_arena = (void **)realloc(kshana_arena,"
-          " sizeof(void *) * kshana_arena_cap);", 2)
-        e("if (!kshana_arena) kshana_oom(); }", 2)
-        e("kshana_arena[kshana_arena_len++] = ptr;", 1)
-        e("}")
-        e("static void *kshana_alloc(size_t n) {")
-        e("void *ptr = malloc(n ? n : 1); if (!ptr) kshana_oom();", 1)
-        e("kshana_arena_track(ptr); return ptr;", 1)
-        e("}")
-        e("static void *kshana_realloc(void *old, size_t n) {")
-        e("void *ptr = realloc(old, n ? n : 1); if (!ptr) kshana_oom();", 1)
-        e("for (size_t k = 0; k < kshana_arena_len; k++)"
-          " if (kshana_arena[k] == old) { kshana_arena[k] = ptr; return ptr; }", 1)
-        e("kshana_arena_track(ptr); return ptr;", 1)
-        e("}")
-        e("static void kshana_arena_free(void) {")
-        e("for (size_t k = 0; k < kshana_arena_len; k++) free(kshana_arena[k]);", 1)
-        e("free(kshana_arena); kshana_arena = NULL; kshana_arena_len = 0;", 1)
-        e("}")
+        e('static char *kshana_chunk = NULL; static size_t kshana_chunk_left = 0;')
+        e('static void **kshana_chunks = NULL; static size_t kshana_nchunks = 0; static size_t kshana_chunks_cap = 0;')
+        e('static void kshana_oom(void) {')
+        e('fprintf(stderr, "{\\"ok\\":false,\\"error\\":{\\"code\\":\\"R102\\",\\"message\\":\\"out of memory\\"}}\\n");', 1)
+        e('exit(1);', 1)
+        e('}')
+        e('static void *kshana_alloc(size_t n) {')
+        e('size_t need = ((n ? n : 1) + 31) & ~(size_t)15;', 1)
+        e('if (need > kshana_chunk_left) {', 1)
+        e('size_t cs = need > 1048576 ? need : 1048576;', 2)
+        e('kshana_chunk = (char *)malloc(cs); if (!kshana_chunk) kshana_oom();', 2)
+        e('if (kshana_nchunks == kshana_chunks_cap) { kshana_chunks_cap = kshana_chunks_cap ? kshana_chunks_cap * 2 : 64; kshana_chunks = (void **)realloc(kshana_chunks, sizeof(void *) * kshana_chunks_cap); if (!kshana_chunks) kshana_oom(); }', 2)
+        e('kshana_chunks[kshana_nchunks++] = kshana_chunk; kshana_chunk_left = cs;', 2)
+        e('}', 1)
+        e('char *raw = kshana_chunk; kshana_chunk += need; kshana_chunk_left -= need;', 1)
+        e('*(size_t *)raw = n; return raw + 16;', 1)
+        e('}')
+        e('static void *kshana_realloc(void *old, size_t n) {')
+        e('if (!old) return kshana_alloc(n);', 1)
+        e('size_t oldn = *(size_t *)((char *)old - 16);', 1)
+        e('void *ptr = kshana_alloc(n);', 1)
+        e('memcpy(ptr, old, oldn < n ? oldn : n); return ptr;', 1)
+        e('}')
+        e('static void kshana_arena_free(void) {')
+        e('for (size_t k = 0; k < kshana_nchunks; k++) free(kshana_chunks[k]);', 1)
+        e('free(kshana_chunks); kshana_chunks = NULL; kshana_nchunks = 0; kshana_chunk = NULL; kshana_chunk_left = 0;', 1)
+        e('}')
         e("static void kshana_oob(long long idx, long long len, int line) {")
         e('fprintf(stderr, "{\\"ok\\":false,\\"error\\":{\\"code\\":\\"R101\\",'
           '\\"message\\":\\"index %lld out of bounds (length %lld)\\",\\"line\\":%d}}\\n",'
@@ -2260,6 +2264,14 @@ class CodeGen:
         e("static int kshana_dig(long long c) { return c >= '0' && c <= '9'; }")
         e("static int kshana_aln(long long c) { return kshana_alp(c) || kshana_dig(c); }")
         e("static int kshana_spc(long long c) { return c == ' ' || c == '\\t' || c == '\\n' || c == '\\r'; }")
+        e("static long long kshana_sys(const char *cmd) { int r = system(cmd);"
+          " if (r == -1) return -1; if (WIFEXITED(r)) return WEXITSTATUS(r);"
+          " return 128 + WTERMSIG(r); }")
+        e("static long long kshana_pid(void) { return (long long)getpid(); }")
+        e("static const char *kshana_cwd(void) { char *b = (char *)kshana_alloc(4096);"
+          " return getcwd(b, 4096) ? b : \"\"; }")
+        e("static const char *kshana_env(const char *n) { const char *v = getenv(n);"
+          " return v ? v : \"\"; }")
         # v4 file I/O: error-as-value.  fr -> "" + fe() message on error;
         # fw/fa -> bool; fe() returns "" when the last file op succeeded.
         e('static const char *kshana_file_err = "";')
@@ -2301,6 +2313,8 @@ class CodeGen:
         self.emit("#include <string.h>")
         self.emit("#include <math.h>")
         self.emit("#include <stdarg.h>")
+        self.emit("#include <unistd.h>")
+        self.emit("#include <sys/wait.h>")
         self.emit()
         self.emit("static void *kshana_alloc(size_t n);")
         self.emit("static void *kshana_realloc(void *old, size_t n);")
@@ -2887,6 +2901,14 @@ class CodeGen:
             return "kshana_fe()"
         if name == "args":
             return "kshana_args()"
+        if name == "sys":
+            return f"kshana_sys({args[0]})"
+        if name == "pid":
+            return "kshana_pid()"
+        if name == "cwd":
+            return "kshana_cwd()"
+        if name == "env":
+            return f"kshana_env({args[0]})"
         if name == "err":
             return f"kshana_err({args[0]})"
         if name == "ord":

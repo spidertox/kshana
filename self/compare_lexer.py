@@ -18,6 +18,7 @@ def py_tokens(path):
         v = "" if t.value is None else str(t.value)
         if t.kind == "NUMBER" and isinstance(t.value, float):
             v = format(t.value, ".15g")
+            if not any(ch in v for ch in ".eE"): v += ".0"
         out.append(f"{t.kind}|{esc(v)}|{t.line}|{t.col}")
     return out
 

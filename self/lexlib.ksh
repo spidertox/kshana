@@ -52,7 +52,10 @@ isf:=false
 m:=j+1;?(m<n)&&((line[m]=="+")||(line[m]=="-")){m+=1}
 ?(m<n)&&dig(line[m]){isf:=true;j:=m;~j<n&&dig(line[j]){j+=1}}}
 txt:=rep(line[i:j],"_","")
-?isf{emit("NUMBER",ts(tf(txt)),ln,cl)}:{emit("NUMBER",ts(ti(txt)),ln,cl)}
+?isf{
+fv:=ts(tf(txt))
+?!has(fv,".")&&!has(fv,"e")&&!has(fv,"E"){fv+=".0"}
+emit("NUMBER",fv,ln,cl)}:{emit("NUMBER",ts(ti(txt)),ln,cl)}
 i:=j;~~}
 ?(c=="\"")||(c=="'"){
 q:=c;j:=i+1;buf:="";closed:=false

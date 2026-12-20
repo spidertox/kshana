@@ -90,7 +90,8 @@ tasks:=[Task{"design",true,30},Task{"code",false,90}]
 | `fr fw fa fx fe` | file read/write/append/exists/error | `up lo tr has rep pre suf` | string ops |
 | `pi tau eu` | math constants | `--strict` | warnings become errors |
 | `*name` | writable global declaration | `args() err(s)` | argv / stderr |
-| `ord chr alp dig aln spc` | char codes + classification | `self/` | self-hosting Stage 1 (lexer + expr parser) |
+| `ord chr alp dig aln spc` | char codes + classification | `sys pid cwd env` | process / environment |
+| `self/` | **compiler written in KSHANA (v5)** | `self/bootstrap.sh` | fixpoint test |
 
 Legacy keyword syntax (Hinglish, English, and Unicode aliases) still
 compiles for backward compatibility, but it is non-canonical; `kshana fmt`
@@ -181,12 +182,16 @@ python3 tests-symbol/run_tests.py        # 20 canonical tests (structs, match, m
 python3 tests-symbol/run_fmt_tests.py    # 28 formatter idempotence checks
 python3 self/compare_lexer.py            # KSHANA lexer vs Python lexer, token-for-token
 python3 self/compare_expr.py             # KSHANA expression parser vs Python parser
+python3 self/compare_ast.py             # KSHANA parser vs Python parser, AST-for-AST
+self/bootstrap.sh                        # fixpoint: KSHANA compiler compiles itself
+python3 self/run_self_tests.py /tmp/kshana-stage1  # all suites under the self-compiler
 python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle checks
 ```
 
 Every test program is compiled to a native binary and verified against its
-expected output. Latest run: **8/8, 20/20, 28/28, 8/8, lexer 46/46 files token-identical,
-expression parser 23/23 AST-identical**.
+expected output. Latest run (v5.0.0): **8/8, 20/20, 28/28, 8/8, lexer 52/52
+files token-identical, expression parser 23/23, full parser 52/52 AST-identical,
+emit-c byte-identical 47/47, fixpoint identical, 80/80 under the self-compiler**.
 
 ## Limitations
 
@@ -207,13 +212,15 @@ Stated plainly:
 2. LLVM backend (direct LLVM IR instead of C)
 3. MCP server so agents can call the compiler as a structured tool
 4. Package manager; KSHANA playground inside the Intelli AI app
-5. Self-hosting: Stage 1 done (lexer + expression parser in KSHANA,
-   verified against the Python compiler) — see [SELF-HOSTING.md](SELF-HOSTING.md)
+5. Self-hosting: **done in v5.0.0** — the whole compiler (lexer, parser,
+   analyzer, codegen, formatter, CLI) is written in KSHANA and passes the
+   bootstrap fixpoint test; `compiler.py` is the seed/reference —
+   see [SELF-HOSTING.md](SELF-HOSTING.md)
 
 ## Repository layout
 
 ```
-compiler.py               the compiler (lexer + parser + analyzer + codegen + CLI)
+compiler.py               bootstrap seed / reference compiler (Python)
 kshana                    CLI launcher (./kshana run file.ksh)
 logo.svg / logo-light.svg project logo (dark / light)
 examples/                 example programs
@@ -223,7 +230,7 @@ bench/                    runtime and token benchmarks
 SPEC.md                   language specification (grammar + semantics)
 DESIGN-AI.md              design rationale and research
 SELF-HOSTING.md           self-hosting stages, gaps, verification
-self/                     compiler parts written in KSHANA (lexer, expr parser)
+self/                     the compiler written in KSHANA (cli.ksh + libraries, bootstrap.sh)
 prototype_transpiler.py   the first prototype, kept for history; do not use
 ```
 

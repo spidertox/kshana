@@ -1,4 +1,4 @@
-# Kshana Language Specification v4
+# Kshana Language Specification v5
 
 **KSHANA is a programming language designed exclusively for AI coding agents.**
 Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):
@@ -9,6 +9,7 @@ array types `ai af as ab`, `[1,2]` literal, `a[i]`/`a[lo:hi]` index/slice,
 `|a|` length, `a<<v` push, `@x:a{}` for-each, input `rd()/rdi()/rdf()/eof()`,
 builtins `abs min max sqrt pow floor ceil sort rev sum pop sp jn ti tf ts`,
 self-hosting builtins `args() err(s) ord(s[,i]) chr(c) alp dig aln spc`,
+process builtins `sys(cmd):i pid():i cwd():s env(name):s` (v5),
 `*name,...` writable-global declaration inside functions.
 `kshana fmt` rewrites any alias form into this canonical form.
 Hinglish/English/Unicode forms below are backward-compatible aliases for
@@ -243,3 +244,23 @@ unused function, `W203` missing return on some path, `W204` unreachable
 statement, `W205` local shadows global. `kshana check --json` includes a
 `warnings` array; `--strict` (check/build/run) turns warnings into a
 failing exit code.
+
+## 7. v5 additions — self-hosting complete
+
+The compiler is written in KSHANA (`self/cli.ksh` + `self/lexlib.ksh`,
+`astlib.ksh`, `analyze.ksh`, `codegen.ksh`, `fmtlib.ksh`) and passes
+the bootstrap fixpoint test (`self/bootstrap.sh`): it compiles its own
+source to C byte-identical to the Python seed compiler, and the
+resulting binary compiles the same source again to identical C.
+
+New builtins:
+
+| Builtin | Meaning |
+|---|---|
+| `sys(cmd)` | run shell command -> normalized exit code (128+signal) |
+| `pid()` | process id -> int |
+| `cwd()` | current working directory -> string (`""` on error) |
+| `env(name)` | environment variable -> string (`""` if unset) |
+
+The runtime arena is a bump allocator over 1MB chunks; allocations are
+freed at process exit.

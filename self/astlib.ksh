@@ -1,0 +1,488 @@
+# KSHANA self-hosting Stage 2: statement parser in KSHANA.
+# Node-pool AST: parallel arrays, first-child/next-sibling links.
+# Requires lexlib.ksh imported before this file.
+nk:as:=[]
+nv:as:=[]
+naux:as:=[]
+naux2:as:=[]
+nl:ai:=[]
+nc:ai:=[]
+nkid:ai:=[]
+nnext:ai:=[]
+ptoks:aTok:=[]
+ppos:i:=0
+pfailed:b:=false
+perrmsg:s:=""
+perrline:i:=0
+perrcol:i:=0
+$mk(kind:s,val:s,aux:s,aux2:s,line:i,col:i):i{
+*nk,nv,naux,naux2,nl,nc,nkid,nnext
+nk<<kind;nv<<val;naux<<aux;naux2<<aux2;nl<<line;nc<<col;nkid<<-1;nnext<<-1
+^|nk|-1
+}
+$addkid(p:i,c:i){
+?c<0{^}
+?nkid[p]==-1{nkid[p]:=c;^}
+x:=nkid[p]
+~nnext[x]!=-1{x:=nnext[x]}
+nnext[x]:=c
+}
+$nkids(p:i):i{
+n:=0;c:=nkid[p]
+~c!=-1{n+=1;c:=nnext[c]}
+^n
+}
+$kidat(p:i,ix:i):i{
+c:=nkid[p];k:=0
+~c!=-1{?k==ix{^c};k+=1;c:=nnext[c]}
+^-1
+}
+$pcur():Tok{^ptoks[min(ppos,|ptoks|-1)]}
+$ppeek(ahead:i):Tok{^ptoks[min(ppos+ahead,|ptoks|-1)]}
+$pkind():s{^pcur().kind}
+$padv():Tok{*ppos;t:=pcur();?ppos<|ptoks|-1{ppos+=1};^t}
+$perr(msg:s,t:Tok){
+*pfailed,perrmsg,perrline,perrcol
+?!pfailed{perrmsg:=msg;perrline:=t.line;perrcol:=t.col}
+pfailed:=true
+}
+$pdescribe(t:Tok):s{
+?t.kind=="EOF"{^"file ka ant (end of file)"}
+?t.kind=="NEWLINE"{^"nayi line"}
+?t.kind=="INDENT"{^"indent"}
+?t.kind=="DEDENT"{^"dedent"}
+^"'"+t.val+"'"
+}
+$pexpect(kind:s,what:s):Tok{
+?pkind()!=kind{
+w:=what;?w==""{w:="'"+kind+"'"}
+perr(w+" expected tha, lekin "+pdescribe(pcur())+" mila",pcur())
+^Tok{kind,"",pcur().line,pcur().col}
+}
+^padv()
+}
+$pmatch(kind:s):b{?pkind()==kind{padv();^true}^false}
+$pskipnl(){~(pkind()=="NEWLINE")||(pkind()==";"){padv()}}
+$pendstmt(){
+?(pkind()=="NEWLINE")||(pkind()==";"){padv();^}
+?(pkind()!="EOF")&&(pkind()!="DEDENT")&&(pkind()!="}"){
+perr("statement ke baad nayi line expected thi, lekin "+pdescribe(pcur())+" mila",pcur())}
+}
+$istypename(w:s):b{
+?w==""{^false}
+c:=ord(w,0)
+?has(" int float string bool void i f s b v ai af as ab "," "+w+" "){^true}
+?(c>=65)&&(c<=90){^true}
+?(c==97)&&(|w|>=2)&&(ord(w,1)>=65)&&(ord(w,1)<=90){^true}
+^false
+}
+$normtype(w:s):s{
+?w=="i"{^"int"}?w=="f"{^"float"}?w=="s"{^"string"}?w=="b"{^"bool"}?w=="v"{^"void"}
+^w
+}
+$parsetype(what:s):s{
+t:=pexpect("NAME",what)
+ann:=normtype(t.val)
+ok:=has(" int float string bool void ai af as ab "," "+ann+" ")||istypename(t.val)
+?!ok{perr("unknown type '"+t.val+"'; i/f/s/b/ai/af/as/ab ya StructName use karo",t)}
+^ann
+}
+$parseblock():i{
+t:=pcur()
+?pkind()=="{"{
+padv();b:=mk("Block","","","",t.line,t.col);pskipnl()
+~(pkind()!="}")&&(pkind()!="EOF")&&!pfailed{addkid(b,parsestmt(false));pskipnl()}
+pexpect("}","block ke ant mein '}'")
+?nkids(b)==0{perr("block khaali hai",pcur())}
+^b
+}
+?pkind()=="NEWLINE"{
+padv();pexpect("INDENT","block ke liye indent (4 spaces)")
+b:=mk("Block","","","",t.line,t.col);pskipnl()
+~(pkind()!="DEDENT")&&(pkind()!="EOF")&&!pfailed{addkid(b,parsestmt(false));pskipnl()}
+pexpect("DEDENT","")
+?nkids(b)==0{perr("block khaali hai",pcur())}
+^b
+}
+b:=mk("Block","","","",t.line,t.col);addkid(b,parsestmt(false));^b
+}
+$parseassign():i{
+nt:=pexpect("NAME","")
+ann:=""
+?pmatch(":"){
+ann:=parsetype("type ka naam (i/f/s/b ya StructName)")
+?ann=="void"{perr("variable ka type void nahi ho sakta",nt)}
+}
+op:=pcur()
+?!has(" = += -= *= /= %= "," "+op.kind+" "){perr("assignment mein '=' expected tha",op)}
+padv()
+?(ann!="")&&(op.kind!="="){perr("type annotation sirf pehle assignment '=' ke saath hoti hai",op)}
+v:=parseexpr();pendstmt()
+n:=mk("Assign",nt.val,op.kind,ann,nt.line,nt.col);addkid(n,v);^n
+}
+$parsefunc():i{
+tok:=pexpect("KAAM","")
+name:=pexpect("NAME","kaam ke baad function ka naam")
+pexpect("(","function naam ke baad '('")
+params:ai:=[]
+?pkind()!=")"{
+~true{
+p:=pexpect("NAME","parameter ka naam");ann:=""
+?pmatch(":"){ann:=parsetype("parameter type");?ann=="void"{perr("parameter ka type void nahi ho sakta",p)}}
+params<<mk("Param",p.val,ann,"",p.line,p.col)
+?!pmatch(","){!!}
+}
+}
+pexpect(")","parameters ke baad ')'")
+rann:=""
+?(pkind()=="->")||(pkind()=="ARROW"){padv();rann:=parsetype("return type")}
+?(rann=="")&&(pkind()==":")&&(ppeek(1).kind=="NAME")&&istypename(ppeek(1).val)&&(ppeek(2).kind=="{"){
+padv();rann:=parsetype("return type")}
+?pkind()!="{"{pexpect(":","$/kaam definition ke baad '{' ya ':'")}
+body:=parseblock()
+n:=mk("FuncDef",name.val,rann,ts(|params|),tok.line,tok.col)
+@pp:params{addkid(n,pp)}
+c:=nkid[body];~c!=-1{nx:=nnext[c];nnext[c]:=-1;addkid(n,c);c:=nx}
+^n
+}
+$parsestruct():i{
+tok:=pexpect("%","")
+nt:=pexpect("NAME","% ke baad StructName (Capital se shuru)")
+?(|nt.val|==0)||(ord(nt.val,0)<65)||(ord(nt.val,0)>90){perr("struct ka naam Capital letter se shuru hona chahiye",nt)}
+pexpect("{","struct naam ke baad '{field:type,...}'")
+n:=mk("StructDef",nt.val,"","",tok.line,tok.col)
+~pkind()!="}"{
+f:=pexpect("NAME","field ka naam")
+pexpect(":","field naam ke baad ':type'")
+addkid(n,mk("FieldDef",f.val,parsetype("field type"),"",f.line,f.col))
+?!pmatch(","){!!}
+}
+pexpect("}","struct definition ke ant mein '}'")
+?nkids(n)==0{perr("struct mein kam se kam ek field chahiye",tok)}
+pskipnl()
+^n
+}
+$parsepattern():i{
+t:=pcur()
+?t.kind=="-"{
+padv();num:=pexpect("NUMBER","match pattern literal")
+ty:="int";?has(num.val,".")||has(num.val,"e")||has(num.val,"E"){ty:="float"}
+^mk("Literal","-"+num.val,ty,"",t.line,t.col)
+}
+?t.kind=="NUMBER"{
+padv();ty:="int";?has(t.val,".")||has(t.val,"e")||has(t.val,"E"){ty:="float"}
+^mk("Literal",t.val,ty,"",t.line,t.col)
+}
+?t.kind=="STRING"{padv();^mk("Literal",t.val,"string","",t.line,t.col)}
+?(t.kind=="SACH")||(t.kind=="JHOOTH"){
+padv();v:="false";?t.kind=="SACH"{v:="true"}
+^mk("Literal",v,"bool","",t.line,t.col)
+}
+perr("match pattern sirf literal hota hai (number/string/true/false)",t)
+^mk("Literal","0","int","",t.line,t.col)
+}
+$parsematch():i{
+tok:=pexpect("MATCH","")
+subj:=parseexpr()
+pexpect("{","match subject ke baad '{'")
+n:=mk("Match","","","",tok.line,tok.col);addkid(n,subj)
+pskipnl();ncases:=0
+~(pkind()!="}")&&(pkind()!="EOF")&&!pfailed{
+?pkind()==":"{
+padv();c:=mk("Case","","default","",tok.line,tok.col)
+addkid(c,parseblock());addkid(n,c);ncases+=1
+}:{
+c:=mk("Case","","","",pcur().line,pcur().col)
+addkid(c,parsepattern())
+~pmatch(","){addkid(c,parsepattern())}
+addkid(c,parseblock());addkid(n,c);ncases+=1
+}
+pskipnl()
+}
+pexpect("}","match ke ant mein '}'")
+?ncases==0{perr("match khaali hai",tok)}
+^n
+}
+$parseif():i{
+tok:=pexpect("AGAR","")
+cond:=parseexpr()
+?pkind()!="{"{pexpect(":","?/agar condition ke baad '{' ya ':'")}
+thenb:=parseblock()
+n:=mk("If","","","",tok.line,tok.col);addkid(n,cond);addkid(n,thenb)
+save:=ppos;pskipnl()
+?pkind()==":"{
+padv()
+?pkind()=="AGAR"{
+eb:=mk("Block","","","",tok.line,tok.col);addkid(eb,parseif());addkid(n,eb)
+}:?pkind()=="{"{addkid(n,parseblock())}:{
+eb:=mk("Block","","","",tok.line,tok.col);addkid(eb,parsestmt(false));addkid(n,eb)}
+}:?pkind()=="WARNA"{
+padv()
+?pkind()=="AGAR"{
+eb:=mk("Block","","","",tok.line,tok.col);addkid(eb,parseif());addkid(n,eb)
+}:{
+?pkind()!="{"{pexpect(":","warna ke baad ':'")}
+addkid(n,parseblock())}
+}:{
+*ppos;ppos:=save
+}
+^n
+}
+$parsefor():i{
+tok:=pexpect("DOHRAO","")
+var:=pexpect("NAME","@/dohrao ke baad variable ka naam")
+?(pkind()=="IN")||(pkind()==":"){padv()}:{perr("@ variable ke baad ':' (canonical @i:1..10) ya 'in' expected tha",pcur())}
+start:=parseadd()
+?pkind()!=".."{
+?pkind()!="{"{perr("@ range mein '..' (1..10) ya for-each mein array/string ke baad '{' expected tha",pcur())}
+n:=mk("ForEach",var.val,"","",tok.line,tok.col);addkid(n,start);addkid(n,parseblock());^n
+}
+pexpect("..","range mein '..' (jaise 1..10)")
+end:=parseadd();step:=-1
+?pmatch("KADAM"){step:=parseexpr()}:?pkind()==";"{
+save:=ppos;sf:=pfailed;padv()
+cand:=parseadd()
+?!pfailed&&(pkind()=="{"){step:=cand}:{
+*ppos,pfailed;ppos:=save;pfailed:=sf}
+}
+?pkind()!="{"{pexpect(":","dohrao range ke baad '{' ya ':'")}
+sf2:="";?step!=-1{sf2:="1"}
+n:=mk("ForRange",var.val,"",sf2,tok.line,tok.col)
+addkid(n,start);addkid(n,end);?step!=-1{addkid(n,step)}
+addkid(n,parseblock());^n
+}
+$parsestmt(top:b):i{
+tok:=pcur()
+?tok.kind=="%"{
+?!top{perr("struct definition sirf file ke top level par hoti hai",tok)}
+^parsestruct()
+}
+?tok.kind=="IMPORT"{
+?!top{perr("import sirf file ke top level par hota hai",tok)}
+padv();pt:=pexpect("STRING","import ke baad \"path.ksh\"");pendstmt()
+^mk("Import",pt.val,"","",tok.line,tok.col)
+}
+?tok.kind=="*"{
+?top{perr("*global declaration sirf function ke andar hoti hai",tok)}
+padv();n:=mk("GlobalDecl","","","",tok.line,tok.col)
+t:=pexpect("NAME","* ke baad global ka naam");addkid(n,mk("Name",t.val,"","",t.line,t.col))
+~pmatch(","){t:=pexpect("NAME","* ke baad global ka naam");addkid(n,mk("Name",t.val,"","",t.line,t.col))}
+pendstmt();^n
+}
+?tok.kind=="MATCH"{^parsematch()}
+?tok.kind=="KAAM"{
+?!top{perr("kaam (function) sirf file ke top level par ban sakta hai",tok)}
+^parsefunc()
+}
+?tok.kind=="AGAR"{^parseif()}
+?tok.kind=="JABTAK"{
+padv();cond:=parseexpr()
+?pkind()!="{"{pexpect(":","jabtak condition ke baad '{' ya ':'")}
+n:=mk("While","","","",tok.line,tok.col);addkid(n,cond);addkid(n,parseblock());^n
+}
+?tok.kind=="DOHRAO"{^parsefor()}
+?(tok.kind=="!")||(tok.kind=="BOLO"){
+padv();n:=mk("Print","","","",tok.line,tok.col)
+?!has(" NEWLINE EOF DEDENT ; } "," "+pkind()+" "){
+addkid(n,parseexpr())
+~pmatch(","){addkid(n,parseexpr())}
+}
+pendstmt();^n
+}
+?(tok.kind=="ARROW")||(tok.kind=="->")||(tok.kind=="WAPAS"){
+padv();n:=mk("Return","","","",tok.line,tok.col)
+?!has(" NEWLINE EOF DEDENT ; } "," "+pkind()+" "){addkid(n,parseexpr())}
+pendstmt();^n
+}
+?tok.kind=="EXIT"{
+padv();n:=mk("Exit","","","",tok.line,tok.col)
+?!has(" NEWLINE EOF DEDENT ; } "," "+pkind()+" "){addkid(n,parseexpr())}
+pendstmt();^n
+}
+?tok.kind=="ROKO"{padv();pendstmt();^mk("Break","","","",tok.line,tok.col)}
+?tok.kind=="JAARI"{padv();pendstmt();^mk("Continue","","","",tok.line,tok.col)}
+?(tok.kind=="NAME")&&has(" ++ -- "," "+ppeek(1).kind+" "){
+padv();op:=padv().kind;pendstmt()
+ao:="+=";?op=="--"{ao:="-="}
+n:=mk("Assign",tok.val,ao,"",tok.line,tok.col)
+addkid(n,mk("Literal","1","int","",tok.line,tok.col));^n
+}
+?(tok.kind=="NAME")&&(ppeek(1).kind=="<<"){
+padv();padv();v:=parseexpr();pendstmt()
+n:=mk("PushStmt","","","",tok.line,tok.col)
+addkid(n,mk("Name",tok.val,"","",tok.line,tok.col));addkid(n,v);^n
+}
+?(tok.kind=="NAME")&&(ppeek(1).kind=="."){
+save:=ppos
+target:=mk("Name",tok.val,"","",tok.line,tok.col);padv()
+~(pkind()==".")&&(ppeek(1).kind=="NAME"){
+padv();f:=padv()
+fnode:=mk("Field",f.val,"","",f.line,f.col);addkid(fnode,target);target:=fnode
+}
+?has(" = += -= *= /= %= ++ -- "," "+pkind()+" "){
+op:=padv().kind
+?has(" ++ -- "," "+op+" "){
+v:=mk("Literal","1","int","",tok.line,tok.col)
+ao:="+=";?op=="--"{ao:="-="};op:=ao
+}:{v:=parseexpr()}
+pendstmt()
+n:=mk("FieldAssign","",op,"",tok.line,tok.col);addkid(n,target);addkid(n,v);^n
+}
+*ppos;ppos:=save
+}
+?(tok.kind=="NAME")&&(ppeek(1).kind=="["){
+save:=ppos;sf:=pfailed
+padv();padv();ix:=parseexpr()
+?!pfailed&&(pkind()=="]")&&has(" = += -= *= /= %= ++ -- "," "+ppeek(1).kind+" "){
+padv();op:=padv().kind
+?has(" ++ -- "," "+op+" "){
+v:=mk("Literal","1","int","",tok.line,tok.col)
+ao:="+=";?op=="--"{ao:="-="};op:=ao
+}:{v:=parseexpr()}
+pendstmt()
+n:=mk("IndexAssign","",op,"",tok.line,tok.col)
+addkid(n,mk("Name",tok.val,"","",tok.line,tok.col));addkid(n,ix);addkid(n,v);^n
+}
+*ppos,pfailed;ppos:=save;pfailed:=sf
+}
+?tok.kind=="NAME"{
+nxt:=ppeek(1)
+?has(" = += -= *= /= %= "," "+nxt.kind+" ")||((nxt.kind==":")&&(ppeek(2).kind=="NAME")&&istypename(ppeek(2).val)){
+^parseassign()
+}
+}
+e:=parseexpr();pendstmt()
+n:=mk("ExprStmt","","","",tok.line,tok.col);addkid(n,e);^n
+}
+$parseexpr():i{^parseor()}
+$binlevel(sub:s,ops:as,vals:as):i{
+^0
+}
+$parseor():i{
+l:=parseand()
+~pkind()=="YA"{op:=padv();r:=parseand();n:=mk("BinOp","||","","",op.line,op.col);addkid(n,l);addkid(n,r);l:=n}
+^l
+}
+$parseand():i{
+l:=parseeq()
+~pkind()=="AUR"{op:=padv();r:=parseeq();n:=mk("BinOp","&&","","",op.line,op.col);addkid(n,l);addkid(n,r);l:=n}
+^l
+}
+$parseeq():i{
+l:=parsecmp()
+~(pkind()=="==")||(pkind()=="!="){op:=padv();r:=parsecmp();n:=mk("BinOp",op.kind,"","",op.line,op.col);addkid(n,l);addkid(n,r);l:=n}
+^l
+}
+$parsecmp():i{
+l:=parseadd()
+~has(" < <= > >= "," "+pkind()+" "){op:=padv();r:=parseadd();n:=mk("BinOp",op.kind,"","",op.line,op.col);addkid(n,l);addkid(n,r);l:=n}
+^l
+}
+$parseadd():i{
+l:=parsemul()
+~(pkind()=="+")||(pkind()=="-"){op:=padv();r:=parsemul();n:=mk("BinOp",op.kind,"","",op.line,op.col);addkid(n,l);addkid(n,r);l:=n}
+^l
+}
+$parsemul():i{
+l:=parseunary()
+~has(" * / % "," "+pkind()+" "){op:=padv();r:=parseunary();n:=mk("BinOp",op.kind,"","",op.line,op.col);addkid(n,l);addkid(n,r);l:=n}
+^l
+}
+$parseunary():i{
+t:=pcur()
+?(t.kind=="-")||(t.kind=="NAHI")||(t.kind=="!"){
+padv();op:="!";?t.kind=="-"{op:="-"}
+n:=mk("UnaryOp",op,"","",t.line,t.col);addkid(n,parseunary());^n
+}
+^parseatom()
+}
+$parseargs(close:s,parent:i){
+?pkind()!=close{
+addkid(parent,parseexpr())
+~pmatch(","){?pkind()==close{!!};addkid(parent,parseexpr())}
+}
+pexpect(close,"")
+}
+$postfix(e:i):i{
+~true{
+?(pkind()==".")&&(ppeek(1).kind=="NAME"){
+padv();f:=padv()
+fnode:=mk("Field",f.val,"","",f.line,f.col);addkid(fnode,e);e:=fnode;~~
+}
+?pkind()!="["{^e}
+br:=padv();loix:=-1;hiix:=-1;isslice:=false
+?pkind()!=":"{loix:=parseexpr()}
+?pmatch(":"){isslice:=true;?pkind()!="]"{hiix:=parseexpr()}}
+pexpect("]","index ke baad ']'")
+?isslice{
+lf:="0";hf:="0";?loix!=-1{lf:="1"};?hiix!=-1{hf:="1"}
+n:=mk("Slice","",lf+" "+hf,"",br.line,br.col);addkid(n,e)
+?loix!=-1{addkid(n,loix)};?hiix!=-1{addkid(n,hiix)};e:=n
+}:{
+n:=mk("Index","","","",br.line,br.col);addkid(n,e);addkid(n,loix);e:=n
+}
+}
+^e
+}
+$parseatom():i{
+t:=pcur()
+?t.kind=="NUMBER"{
+padv();ty:="int";?has(t.val,".")||has(t.val,"e")||has(t.val,"E"){ty:="float"}
+^postfix(mk("Literal",t.val,ty,"",t.line,t.col))
+}
+?t.kind=="STRING"{padv();^postfix(mk("Literal",t.val,"string","",t.line,t.col))}
+?(t.kind=="SACH")||(t.kind=="JHOOTH"){
+padv();v:="false";?t.kind=="SACH"{v:="true"}
+^postfix(mk("Literal",v,"bool","",t.line,t.col))
+}
+?t.kind=="("{padv();e:=parseexpr();pexpect(")","')'");^postfix(e)}
+?t.kind=="["{
+padv();n:=mk("ArrayLit","","","",t.line,t.col);parseargs("]",n);^postfix(n)
+}
+?t.kind=="|"{
+padv();e:=parseexpr();pexpect("|","length ke ant mein '|' (|a|)")
+n:=mk("Length","","","",t.line,t.col);addkid(n,e);^postfix(n)
+}
+?t.kind=="NAME"{
+padv()
+?(|t.val|>0)&&(ord(t.val,0)>=65)&&(ord(t.val,0)<=90)&&(pkind()=="{"){
+padv();n:=mk("StructLit",t.val,"","",t.line,t.col);parseargs("}",n);^postfix(n)
+}
+?pmatch("("){
+n:=mk("Call",t.val,"","",t.line,t.col);parseargs(")",n);^postfix(n)
+}
+^postfix(mk("Name",t.val,"","",t.line,t.col))
+}
+perr("expression expected tha, lekin "+pdescribe(t)+" mila",t)
+padv()
+^mk("Literal","0","int","",t.line,t.col)
+}
+$parseprog(src:s):i{
+*nk,nv,naux,naux2,nl,nc,nkid,nnext
+nk:=[];nv:=[];naux:=[];naux2:=[];nl:=[];nc:=[];nkid:=[];nnext:=[]
+^parseprogkeep(src)
+}
+$parseprogkeep(src:s):i{
+*ptoks,ppos,pfailed,perrmsg,perrline,perrcol
+pfailed:=false;perrmsg:="";perrline:=0;perrcol:=0
+ptoks:=lexall(src)
+?failed{
+pfailed:=true;perrmsg:="lex error";^mk("Program","","","",1,1)
+}
+ppos:=0
+root:=mk("Program","","","",1,1)
+pskipnl()
+~(pkind()!="EOF")&&!pfailed{addkid(root,parsestmt(true));pskipnl()}
+^root
+}
+$dumpast(n:i):s{
+r:="("+nk[n]
+?nk[n]=="Literal"{
+?naux[n]=="string"{r+=" "+esc(nv[n])}:{r+=" "+nv[n]}
+}:?nv[n]!=""{r+=" "+nv[n]}
+?naux[n]!=""{r+=" :"+naux[n]}
+?naux2[n]!=""{r+=" #"+naux2[n]}
+c:=nkid[n]
+~c!=-1{r+=" "+dumpast(c);c:=nnext[c]}
+^r+")"
+}

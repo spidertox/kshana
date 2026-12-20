@@ -1,9 +1,13 @@
 # Self-hosting KSHANA
 
 Goal: the KSHANA compiler, written in KSHANA, compiling itself.
-Today the compiler is `compiler.py` (Python, ~3,300 lines). Self-hosting
-is staged: each stage is verified against the Python compiler before the
-next one starts. No stage is claimed done until a comparison test proves it.
+As of v5.0.0 the compiler is written in KSHANA itself (`self/cli.ksh`
+plus libraries, ~3,850 lines) and passes the bootstrap fixpoint test:
+it compiles its own source to C, gcc builds that, and the resulting
+binary compiles the same source again to byte-identical C.
+`compiler.py` remains as the bootstrap seed and reference implementation.
+Each stage was verified against the Python compiler before the next
+started; no stage was claimed done until a comparison test proved it.
 
 ## Bootstrap process
 
@@ -75,29 +79,66 @@ CLI are not. The KSHANA lexer reports errors as
 `ERROR|message|line|col` on stderr with exit 1, not yet the full
 structured E-code JSON protocol.
 
-## Stage 2 — statement parser (next)
+## Stage 2 — statement parser (done, verified)
 
-Full `Parser` in KSHANA producing an AST (structs + arrays of structs,
-or a node-pool with parallel arrays). Verified by printing a canonical
-AST dump for every repo `.ksh` file and diffing against Python.
-Needs: recursive types or node pools (no nested arrays yet — this is
-the main language gap), and error recovery that matches E103 positions.
+`self/astlib.ksh` is the full statement+expression parser. The AST is a
+node pool: parallel arrays (`nk/nv/naux/naux2/nl/nc/nkid/nnext`) with
+first-child/next-sibling links, because KSHANA has no recursive types
+yet. `self/astdump.ksh` prints a canonical AST dump.
 
-## Stage 3 — analyzer
+Verification: `python3 self/compare_ast.py` — **52/52 repo `.ksh`
+files AST-identical** to the Python parser (error files must error on
+both sides). `parseprogkeep` appends to the pool so module imports can
+splice several files into one AST.
 
-Scope collection, type inference fixpoint, semantic checks, warnings.
-Needs: a map type or disciplined parallel arrays at symbol-table
-scale, and string-keyed lookup performance that does not degrade on
-the compiler's own source.
+## Stage 3 — analyzer (done, verified)
 
-## Stage 4 — C codegen + CLI
+`self/analyze.ksh` mirrors the Python analyzer: scope collection,
+type-inference fixpoint (call-site parameter pinning included),
+semantic checks with the same messages, warnings W201-W205.
+Symbol tables are parallel arrays with per-function contiguous local
+ranges, so lookup stays fast on the compiler's own source.
 
-Emit C identical (or equivalent-and-diffed) to `compiler.py`, plus
-`build/run/check/fmt` CLI, JSON errors, canonical verifier.
-Needs: subprocess execution (to call gcc) — not in the language yet;
-either a `sys(cmd)` builtin or the driver stays a shell script.
+## Stage 4 — C codegen + formatter + CLI (done, verified)
 
-## Stage 5 — fixpoint
+`self/codegen.ksh` emits C **byte-identical** to `compiler.py` on every
+repo program (47/47 compilable files; the rest error identically on
+both sides). `self/fmtlib.ksh` is the canonical formatter.
+`self/cli.ksh` is the full CLI: `build/run/check/fmt/emit-c`,
+`--json-errors`, `--canonical`, `--strict`, `--json` run output,
+module import expansion (include-once, cycle E206, missing E901).
 
-KSHANA compiler compiles itself; the result compiles itself again;
-outputs must match. Python compiler becomes the bootstrap seed only.
+Language gaps fixed in v5.0.0 for this stage: `sys(cmd):i` (run a shell
+command, normalized exit code — this is how the CLI calls gcc),
+`pid():i`, `cwd():s`, `env(name):s`.
+
+One runtime fix mattered: the arena allocator's `kshana_realloc`
+linearly scanned every tracked allocation, making the self-compiler
+take 47s on its own source. It is now a bump allocator over 1MB
+chunks with a size header (realloc = alloc + copy, no scan); the same
+compile takes ~0.35s.
+
+## Stage 5 — fixpoint (done, verified)
+
+```bash
+self/bootstrap.sh
+# FIXPOINT OK: Python, stage1 and stage2 emit identical C (8135 lines)
+```
+
+1. Python compiler builds the KSHANA compiler from `self/cli.ksh`.
+2. That binary emits C for `self/cli.ksh` (imports expanded) —
+   byte-identical to the Python compiler's C for the same source.
+3. gcc builds that C; the new binary emits C again — byte-identical
+   to step 2. Fixpoint reached.
+
+All suites also pass under the KSHANA-written compiler:
+`python3 self/run_self_tests.py /tmp/kshana-stage1` — **80/80**
+(legacy + canonical test programs built and run by the self-compiler,
+plus emit-c byte-identity on every repo file).
+
+Honest limits: the Python compiler is still the bootstrap seed (a
+prebuilt binary or the seed is needed for the first build); the
+KSHANA lexer still rejects non-ASCII identifiers that Python accepts;
+float literals lose precision beyond the lexer's `%.15g`
+normalization; memory is arena-freed only at exit. Next steps:
+nested arrays / a map type, struct methods, LLVM backend.

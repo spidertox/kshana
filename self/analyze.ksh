@@ -1,0 +1,1422 @@
+# KSHANA self-hosting Stage 3: semantic analyzer, written in KSHANA.
+# Mirrors compiler.py Analyzer: collect -> type inference fixpoint ->
+# check -> warnings (W201-W205). Spliced after lexlib.ksh + astlib.ksh
+# (node-pool AST: nk/nv/naux/naux2/nl/nc/nkid/nnext, mk/addkid/kidat/nkids).
+#
+# Interface for codegen/CLI:
+#   analyze(root:i):b        true=ok; false par aerrmsg/aerrline/aerrcol/aerrhint
+#   typeof(node:i,scope:s):s scope = function naam ya "" (global)
+#   vartype(scope:s,name:s):s   "" agar nahi; local pehle, phir global
+#   isglobal(scope:s,name:s):b  local hai ya global (C naam ke liye)
+#   fnames:as fnode:ai fret:as  functions table (fret = inferred return type)
+#   fparamtype(fname:s,idx:i):s
+#   gname:as gtype:as           globals table
+#   sname:as                    struct names
+#   structfieldtype(sname_:s,field:s):s
+#   structfields(name:s):as structfieldtypes(name:s):as   (definition order)
+#   warncode/warnmsg/warnline/warncol/warnhint             warnings table
+#   bname:as bmin:ai bmax:ai    builtins table (sys(1)/pid(0)/cwd(0)/env(1) shamil)
+# Constants pi/tau/eu float hain aur shadowable hain (Python jaisa).
+# Internal scope convention: fi = function index, fi=-1 matlab main/global.
+
+aerrmsg:s:=""
+aerrline:i:=0
+aerrcol:i:=0
+aerrhint:s:=""
+fnames:as:=[]
+fnode:ai:=[]
+fret:as:=[]
+a_fpstart:ai:=[]
+a_fpcount:ai:=[]
+a_fpname:as:=[]
+a_fptype:as:=[]
+a_fpann:as:=[]
+gname:as:=[]
+gtype:as:=[]
+sname:as:=[]
+a_sfstart:ai:=[]
+a_sfcount:ai:=[]
+a_sfname:as:=[]
+a_sftype:as:=[]
+a_sdone:ab:=[]
+a_snode:ai:=[]
+a_lname:as:=[]
+a_ltype:as:=[]
+a_lfn:ai:=[]
+a_lstart:ai:=[]
+a_lbase:ai:=[]
+a_ltail:i:=1000000000
+a_gdname:as:=[]
+a_gdfn:ai:=[]
+warncode:as:=[]
+warnmsg:as:=[]
+warnline:ai:=[]
+warncol:ai:=[]
+warnhint:as:=[]
+a_uname:as:=[]
+a_ufn:ai:=[]
+a_cname:as:=[]
+bname:as:=["abs","min","max","sqrt","pow","floor","ceil","sort","rev","sum","pop","sp","jn","rd","rdi","rdf","eof","ti","tf","ts","len","push","fr","fw","fa","fx","fe","up","lo","tr","has","rep","pre","suf","map","flt","red","idx","args","err","ord","chr","alp","dig","aln","spc","sys","pid","cwd","env"]
+bmin:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,1,1,1,1,1,1,1,0,0,1]
+bmax:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,2,1,1,1,1,1,1,0,0,1]
+
+# ---- chhote helpers -------------------------------------------------------
+$a_fail(msg:s,node:i,hint:s){
+*aerrmsg,aerrline,aerrcol,aerrhint
+?aerrmsg==""{
+aerrmsg:=msg;aerrhint:=hint;aerrline:=0;aerrcol:=0
+?node>=0{aerrline:=nl[node];aerrcol:=nc[node]}
+}
+}
+$a_warn(code:s,msg:s,node:i,hint:s){
+*warncode,warnmsg,warnline,warncol,warnhint
+warncode<<code;warnmsg<<msg;warnhint<<hint
+ln:=0;cl:=0;?node>=0{ln:=nl[node];cl:=nc[node]}
+warnline<<ln;warncol<<cl
+}
+$a_isin(x:s,list:s):b{
+?x==""{^false}
+^has(" "+list+" "," "+x+" ")
+}
+$a_isconst(x:s):b{^a_isin(x,"pi tau eu")}
+$a_bidx(x:s):i{
+k:=0;~k<|bname|{?bname[k]==x{^k};k+=1}
+^-1
+}
+$a_isbuiltin(x:s):b{^a_bidx(x)>=0}
+$a_fnidx(x:s):i{
+k:=0;~k<|fnames|{?fnames[k]==x{^k};k+=1}
+^-1
+}
+$a_gidx(x:s):i{
+k:=0;~k<|gname|{?gname[k]==x{^k};k+=1}
+^-1
+}
+$a_sidx(x:s):i{
+k:=0;~k<|sname|{?sname[k]==x{^k};k+=1}
+^-1
+}
+# locals collect ke time per-function contiguous hain (a_lstart/a_lbase);
+# inference mein bane locals a_ltail ke baad append hote hain
+$a_lidx(fi:i,x:s):i{
+?fi<0{^-1}
+k:=a_lstart[fi];lim:=k+a_lbase[fi]
+~k<lim{?a_lname[k]==x{^k};k+=1}
+k:=a_ltail
+~k<|a_lname|{?(a_lfn[k]==fi)&&(a_lname[k]==x){^k};k+=1}
+^-1
+}
+$a_isgdecl(fi:i,x:s):b{
+?fi<0{^false}
+k:=0;~k<|a_gdname|{?(a_gdfn[k]==fi)&&(a_gdname[k]==x){^true};k+=1}
+^false
+}
+$a_isstruct(t:s):b{^a_sidx(t)>=0}
+$a_isarray(t:s):b{
+?a_isin(t,"ai af as ab"){^true}
+?(|t|>=2)&&(t[0]=="a"){^a_isstruct(t[1:])}
+^false
+}
+$a_elem(t:s):s{
+?t=="ai"{^"int"}?t=="af"{^"float"}?t=="as"{^"string"}?t=="ab"{^"bool"}
+?a_isarray(t){^t[1:]}
+^"unknown"
+}
+$a_unify(old:s,newt:s):s{
+?old=="unknown"{^newt}
+?(newt=="unknown")||(old==newt){^old}
+?((old=="int")&&(newt=="float"))||((old=="float")&&(newt=="int")){^"float"}
+?((old=="ai")&&(newt=="af"))||((old=="af")&&(newt=="ai")){^"af"}
+^old
+}
+$a_compat(target:s,source:s):b{
+?target==source{^true}
+?(target=="float")&&(source=="int"){^true}
+?(target=="int")&&(source=="bool"){^true}
+?(target=="bool")&&(source=="int"){^true}
+^false
+}
+$a_arrtype(elem:s):s{
+?elem=="int"{^"ai"}?elem=="float"{^"af"}
+?elem=="string"{^"as"}?elem=="bool"{^"ab"}
+?a_isstruct(elem){^"a"+elem}
+^""
+}
+$a_binop(op:s,lt:s,rt:s):s{
+?a_isin(op,"&& || == != < <= > >="){^"bool"}
+?(a_isarray(lt))||(a_isarray(rt)){
+?(op=="+")&&(a_isarray(lt))&&(a_isarray(rt)){^a_unify(lt,rt)}
+^"unknown"
+}
+?(lt=="string")||(rt=="string"){
+?op=="+"{^"string"}
+^"unknown"
+}
+?(lt=="float")||(rt=="float"){^"float"}
+?(lt=="unknown")&&(rt=="unknown"){^"unknown"}
+^"int"
+}
+$a_scopefi(scope:s):i{
+?scope==""{^-1}
+^a_fnidx(scope)
+}
+# scope mein naam ka type; "" agar kahin nahi (unknown se alag)
+$a_scopetype(fi:i,x:s):s{
+?fi>=0{
+k:=a_lidx(fi,x);?k>=0{^a_ltype[k]}
+}
+k2:=a_gidx(x);?k2>=0{^gtype[k2]}
+^""
+}
+$a_isparam(fi:i,x:s):b{
+?fi<0{^false}
+k:=0;~k<a_fpcount[fi]{?a_fpname[a_fpstart[fi]+k]==x{^true};k+=1}
+^false
+}
+
+# ---- public accessors -----------------------------------------------------
+$vartype(scope:s,name:s):s{^a_scopetype(a_scopefi(scope),name)}
+$isglobal(scope:s,name:s):b{
+fi:=a_scopefi(scope)
+?(fi>=0)&&(a_lidx(fi,name)>=0){^false}
+^a_gidx(name)>=0
+}
+$fparamtype(fname:s,ix:i):s{
+fi:=a_fnidx(fname)
+?fi<0{^""}
+?(ix<0)||(ix>=a_fpcount[fi]){^""}
+^a_fptype[a_fpstart[fi]+ix]
+}
+$structfieldtype(sname_:s,field:s):s{
+si:=a_sidx(sname_);?si<0{^""}
+k:=0;~k<a_sfcount[si]{
+?a_sfname[a_sfstart[si]+k]==field{^a_sftype[a_sfstart[si]+k]}
+k+=1
+}
+^""
+}
+$structfields(name:s):as{
+r:as:=[]
+si:=a_sidx(name);?si<0{^r}
+k:=0;~k<a_sfcount[si]{r<<a_sfname[a_sfstart[si]+k];k+=1}
+^r
+}
+$structfieldtypes(name:s):as{
+r:as:=[]
+si:=a_sidx(name);?si<0{^r}
+k:=0;~k<a_sfcount[si]{r<<a_sftype[a_sfstart[si]+k];k+=1}
+^r
+}
+
+# ---- did-you-mean (difflib ratio ka LCS approximation, cutoff 0.6) --------
+$a_lcs(a:s,b:s):i{
+row:ai:=[]
+j:=0;~j<=|b|{row<<0;j+=1}
+i:=1
+~i<=|a|{
+prev:=0;j:=1
+~j<=|b|{
+old:=row[j]
+?a[i-1]==b[j-1]{row[j]:=prev+1}:{row[j]:=max(row[j],row[j-1])}
+prev:=old;j+=1
+}
+i+=1
+}
+^row[|b|]
+}
+$a_suggest(name:s,cands:as):s{
+best:="";bestr:=0.0
+@c:cands{
+?c!=""{
+r:=2.0*tf(a_lcs(name,c))/tf(|name|+|c|)
+?(r>=0.6)&&(r>bestr){bestr:=r;best:=c}
+}
+}
+^best
+}
+$a_didyoumean(name:s,fi:i):s{
+cands:as:=[]
+?fi>=0{
+k:=0;~k<|a_lname|{?a_lfn[k]==fi{cands<<a_lname[k]};k+=1}
+}
+@g:gname{cands<<g}
+@f:fnames{cands<<f}
+@b:bname{cands<<b}
+^a_suggest(name,cands)
+}
+$a_hintfor(name:s,fi:i):s{
+sug:=a_didyoumean(name,fi)
+?sug!=""{^"Did you mean '"+sug+"'?"}
+^""
+}
+
+# ---- type_of --------------------------------------------------------------
+$a_builttype(node:i,fi:i):s{
+name:=nv[node];na:=nkids(node)
+at:as:=[]
+k:=0;~k<na{at<<a_typeof(kidat(node,k),fi);k+=1}
+?name=="abs"{
+?(na>=1)&&a_isin(at[0],"int float"){^at[0]}
+^"unknown"
+}
+?a_isin(name,"min max"){
+@t:at{?t=="float"{^"float"}}
+?na>=1{^"int"}
+^"unknown"
+}
+?a_isin(name,"sqrt pow floor ceil rdf tf"){^"float"}
+?a_isin(name,"sort rev push err"){^"void"}
+?name=="sum"{
+?(na>=1)&&(at[0]=="af"){^"float"}
+^"int"
+}
+?name=="pop"{
+?na>=1{^a_elem(at[0])}
+^"unknown"
+}
+?a_isin(name,"sp args"){^"as"}
+?a_isin(name,"jn rd ts chr fr fe up lo tr rep cwd env"){^"string"}
+?a_isin(name,"rdi ti len ord sys pid"){^"int"}
+?a_isin(name,"eof fw fa fx has pre suf alp dig aln spc"){^"bool"}
+?name=="flt"{
+?(na>=1)&&(a_isarray(at[0])){^at[0]}
+^"unknown"
+}
+?name=="map"{
+?na<1{^"unknown"}
+last:=kidat(node,na-1)
+?nk[last]!="Name"{^"unknown"}
+fi2:=a_fnidx(nv[last]);?fi2<0{^"unknown"}
+rt:=a_arrtype(fret[fi2])
+?rt!=""{^rt}
+^"unknown"
+}
+?name=="red"{
+?na>=2{^at[1]}
+^"unknown"
+}
+?name=="idx"{^"int"}
+^"unknown"
+}
+$a_typeof(node:i,fi:i):s{
+?node<0{^"unknown"}
+kind:=nk[node]
+?kind=="Literal"{^naux[node]}
+?kind=="Name"{
+?fi>=0{
+k:=a_lidx(fi,nv[node]);?k>=0{^a_ltype[k]}
+}
+?(a_isconst(nv[node]))&&(a_gidx(nv[node])<0){^"float"}
+t:=a_scopetype(-1,nv[node])
+?t!=""{^t}
+^"unknown"
+}
+?kind=="StructLit"{
+?a_isstruct(nv[node]){^nv[node]}
+^"unknown"
+}
+?kind=="Field"{
+bt:=a_typeof(kidat(node,0),fi)
+ft:=structfieldtype(bt,nv[node])
+?ft!=""{^ft}
+^"unknown"
+}
+?kind=="UnaryOp"{
+?nv[node]=="!"{^"bool"}
+^a_typeof(kidat(node,0),fi)
+}
+?kind=="BinOp"{
+^a_binop(nv[node],a_typeof(kidat(node,0),fi),a_typeof(kidat(node,1),fi))
+}
+?kind=="Call"{
+?a_isbuiltin(nv[node]){^a_builttype(node,fi)}
+fi2:=a_fnidx(nv[node])
+?fi2>=0{^fret[fi2]}
+^"unknown"
+}
+?kind=="ArrayLit"{
+?nkids(node)==0{^"unknown"}
+elem:="unknown"
+k:=0;~k<nkids(node){elem:=a_unify(elem,a_typeof(kidat(node,k),fi));k+=1}
+rt:=a_arrtype(elem)
+?rt!=""{^rt}
+^"unknown"
+}
+?kind=="Index"{
+bt:=a_typeof(kidat(node,0),fi)
+?a_isarray(bt){^a_elem(bt)}
+?bt=="string"{^"string"}
+^"unknown"
+}
+?kind=="Slice"{^a_typeof(kidat(node,0),fi)}
+?kind=="Length"{^"int"}
+^"unknown"
+}
+$typeof(node:i,scope:s):s{^a_typeof(node,a_scopefi(scope))}
+
+# ---- collect --------------------------------------------------------------
+# scope (fi=-1 global, warna local) mein var banao/update karo (annotation unify)
+$a_collect_var(fi:i,name:s,ann:s){
+*gname,gtype,a_lname,a_ltype,a_lfn
+t:=ann;?t==""{t:="unknown"}
+?fi<0{
+k:=a_gidx(name)
+?k>=0{gtype[k]:=a_unify(gtype[k],t)}:{gname<<name;gtype<<t}
+}:{
+k:=a_lidx(fi,name)
+?k>=0{a_ltype[k]:=a_unify(a_ltype[k],t)}:{a_lname<<name;a_ltype<<t;a_lfn<<fi;a_lbase[fi]+=1}
+}
+}
+$a_setdefault_var(fi:i,name:s,t:s){
+*gname,gtype,a_lname,a_ltype,a_lfn
+?fi<0{
+?a_gidx(name)<0{gname<<name;gtype<<t}
+}:{
+?a_lidx(fi,name)<0{a_lname<<name;a_ltype<<t;a_lfn<<fi;a_lbase[fi]+=1}
+}
+}
+$a_collect_block(node:i,fi:i){
+?node<0{^}
+?nk[node]=="Block"{a_collect_stmts(node,0,fi)}:{a_collect_stmt(node,fi)}
+}
+$a_collect_stmts(parent:i,start:i,fi:i){
+c:=nkid[parent];k:=0
+~k<start{c:=nnext[c];k+=1}
+~c!=-1{nx:=nnext[c];a_collect_stmt(c,fi);c:=nx}
+}
+$a_collect_stmt(stmt:i,fi:i){
+?stmt<0{^}
+kind:=nk[stmt]
+?kind=="Assign"{
+?(a_isgdecl(fi,nv[stmt]))==false{a_collect_var(fi,nv[stmt],naux2[stmt])}
+^
+}
+?kind=="ForRange"{
+?(a_isgdecl(fi,nv[stmt]))==false{a_setdefault_var(fi,nv[stmt],"int")}
+a_collect_block(kidat(stmt,nkids(stmt)-1),fi);^
+}
+?kind=="ForEach"{
+?(a_isgdecl(fi,nv[stmt]))==false{a_setdefault_var(fi,nv[stmt],"unknown")}
+a_collect_block(kidat(stmt,1),fi);^
+}
+?kind=="If"{
+a_collect_block(kidat(stmt,1),fi)
+?nkids(stmt)>2{a_collect_block(kidat(stmt,2),fi)}
+^
+}
+?kind=="While"{a_collect_block(kidat(stmt,1),fi);^}
+?kind=="Match"{
+k:=1;~k<nkids(stmt){
+csn:=kidat(stmt,k)
+a_collect_block(kidat(csn,nkids(csn)-1),fi)
+k+=1
+}
+^
+}
+?kind=="Block"{a_collect_stmts(stmt,0,fi);^}
+}
+$a_find_gdecls(node:i,fi:i){
+*a_gdname,a_gdfn
+?node<0{^}
+kind:=nk[node]
+?(kind=="FuncDef")||(kind=="StructDef"){^}
+?kind=="GlobalDecl"{
+k:=0;~k<nkids(node){
+nm:=nv[kidat(node,k)]
+?(a_isgdecl(fi,nm))==false{a_gdname<<nm;a_gdfn<<fi}
+k+=1
+}
+^
+}
+c:=nkid[node];~c!=-1{nx:=nnext[c];a_find_gdecls(c,fi);c:=nx}
+}
+$a_visit_struct(name:s,stack:as){
+si:=a_sidx(name);?si<0{^}
+?a_sdone[si]{^}
+@s:stack{
+?s==name{
+msg:="struct cycle hai: "+jn(stack," -> ")+" -> "+name+" (struct)"
+a_fail(msg,a_snode_of(si),"")
+^
+}
+}
+ns:as:=[]
+@s:stack{ns<<s}
+ns<<name
+k:=0;~k<a_sfcount[si]{
+ft:=a_sftype[a_sfstart[si]+k]
+?a_isstruct(ft){
+a_visit_struct(ft,ns)
+?aerrmsg!=""{^}
+}
+k+=1
+}
+a_sdone[si]:=true
+}
+$a_snode_of(si:i):i{
+?(si>=0)&&(si<|a_snode|){^a_snode[si]}
+^-1
+}
+$a_collect(root:i){
+*sname,a_sfstart,a_sfcount,a_sfname,a_sftype,a_sdone,a_snode
+*fnames,fnode,fret,a_fpstart,a_fpcount,a_fpname,a_fptype,a_fpann
+*a_lname,a_ltype,a_lfn,a_lstart,a_lbase,a_ltail
+# 1) structs
+k:=0;~k<nkids(root){
+stmt:=kidat(root,k);k+=1
+?nk[stmt]!="StructDef"{~~}
+nm:=nv[stmt]
+?a_sidx(nm)>=0{a_fail("struct '"+nm+"' do baar define hua hai",stmt,"");^}
+?(a_isbuiltin(nm))||(a_isconst(nm)){a_fail("'"+nm+"' reserved naam hai",stmt,"");^}
+# duplicate field check
+i:=0;~i<nkids(stmt){
+j:=i+1;~j<nkids(stmt){
+?nv[kidat(stmt,i)]==nv[kidat(stmt,j)]{
+a_fail("struct '"+nm+"' mein duplicate field hai",stmt,"");^
+}
+j+=1
+}
+i+=1
+}
+sname<<nm;a_snode<<stmt;a_sdone<<false
+a_sfstart<<|a_sfname|;a_sfcount<<nkids(stmt)
+i:=0;~i<nkids(stmt){
+fdn:=kidat(stmt,i)
+a_sfname<<nv[fdn];a_sftype<<naux[fdn]
+i+=1
+}
+}
+# 2) struct field types
+si:=0;~si<|sname|{
+k:=0;~k<a_sfcount[si]{
+fname:=a_sfname[a_sfstart[si]+k];ftype:=a_sftype[a_sfstart[si]+k]
+?(a_isin(ftype,"int float string bool void"))==false&&(a_isarray(ftype))==false&&(a_isstruct(ftype))==false{
+a_fail("struct '"+sname[si]+"' ke field '"+fname+"' ka type '"+ftype+"' define nahi hai (struct)",a_snode[si],"");^
+}
+?ftype=="void"{
+a_fail("struct field '"+fname+"' void nahi ho sakta",a_snode[si],"");^
+}
+k+=1
+}
+si+=1
+}
+# 3) by-value struct cycles
+si:=0;~si<|sname|{
+empty:as:=[]
+a_visit_struct(sname[si],empty)
+?aerrmsg!=""{^}
+si+=1
+}
+# 4) functions
+k:=0;~k<nkids(root){
+stmt:=kidat(root,k);k+=1
+?nk[stmt]!="FuncDef"{~~}
+nm:=nv[stmt]
+?(a_isbuiltin(nm))||(a_isconst(nm))||(a_isstruct(nm)){
+a_fail("'"+nm+"' reserved naam hai (built-in function)",stmt,"");^
+}
+?a_fnidx(nm)>=0{a_fail("function '"+nm+"' do baar define hua hai",stmt,"");^}
+pc:=ti(naux2[stmt])
+i:=0;~i<pc{
+j:=i+1;~j<pc{
+?nv[kidat(stmt,i)]==nv[kidat(stmt,j)]{
+a_fail("function '"+nm+"' mein duplicate parameter hai",stmt,"");^
+}
+j+=1
+}
+i+=1
+}
+fnames<<nm;fnode<<stmt
+rt:=naux[stmt];?rt==""{rt:="unknown"}
+fret<<rt
+a_fpstart<<|a_fpname|;a_fpcount<<pc
+a_lstart<<0;a_lbase<<0
+i:=0;~i<pc{
+pm:=kidat(stmt,i)
+a_fpname<<nv[pm];a_fpann<<naux[pm]
+pt:=naux[pm];?pt==""{pt:="unknown"}
+a_fptype<<pt
+i+=1
+}
+}
+# 5) main (global) vars: FuncDef ke alawa sab top-level statements
+k:=0;~k<nkids(root){
+stmt:=kidat(root,k);k+=1
+?nk[stmt]!="FuncDef"{a_collect_stmt(stmt,-1)}
+}
+# 6) har function: *global decls + locals (params pehle)
+fi:=0;~fi<|fnames|{
+stmt:=fnode[fi]
+i:=a_fpcount[fi]
+~i<nkids(stmt){a_find_gdecls(kidat(stmt,i),fi);i+=1}
+# *global checks (declaration order mein)
+k:=0;~k<|a_gdname|{
+?a_gdfn[k]==fi{
+gn:=a_gdname[k]
+?a_isparam(fi,gn){a_fail("*global '"+gn+"' parameter bhi hai",stmt,"");^}
+?a_gidx(gn)<0{a_fail("*global '"+gn+"' top level par define nahi hai",stmt,"");^}
+}
+k+=1
+}
+a_lstart[fi]:=|a_lname|
+i:=0;~i<a_fpcount[fi]{
+a_lname<<a_fpname[a_fpstart[fi]+i]
+pt:=a_fpann[a_fpstart[fi]+i];?pt==""{pt:="unknown"}
+a_ltype<<pt;a_lfn<<fi;a_lbase[fi]+=1
+i+=1
+}
+a_collect_stmts(stmt,a_fpcount[fi],fi)
+fi+=1
+}
+a_ltail:=|a_lname|
+}
+
+# ---- inference --------------------------------------------------------------
+$a_upd(fi:i,name:s,newt:s):b{
+*gname,gtype,a_lname,a_ltype,a_lfn
+?newt=="unknown"{^false}
+?fi<0{
+k:=a_gidx(name)
+?k<0{gname<<name;gtype<<newt;^true}
+merged:=a_unify(gtype[k],newt)
+?gtype[k]!=merged{gtype[k]:=merged;^true}
+^false
+}
+k:=a_lidx(fi,name)
+?k<0{a_lname<<name;a_ltype<<newt;a_lfn<<fi;^true}
+merged:=a_unify(a_ltype[k],newt)
+?a_ltype[k]!=merged{a_ltype[k]:=merged;^true}
+^false
+}
+# Python _has_value_return: Match cases ke andar nahi dekhta (parity ke liye waisa hi)
+$a_hasvalret_block(node:i):b{
+?node<0{^false}
+?nk[node]=="Block"{^a_hasvalret_stmts(node,0)}
+^a_hasvalret_stmt(node)
+}
+$a_hasvalret_stmts(parent:i,start:i):b{
+c:=nkid[parent];k:=0
+~k<start{c:=nnext[c];k+=1}
+~c!=-1{
+?a_hasvalret_stmt(c){^true}
+c:=nnext[c]
+}
+^false
+}
+$a_hasvalret_stmt(stmt:i):b{
+kind:=nk[stmt]
+?(kind=="Return")&&(nkids(stmt)>0){^true}
+?kind=="If"{
+?a_hasvalret_block(kidat(stmt,1)){^true}
+?nkids(stmt)>2{^a_hasvalret_block(kidat(stmt,2))}
+^false
+}
+?(kind=="While")||(kind=="ForEach"){^a_hasvalret_block(kidat(stmt,1))}
+?kind=="ForRange"{^a_hasvalret_block(kidat(stmt,nkids(stmt)-1))}
+?kind=="Block"{^a_hasvalret_stmts(stmt,0)}
+^false
+}
+# subtree ke saare Call sites se parameter types pin karo (Python _calls_in)
+$a_calls_in(node:i,fi:i):b{
+changed:=false
+?node<0{^false}
+?nk[node]=="Call"{
+ti2:=a_fnidx(nv[node])
+?ti2>=0{
+lim:=min(nkids(node),a_fpcount[ti2])
+i:=0;~i<lim{
+?a_fpann[a_fpstart[ti2]+i]==""{
+t:=a_typeof(kidat(node,i),fi)
+merged:=a_unify(a_fptype[a_fpstart[ti2]+i],t)
+?a_fptype[a_fpstart[ti2]+i]!=merged{
+a_fptype[a_fpstart[ti2]+i]:=merged;changed:=true
+}
+}
+i+=1
+}
+}
+}
+c:=nkid[node]
+~c!=-1{
+nx:=nnext[c]
+c2:=a_calls_in(c,fi)
+?c2{changed:=true}
+c:=nx
+}
+^changed
+}
+$a_infer_block(node:i,fi:i):b{
+?node<0{^false}
+?nk[node]=="Block"{^a_infer_stmts(node,0,fi)}
+^a_infer_stmt(node,fi)
+}
+$a_infer_stmts(parent:i,start:i,fi:i):b{
+changed:=false
+c:=nkid[parent];k:=0
+~k<start{c:=nnext[c];k+=1}
+~c!=-1{
+nx:=nnext[c]
+c2:=a_infer_stmt(c,fi)
+?c2{changed:=true}
+c:=nx
+}
+^changed
+}
+$a_infer_stmt(stmt:i,fi:i):b{
+changed:=false
+kind:=nk[stmt]
+?kind=="Assign"{
+?(a_isgdecl(fi,nv[stmt]))==false{
+t:=a_typeof(kidat(stmt,0),fi)
+?naux[stmt]!="="{
+cur:=a_scopetype(fi,nv[stmt]);?cur==""{cur:="unknown"}
+# scope mein na ho to Python bhi unknown leta hai (global nahi)
+?fi>=0{lk:=a_lidx(fi,nv[stmt]);?lk<0{cur:="unknown"}:{cur:=a_ltype[lk]}}
+t:=a_binop(naux[stmt][0],cur,t)
+}
+use:=naux2[stmt];?use==""{use:=t}
+c2:=a_upd(fi,nv[stmt],use);?c2{changed:=true}
+}
+}:?kind=="Return"{
+?(fi>=0)&&(nkids(stmt)>0){
+t:=a_typeof(kidat(stmt,0),fi)
+merged:=a_unify(fret[fi],t)
+?fret[fi]!=merged{fret[fi]:=merged;changed:=true}
+}
+}:?kind=="ForRange"{
+c2:=a_upd(fi,nv[stmt],"int");?c2{changed:=true}
+c3:=a_infer_block(kidat(stmt,nkids(stmt)-1),fi);?c3{changed:=true}
+}:?kind=="ForEach"{
+it:=a_typeof(kidat(stmt,0),fi)
+elem:="unknown"
+?a_isarray(it){elem:=a_elem(it)}:?it=="string"{elem:="string"}
+c2:=a_upd(fi,nv[stmt],elem);?c2{changed:=true}
+c3:=a_infer_block(kidat(stmt,1),fi);?c3{changed:=true}
+}:?kind=="PushStmt"{
+base:=kidat(stmt,0)
+?(a_isgdecl(fi,nv[base]))==false{
+et:=a_typeof(kidat(stmt,1),fi)
+at2:=a_arrtype(et)
+?at2!=""{c2:=a_upd(fi,nv[base],at2);?c2{changed:=true}}
+}
+}:?(kind=="If"){
+c2:=a_infer_block(kidat(stmt,1),fi);?c2{changed:=true}
+?nkids(stmt)>2{c3:=a_infer_block(kidat(stmt,2),fi);?c3{changed:=true}}
+}:?kind=="While"{
+c2:=a_infer_block(kidat(stmt,1),fi);?c2{changed:=true}
+}:?kind=="Match"{
+k:=1;~k<nkids(stmt){
+csn:=kidat(stmt,k)
+c2:=a_infer_block(kidat(csn,nkids(csn)-1),fi);?c2{changed:=true}
+k+=1
+}
+}:?kind=="Block"{
+c2:=a_infer_stmts(stmt,0,fi);?c2{changed:=true}
+}
+c9:=a_calls_in(stmt,fi);?c9{changed:=true}
+^changed
+}
+$a_infer_once(root:i):b{
+changed:=false
+k:=0;~k<nkids(root){
+stmt:=kidat(root,k);k+=1
+?nk[stmt]=="FuncDef"{
+fi:=a_fnidx(nv[stmt])
+c2:=a_infer_stmts(stmt,a_fpcount[fi],fi);?c2{changed:=true}
+}:{
+c2:=a_infer_stmt(stmt,-1);?c2{changed:=true}
+}
+}
+^changed
+}
+$a_infer(root:i){
+iter:=0
+~iter<30{
+iter+=1
+?(a_infer_once(root))==false{!!}
+}
+# defaults: unknown -> int; return unknown -> void/int
+k:=0;~k<|gtype|{?gtype[k]=="unknown"{gtype[k]:="int"};k+=1}
+k:=0;~k<|a_ltype|{?a_ltype[k]=="unknown"{a_ltype[k]:="int"};k+=1}
+fi:=0;~fi<|fnames|{
+i:=0;~i<a_fpcount[fi]{
+?a_fptype[a_fpstart[fi]+i]=="unknown"{a_fptype[a_fpstart[fi]+i]:="int"}
+i+=1
+}
+?fret[fi]=="unknown"{
+?a_hasvalret_stmts(fnode[fi],a_fpcount[fi]){fret[fi]:="int"}:{fret[fi]:="void"}
+}
+i:=0;~i<a_fpcount[fi]{
+lk:=a_lidx(fi,a_fpname[a_fpstart[fi]+i])
+?lk>=0{a_ltype[lk]:=a_fptype[a_fpstart[fi]+i]}
+i+=1
+}
+fi+=1
+}
+}
+
+# ---- check ------------------------------------------------------------------
+$a_need(cond:b,name:s,msg:s,node:i){
+?cond==false{a_fail("builtin '"+name+"': "+msg,node,"")}
+}
+$a_check_higher(node:i,at:as){
+name:=nv[node];na:=nkids(node)
+fnarg:=kidat(node,na-1)
+?(nk[fnarg]!="Name")||(a_fnidx(nv[fnarg])<0){
+a_fail("builtin '"+name+"' ka aakhri argument $function ka naam hona chahiye",node,"Define $f(x){...} first, then "+name+"(a,f).")
+^
+}
+tfi:=a_fnidx(nv[fnarg]);fnm:=fnames[tfi]
+?(a_isarray(at[0]))==false{
+a_fail("builtin '"+name+"': pehla argument array chahiye",node,"");^
+}
+elem:=a_elem(at[0])
+?a_isin(name,"map flt"){
+?(a_fpcount[tfi]!=1)||(a_compat(a_fptype[a_fpstart[tfi]],elem)==false){
+a_fail("builtin '"+name+"': function '"+fnm+"' ko 1 "+elem+" argument chahiye",node,"");^
+}
+?name=="map"{
+?(fret[tfi]=="void")||(a_isarray(fret[tfi])){
+a_fail("builtin 'map': function '"+fnm+"' scalar/struct wapas kare, "+fret[tfi]+" karta hai",node,"");^
+}
+}:{
+?(a_isin(fret[tfi],"bool int"))==false{
+a_fail("builtin 'flt': function '"+fnm+"' bool wapas kare, "+fret[tfi]+" karta hai",node,"");^
+}
+}
+}:{
+acc:=at[1]
+?(a_fpcount[tfi]!=2)||(a_compat(a_fptype[a_fpstart[tfi]],acc)==false)||(a_compat(a_fptype[a_fpstart[tfi]+1],elem)==false)||(a_compat(acc,fret[tfi])==false){
+a_fail("builtin 'red': function '"+fnm+"' ko ("+acc+","+elem+")->"+acc+" hona chahiye",node,"");^
+}
+}
+}
+$a_check_builtin(node:i,fi:i){
+name:=nv[node];na:=nkids(node);bi:=a_bidx(name)
+?(na<bmin[bi])||(na>bmax[bi]){
+a_fail("builtin '"+name+"' ko "+ts(bmin[bi])+" argument chahiye, "+ts(na)+" diye",node,"")
+^
+}
+lim:=na
+?a_isin(name,"map flt red"){lim:=na-1}
+k:=0;~k<lim{
+a_check_expr(kidat(node,k),fi)
+?aerrmsg!=""{^}
+k+=1
+}
+at:as:=[]
+k:=0;~k<na{at<<a_typeof(kidat(node,k),fi);k+=1}
+?a_isin(name,"abs sqrt floor ceil"){
+a_need(a_isin(at[0],"int float"),name,"number chahiye",node);^
+}
+?a_isin(name,"min max pow"){
+okb:=true;@t:at{?a_isin(t,"int float")==false{okb:=false}}
+a_need(okb,name,"numbers chahiye",node);^
+}
+?a_isin(name,"sort rev pop"){
+a_need(a_isarray(at[0]),name,"array chahiye",node);?aerrmsg!=""{^}
+?name=="sort"{
+a_need(a_isin(at[0],"ai af as ab"),name,"sort sirf ai/af/as/ab par chalta hai (struct array nahi)",node);?aerrmsg!=""{^}
+}
+?a_isin(name,"sort rev"){
+a_need(nk[kidat(node,0)]=="Name",name,"sort/rev sirf variable par chalta hai (in-place)",node)
+}
+^
+}
+?name=="sum"{a_need(a_isin(at[0],"ai af"),name,"ai/af array chahiye",node);^}
+?name=="sp"{a_need((at[0]=="string")&&(at[1]=="string"),name,"sp(string, separator) chahiye",node);^}
+?name=="jn"{a_need((at[0]=="as")&&(at[1]=="string"),name,"jn(as array, separator) chahiye",node);^}
+?name=="len"{a_need((a_isarray(at[0]))||(at[0]=="string"),name,"array/string chahiye",node);^}
+?name=="push"{
+a_need(a_isarray(at[0]),name,"pehla argument array chahiye",node);?aerrmsg!=""{^}
+a_need(nk[kidat(node,0)]=="Name",name,"push sirf variable par chalta hai",node);?aerrmsg!=""{^}
+?a_isarray(at[0]){
+a_need(a_compat(a_elem(at[0]),at[1]),name,"array "+at[0]+" mein "+at[1]+" nahi daal sakte",node)
+}
+^
+}
+?a_isin(name,"ti tf"){a_need(a_isin(at[0],"int float bool string"),name,"number/string chahiye",node);^}
+?name=="ts"{
+a_need((at[0]!="void")&&(a_isstruct(at[0])==false),name,"void/struct ko string nahi bana sakte",node);^
+}
+?a_isin(name,"fr fx"){a_need(at[0]=="string",name,name+"(path) chahiye",node);^}
+?a_isin(name,"fw fa"){
+a_need((at[0]=="string")&&(at[1]=="string"),name,name+"(path, content) chahiye",node);^
+}
+?a_isin(name,"up lo tr env"){a_need(at[0]=="string",name,name+"(string) chahiye",node);^}
+?a_isin(name,"has pre suf"){
+a_need((at[0]=="string")&&(at[1]=="string"),name,name+"(string, string) chahiye",node);^
+}
+?name=="rep"{
+a_need((at[0]=="string")&&(at[1]=="string")&&(at[2]=="string"),name,"rep(string, old, new) chahiye",node);^
+}
+?name=="idx"{
+a_need(a_isarray(at[0]),name,"idx(array, value) chahiye",node);?aerrmsg!=""{^}
+?a_isarray(at[0]){
+a_need(a_compat(a_elem(at[0]),at[1]),name,"idx value ka type array element jaisa hona chahiye",node)
+}
+^
+}
+?name=="err"{a_need(at[0]=="string",name,"err(string) chahiye",node);^}
+?name=="sys"{a_need(at[0]=="string",name,"sys(string) chahiye",node);^}
+?name=="ord"{
+okb:=(at[0]=="string")&&((na==1)||a_isin(at[1],"int bool"))
+a_need(okb,name,"ord(string[, index]) chahiye",node);^
+}
+?name=="chr"{a_need(a_isin(at[0],"int bool"),name,"chr(int code) chahiye",node);^}
+?a_isin(name,"alp dig aln spc"){
+a_need(a_isin(at[0],"string int bool"),name,name+"(char string ya code) chahiye",node);^
+}
+?a_isin(name,"map flt red"){a_check_higher(node,at);^}
+# rd/rdi/rdf/eof/fe/args/cwd/pid: sirf arity check (upar ho gaya)
+}
+$a_check_cond(cond:i,fi:i){
+a_check_expr(cond,fi);?aerrmsg!=""{^}
+t:=a_typeof(cond,fi)
+?(t=="string")||(a_isarray(t))||(a_isstruct(t)){
+a_fail("condition string/array nahi ho sakti (sach/jhooth chahiye)",cond,"")
+}
+}
+$a_check_expr(node:i,fi:i){
+?node<0{^}
+?aerrmsg!=""{^}
+kind:=nk[node]
+?kind=="StructLit"{
+si:=a_sidx(nv[node])
+?si<0{
+sug:=a_suggest(nv[node],sname)
+hint:="Define it first: %Name{field:type,...}"
+?sug!=""{hint:="Did you mean '"+sug+"'?"}
+a_fail("struct '"+nv[node]+"' define nahi hai",node,hint);^
+}
+?nkids(node)!=a_sfcount[si]{
+a_fail("struct '"+nv[node]+"' ko "+ts(a_sfcount[si])+" argument chahiye, "+ts(nkids(node))+" diye",node,"");^
+}
+k:=0;~k<nkids(node){
+v:=kidat(node,k)
+a_check_expr(v,fi);?aerrmsg!=""{^}
+ftype:=a_sftype[a_sfstart[si]+k];vt:=a_typeof(v,fi)
+?((nk[v]=="ArrayLit")&&(nkids(v)==0)&&(a_isarray(ftype)))==false{
+?a_compat(ftype,vt)==false{
+a_fail("struct '"+nv[node]+"' ka field '"+a_sfname[a_sfstart[si]+k]+"' "+ftype+" hai, "+vt+" diya",v,"");^
+}
+}
+k+=1
+}
+^
+}
+?kind=="Field"{
+a_check_expr(kidat(node,0),fi);?aerrmsg!=""{^}
+bt:=a_typeof(kidat(node,0),fi)
+?a_isstruct(bt)==false{
+a_fail(bt+" struct nahi hai, ."+nv[node]+" field nahi hai",node,"");^
+}
+?structfieldtype(bt,nv[node])==""{
+sug:=a_suggest(nv[node],structfields(bt))
+hint:="";?sug!=""{hint:="Did you mean '"+sug+"'?"}
+a_fail("struct '"+bt+"' mein field '"+nv[node]+"' nahi hai",node,hint);^
+}
+^
+}
+?kind=="Name"{
+?(a_isconst(nv[node]))&&(a_scopetype(fi,nv[node])==""){^}
+?a_scopetype(fi,nv[node])==""{
+a_fail("variable '"+nv[node]+"' define nahi hai (pehle '"+nv[node]+" := ...' likho)",node,a_hintfor(nv[node],fi))
+}
+^
+}
+?kind=="ArrayLit"{
+elem:="unknown"
+k:=0;~k<nkids(node){
+e:=kidat(node,k)
+a_check_expr(e,fi);?aerrmsg!=""{^}
+et:=a_typeof(e,fi)
+?(a_isarray(et))||(et=="void"){
+a_fail("array ke andar array/void abhi nahi hai",e,"");^
+}
+merged:=a_unify(elem,et)
+?(elem!="unknown")&&(et!="unknown")&&(merged==elem)&&(a_compat(elem,et)==false)&&(a_compat(et,elem)==false){
+a_fail("array mein "+elem+" aur "+et+" mix nahi ho sakte",e,"");^
+}
+elem:=merged;k+=1
+}
+^
+}
+?kind=="Index"{
+a_check_expr(kidat(node,0),fi);?aerrmsg!=""{^}
+a_check_expr(kidat(node,1),fi);?aerrmsg!=""{^}
+bt:=a_typeof(kidat(node,0),fi)
+?(a_isarray(bt)==false)&&(bt!="string"){
+a_fail(bt+" array nahi hai, index nahi ho sakta",node,"");^
+}
+?a_isin(a_typeof(kidat(node,1),fi),"int bool")==false{
+a_fail("index sirf int hota hai",kidat(node,1),"");^
+}
+^
+}
+?kind=="Slice"{
+a_check_expr(kidat(node,0),fi);?aerrmsg!=""{^}
+bt:=a_typeof(kidat(node,0),fi)
+?(a_isarray(bt)==false)&&(bt!="string"){
+a_fail(bt+" array nahi hai, slice nahi ho sakta",node,"");^
+}
+k:=1;~k<nkids(node){
+bnd:=kidat(node,k)
+a_check_expr(bnd,fi);?aerrmsg!=""{^}
+?a_isin(a_typeof(bnd,fi),"int bool")==false{
+a_fail("slice bound index sirf int hota hai",bnd,"");^
+}
+k+=1
+}
+^
+}
+?kind=="Length"{
+a_check_expr(kidat(node,0),fi);?aerrmsg!=""{^}
+bt:=a_typeof(kidat(node,0),fi)
+?(a_isarray(bt)==false)&&(bt!="string"){
+a_fail("|...| length sirf array/string ki hoti hai, "+bt+" array nahi hai",node,"");^
+}
+^
+}
+?kind=="Call"{
+?a_isbuiltin(nv[node]){a_check_builtin(node,fi);^}
+tfi:=a_fnidx(nv[node])
+?tfi<0{
+a_fail("function '"+nv[node]+"' define nahi hai",node,a_hintfor(nv[node],fi));^
+}
+?nkids(node)!=a_fpcount[tfi]{
+a_fail("function '"+nv[node]+"' ko "+ts(a_fpcount[tfi])+" argument chahiye, "+ts(nkids(node))+" diye",node,"");^
+}
+k:=0;~k<nkids(node){
+arg:=kidat(node,k)
+a_check_expr(arg,fi);?aerrmsg!=""{^}
+t:=a_typeof(arg,fi);pt:=a_fptype[a_fpstart[tfi]+k]
+?a_compat(pt,t)==false{
+a_fail("function '"+nv[node]+"' ka argument "+pt+" hai, "+t+" diya",arg,"");^
+}
+k+=1
+}
+^
+}
+?kind=="BinOp"{
+a_check_expr(kidat(node,0),fi);?aerrmsg!=""{^}
+a_check_expr(kidat(node,1),fi);?aerrmsg!=""{^}
+op:=nv[node]
+lt:=a_typeof(kidat(node,0),fi);rt:=a_typeof(kidat(node,1),fi)
+?(op=="%")&&((lt=="float")||(rt=="float")){
+a_fail("'%' sirf int par chalta hai",node,"");^
+}
+?(a_isarray(lt))||(a_isarray(rt)){
+?(op=="+")&&(a_isarray(lt))&&(a_isarray(rt))&&(a_isin(a_unify(lt,rt),lt+" "+rt)==false){
+a_fail(lt+" aur "+rt+" array nahi jod sakte",node,"");^
+}
+?a_isin(op,"+ == !=")==false{
+a_fail("array par '"+op+"' nahi chalta (sirf +, ==, !=)",node,"");^
+}
+?(op=="+")&&((a_isarray(lt)==false)||(a_isarray(rt)==false)){
+a_fail("array ke saath sirf array jod sakte ho; ek element ke liye a<<v",node,"");^
+}
+}
+?(a_isstruct(lt))||(a_isstruct(rt)){
+?(a_isin(op,"== !=")==false)||(lt!=rt){
+a_fail("struct par sirf ==/!= chalta hai, woh bhi same struct se (struct)",node,"");^
+}
+}
+?((lt=="string")||(rt=="string"))&&(a_isin(op,"+ == != < <= > >=")==false){
+a_fail("string par '"+op+"' nahi chalta",node,"");^
+}
+?(op=="+")&&((lt=="string")!=(rt=="string")){
+a_fail("string ke saath sirf string jod sakte ho",node,"");^
+}
+?(a_isin(op,"< <= > >="))&&((lt=="string")!=(rt=="string")){
+a_fail("string ki tulna sirf string se hoti hai",node,"");^
+}
+^
+}
+?kind=="UnaryOp"{
+a_check_expr(kidat(node,0),fi);?aerrmsg!=""{^}
+?(nv[node]=="-")&&(a_typeof(kidat(node,0),fi)=="string"){
+a_fail("string par '-' nahi chalta",node,"")
+}
+^
+}
+}
+$a_check_block(node:i,fi:i,depth:i){
+?node<0{^}
+?nk[node]=="Block"{a_check_stmts(node,0,fi,depth)}:{a_check_stmt(node,fi,depth)}
+}
+$a_check_stmts(parent:i,start:i,fi:i,depth:i){
+c:=nkid[parent];k:=0
+~k<start{c:=nnext[c];k+=1}
+~c!=-1{
+nx:=nnext[c]
+a_check_stmt(c,fi,depth)
+?aerrmsg!=""{^}
+c:=nx
+}
+}
+$a_check_stmt(stmt:i,fi:i,depth:i){
+?aerrmsg!=""{^}
+kind:=nk[stmt]
+?a_isin(kind,"StructDef Import GlobalDecl FuncDef"){^}
+?kind=="Match"{
+a_check_expr(kidat(stmt,0),fi);?aerrmsg!=""{^}
+st:=a_typeof(kidat(stmt,0),fi)
+?(a_isarray(st))||(a_isstruct(st))||(st=="void"){
+a_fail("match subject sirf int/float/string/bool ho sakta hai (match pattern)",stmt,"");^
+}
+# pehle normal cases, phir default (Python order)
+phase:=0;~phase<2{
+k:=1;~k<nkids(stmt){
+csn:=kidat(stmt,k);k+=1
+isdef:=naux[csn]=="default"
+?((phase==0)&&isdef)||((phase==1)&&(isdef==false)){~~}
+i:=0;~i<nkids(csn)-1{
+pat:=kidat(csn,i)
+?(a_compat(st,naux[pat])==false)&&(a_compat(naux[pat],st)==false){
+a_fail("match pattern "+naux[pat]+" hai, subject "+st+" hai",pat,"");^
+}
+i+=1
+}
+a_check_block(kidat(csn,nkids(csn)-1),fi,depth)
+?aerrmsg!=""{^}
+}
+phase+=1
+}
+^
+}
+?kind=="FieldAssign"{
+a_check_expr(kidat(stmt,0),fi);?aerrmsg!=""{^}
+a_check_expr(kidat(stmt,1),fi);?aerrmsg!=""{^}
+ft:=a_typeof(kidat(stmt,0),fi);vt:=a_typeof(kidat(stmt,1),fi)
+?(naux[stmt]=="%=")&&(ft=="float"){a_fail("'%' sirf int par chalta hai",stmt,"");^}
+?(naux[stmt]!="=")&&((a_isstruct(ft))||(a_isarray(ft))){
+a_fail("struct/array field par augmented assignment nahi chalta (struct)",stmt,"");^
+}
+?a_compat(ft,vt)==false{
+a_fail("field "+ft+" hai, usme "+vt+" nahi daal sakte (struct)",stmt,"");^
+}
+^
+}
+?kind=="Assign"{
+?a_isbuiltin(nv[stmt]){
+a_fail("'"+nv[stmt]+"' reserved naam hai (built-in function)",stmt,"");^
+}
+v:=kidat(stmt,0);t:=a_typeof(v,fi)
+a_check_expr(v,fi);?aerrmsg!=""{^}
+cur:=a_scopetype(fi,nv[stmt])
+?(nk[v]=="ArrayLit")&&(nkids(v)==0)&&(naux2[stmt]=="")&&(a_isarray(cur)==false){
+a_fail("khaali array ka type samajh nahi aaya",stmt,"");^
+}
+target:=cur;?target==""{target:="int"}
+?(naux[stmt]=="%=")&&((target=="float")||(t=="float")){
+a_fail("'%' sirf int par chalta hai",stmt,"");^
+}
+?((t=="unknown")&&(nk[v]=="ArrayLit")&&(a_isarray(target)))==false{
+?a_compat(target,t)==false{
+a_fail("'"+nv[stmt]+"' "+target+" hai, usme "+t+" nahi daal sakte",stmt,"");^
+}
+}
+^
+}
+?kind=="Print"{
+k:=0;~k<nkids(stmt){
+e:=kidat(stmt,k)
+a_check_expr(e,fi);?aerrmsg!=""{^}
+?a_typeof(e,fi)=="void"{
+a_fail("void function ka result bolo nahi kar sakte",e,"");^
+}
+k+=1
+}
+^
+}
+?kind=="If"{
+a_check_cond(kidat(stmt,0),fi);?aerrmsg!=""{^}
+a_check_block(kidat(stmt,1),fi,depth);?aerrmsg!=""{^}
+?nkids(stmt)>2{a_check_block(kidat(stmt,2),fi,depth)}
+^
+}
+?kind=="While"{
+a_check_cond(kidat(stmt,0),fi);?aerrmsg!=""{^}
+a_check_block(kidat(stmt,1),fi,depth+1);^
+}
+?kind=="ForRange"{
+lim:=nkids(stmt)-1
+k:=0;~k<lim{
+e:=kidat(stmt,k)
+a_check_expr(e,fi);?aerrmsg!=""{^}
+?a_isin(a_typeof(e,fi),"int bool")==false{
+a_fail("dohrao range sirf int hoti hai",e,"");^
+}
+k+=1
+}
+a_check_block(kidat(stmt,nkids(stmt)-1),fi,depth+1);^
+}
+?kind=="ForEach"{
+a_check_expr(kidat(stmt,0),fi);?aerrmsg!=""{^}
+it:=a_typeof(kidat(stmt,0),fi)
+?(a_isarray(it)==false)&&(it!="string"){
+a_fail("@x:... for-each sirf array/string par chalta hai, "+it+" array nahi hai",stmt,"");^
+}
+a_check_block(kidat(stmt,1),fi,depth+1);^
+}
+?kind=="PushStmt"{
+base:=kidat(stmt,0)
+a_check_expr(base,fi);?aerrmsg!=""{^}
+a_check_expr(kidat(stmt,1),fi);?aerrmsg!=""{^}
+bt:=a_scopetype(fi,nv[base]);?bt==""{bt:="unknown"}
+?a_isarray(bt)==false{
+a_fail("'"+nv[base]+"' array nahi hai, usme << push nahi ho sakta",stmt,"");^
+}
+et:=a_typeof(kidat(stmt,1),fi)
+?a_compat(a_elem(bt),et)==false{
+a_fail("array "+bt+" mein "+et+" nahi daal sakte",stmt,"");^
+}
+^
+}
+?kind=="IndexAssign"{
+base:=kidat(stmt,0)
+a_check_expr(base,fi);?aerrmsg!=""{^}
+a_check_expr(kidat(stmt,1),fi);?aerrmsg!=""{^}
+a_check_expr(kidat(stmt,2),fi);?aerrmsg!=""{^}
+bt:=a_scopetype(fi,nv[base]);?bt==""{bt:="unknown"}
+?a_isarray(bt)==false{
+a_fail("'"+nv[base]+"' array nahi hai, index assignment nahi ho sakta",stmt,"");^
+}
+?a_isin(a_typeof(kidat(stmt,1),fi),"int bool")==false{
+a_fail("index sirf int hota hai",kidat(stmt,1),"");^
+}
+et:=a_typeof(kidat(stmt,2),fi)
+?(naux[stmt]=="%=")&&(a_elem(bt)=="float"){
+a_fail("'%' sirf int par chalta hai",stmt,"");^
+}
+?a_compat(a_elem(bt),et)==false{
+a_fail("array "+bt+" ke element mein "+et+" nahi daal sakte",stmt,"");^
+}
+^
+}
+?kind=="Return"{
+?fi<0{a_fail("'wapas' sirf kaam (function) ke andar hota hai",stmt,"");^}
+?nkids(stmt)>0{
+a_check_expr(kidat(stmt,0),fi);?aerrmsg!=""{^}
+t:=a_typeof(kidat(stmt,0),fi)
+?fret[fi]=="void"{
+a_fail("function '"+fnames[fi]+"' void hai, value wapas nahi kar sakta",stmt,"");^
+}
+?a_compat(fret[fi],t)==false{
+a_fail("function '"+fnames[fi]+"' "+fret[fi]+" wapas karta hai, "+t+" nahi",stmt,"");^
+}
+}:{
+?fret[fi]!="void"{
+a_fail("function '"+fnames[fi]+"' ko "+fret[fi]+" value wapas karni hai",stmt,"");^
+}
+}
+^
+}
+?a_isin(kind,"Break Continue"){
+?depth==0{a_fail("'roko'/'jaari' sirf loop ke andar hota hai",stmt,"")}
+^
+}
+?kind=="Exit"{
+?nkids(stmt)>0{
+a_check_expr(kidat(stmt,0),fi);?aerrmsg!=""{^}
+?a_isin(a_typeof(kidat(stmt,0),fi),"int bool")==false{
+a_fail("⇥ exit code sirf int hota hai",stmt,"");^
+}
+}
+^
+}
+?kind=="ExprStmt"{a_check_expr(kidat(stmt,0),fi);^}
+?kind=="Block"{a_check_stmts(stmt,0,fi,depth);^}
+}
+$a_check(root:i){
+k:=0;~k<nkids(root){
+stmt:=kidat(root,k);k+=1
+?nk[stmt]=="FuncDef"{
+a_check_stmts(stmt,a_fpcount[a_fnidx(nv[stmt])],a_fnidx(nv[stmt]),0)
+}:{
+a_check_stmt(stmt,-1,0)
+}
+?aerrmsg!=""{^}
+}
+}
+
+# ---- warnings ---------------------------------------------------------------
+$a_used_walk(node:i,ctx:i){
+*a_uname,a_ufn,a_cname
+?node<0{^}
+kind:=nk[node]
+?kind=="GlobalDecl"{^}
+?kind=="Name"{a_uname<<nv[node];a_ufn<<ctx}
+?kind=="Call"{
+a_cname<<nv[node]
+?a_isin(nv[node],"map flt red")&&(nkids(node)>0){
+last:=kidat(node,nkids(node)-1)
+?nk[last]=="Name"{a_cname<<nv[last]}
+}
+}
+c:=nkid[node];~c!=-1{nx:=nnext[c];a_used_walk(c,ctx);c:=nx}
+}
+$a_isused(ctx:i,name:s):b{
+k:=0;~k<|a_uname|{?(a_ufn[k]==ctx)&&(a_uname[k]==name){^true};k+=1}
+^false
+}
+$a_iscalled(name:s):b{
+@c:a_cname{?c==name{^true}}
+^false
+}
+$a_always_stmt(stmt:i):b{
+kind:=nk[stmt]
+?kind=="Return"{^true}
+?kind=="Block"{^a_always_stmts(stmt,0)}
+?kind=="If"{
+?nkids(stmt)<=2{^false}
+?(a_always_block(kidat(stmt,1)))&&(a_always_block(kidat(stmt,2))){^true}
+^false
+}
+?kind=="Match"{
+hasdef:=false
+k:=1;~k<nkids(stmt){
+csn:=kidat(stmt,k)
+?naux[csn]=="default"{hasdef:=true}
+?a_always_block(kidat(csn,nkids(csn)-1))==false{^false}
+k+=1
+}
+^hasdef
+}
+^false
+}
+$a_always_block(node:i):b{
+?node<0{^false}
+^a_always_stmt(node)
+}
+$a_always_stmts(parent:i,start:i):b{
+c:=nkid[parent];k:=0;last:=-1
+~c!=-1{?k>=start{last:=c};k+=1;c:=nnext[c]}
+?last<0{^false}
+^a_always_stmt(last)
+}
+$a_warn_unreach_block(node:i){
+?node<0{^}
+?nk[node]=="Block"{a_warn_unreach_stmts(node,0)}:{a_warn_unreach_stmts(node,-1)}
+}
+$a_warn_unreach_stmts(parent:i,start:i){
+# start=-1 matlab parent khud ek statement hai (Block nahi)
+term:=false
+k:=start;lim:=nkids(parent)
+?start<0{k:=0;lim:=1}
+~k<lim{
+stmt:=parent
+?start>=0{stmt:=kidat(parent,k)}
+k+=1
+?term{
+a_warn("W204","ye statement kabhi nahi chalega (unreachable)",stmt,"")
+term:=false
+}
+?a_isin(nk[stmt],"Return Break Continue Exit"){term:=true}
+kind:=nk[stmt]
+?kind=="If"{
+a_warn_unreach_block(kidat(stmt,1))
+?nkids(stmt)>2{a_warn_unreach_block(kidat(stmt,2))}
+}:?kind=="While"{
+a_warn_unreach_block(kidat(stmt,1))
+}:?kind=="ForEach"{
+a_warn_unreach_block(kidat(stmt,1))
+}:?kind=="ForRange"{
+a_warn_unreach_block(kidat(stmt,nkids(stmt)-1))
+}:?kind=="Match"{
+i:=1;~i<nkids(stmt){
+csn:=kidat(stmt,i)
+a_warn_unreach_block(kidat(csn,nkids(csn)-1))
+i+=1
+}
+}:?kind=="Block"{
+a_warn_unreach_stmts(stmt,0)
+}
+}
+}
+$a_warnings(root:i){
+k:=0;~k<nkids(root){
+stmt:=kidat(root,k);k+=1
+?nk[stmt]=="FuncDef"{
+a_used_walk(stmt,a_fnidx(nv[stmt]))
+}:{
+a_used_walk(stmt,-1)
+}
+}
+k:=0;~k<nkids(root){
+stmt:=kidat(root,k);k+=1
+?nk[stmt]=="FuncDef"{
+fi:=a_fnidx(nv[stmt])
+?a_iscalled(fnames[fi])==false{
+a_warn("W202","function '"+fnames[fi]+"' kabhi call nahi hua",stmt,"")
+}
+i:=0;~i<a_fpcount[fi]{
+pn:=a_fpname[a_fpstart[fi]+i]
+?a_isused(fi,pn)==false{
+a_warn("W201","parameter '"+pn+"' use nahi hua",stmt,"")
+}
+i+=1
+}
+i:=0;~i<|a_lname|{
+?a_lfn[i]==fi{
+vn:=a_lname[i]
+?(a_isparam(fi,vn)==false)&&(a_isused(fi,vn)==false){
+a_warn("W201","variable '"+vn+"' use nahi hua",stmt,"")
+}
+?(a_gidx(vn)>=0)&&(a_isparam(fi,vn)==false){
+a_warn("W205","local '"+vn+"' global ko shadow karta hai",stmt,"")
+}
+}
+i+=1
+}
+?(fret[fi]!="void")&&(a_always_stmts(stmt,a_fpcount[fi])==false){
+a_warn("W203","function '"+fnames[fi]+"' har path par value wapas nahi karta",stmt,"")
+}
+a_warn_unreach_stmts(stmt,a_fpcount[fi])
+}:{
+a_warn_unreach_stmts(stmt,-1)
+}
+}
+# globals: kahin bhi read na hue hon to W201
+gi:=0;~gi<|gname|{
+read:=false
+@u:a_uname{?u==gname[gi]{read:=true}}
+?read==false{
+node:=root
+k:=0;~k<nkids(root){
+stmt:=kidat(root,k)
+?(nk[stmt]=="Assign")&&(nv[stmt]==gname[gi]){node:=stmt;k:=nkids(root)}:{k+=1}
+}
+a_warn("W201","variable '"+gname[gi]+"' use nahi hua",node,"")
+}
+gi+=1
+}
+}
+
+# ---- entry point --------------------------------------------------------------
+$analyze(root:i):b{
+*aerrmsg,aerrline,aerrcol,aerrhint
+*fnames,fnode,fret,a_fpstart,a_fpcount,a_fpname,a_fptype,a_fpann
+*gname,gtype,sname,a_sfstart,a_sfcount,a_sfname,a_sftype,a_sdone,a_snode
+*a_lname,a_ltype,a_lfn,a_lstart,a_lbase,a_ltail,a_gdname,a_gdfn
+*warncode,warnmsg,warnline,warncol,warnhint,a_uname,a_ufn,a_cname
+aerrmsg:="";aerrline:=0;aerrcol:=0;aerrhint:=""
+fnames:=[];fnode:=[];fret:=[];a_fpstart:=[];a_fpcount:=[]
+a_fpname:=[];a_fptype:=[];a_fpann:=[]
+gname:=[];gtype:=[]
+sname:=[];a_sfstart:=[];a_sfcount:=[];a_sfname:=[];a_sftype:=[]
+a_sdone:=[];a_snode:=[]
+a_lname:=[];a_ltype:=[];a_lfn:=[]
+a_lstart:=[];a_lbase:=[];a_ltail:=1000000000
+a_gdname:=[];a_gdfn:=[]
+warncode:=[];warnmsg:=[];warnline:=[];warncol:=[];warnhint:=[]
+a_uname:=[];a_ufn:=[];a_cname:=[]
+a_collect(root)
+?aerrmsg!=""{^false}
+a_infer(root)
+a_check(root)
+?aerrmsg!=""{^false}
+a_warnings(root)
+^true
+}
