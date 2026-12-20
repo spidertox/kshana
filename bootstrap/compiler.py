@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-VERSION = "6.5.0"
+VERSION = "6.6.0"
 # Deeply nested (but valid) programs recurse in parser/analyzer/codegen;
 # CPython frames are heap-allocated, so a generous limit is safe and
 # matches the self-hosted compiler, which handles thousands of levels.
@@ -48,7 +48,8 @@ TYPE_NAMES = {"int", "float", "string", "bool", "void"}
 TYPE_SYMBOLS = {"ℤ": "int", "ℝ": "float", "𝕋": "string", "𝔹": "bool", "∅": "void"}
 # Canonical ASCII type letters: i int, f float, s string, b bool, v void.
 # Array types are recursive: ai/af/as/ab, aai (array of ai), aaPoint.
-# Map types (string keys) are recursive too: mi/ms/mf/mb, mai, mPoint.
+# Map types are recursive too: mi/ms/mf/mb, mai, mPoint (string keys);
+# ni/ns/nf/nb, nai, nPoint are int-key maps (v6.6).
 # Internal type strings keep the same spelling: "aai", "mi", "aPoint";
 # primitives are int/float/string/bool/void, structs their Capital name.
 TYPE_ALIASES = {"i": "int", "f": "float", "s": "string", "b": "bool", "v": "void",
@@ -56,6 +57,7 @@ TYPE_ALIASES = {"i": "int", "f": "float", "s": "string", "b": "bool", "v": "void
 ARRAY_TYPES = {"ai", "af", "as", "ab"}
 ELEM_TYPE = {"ai": "int", "af": "float", "as": "string", "ab": "bool",
              "mi": "int", "mf": "float", "ms": "string", "mb": "bool",
+             "ni": "int", "nf": "float", "ns": "string", "nb": "bool",
              "ri": "int", "rf": "float", "rs": "string", "rb": "bool"}
 TYPE_CODE = {"int": "i", "float": "f", "string": "s", "bool": "b", "void": "v",
              "ai": "ai", "af": "af", "as": "as", "ab": "ab"}
@@ -70,11 +72,11 @@ def _valid_type_word(word) -> bool:
         return True
     if word[:1].isupper():
         return True
-    if word[:1] in ("a", "m", "r") and len(word) >= 2:
+    if word[:1] in ("a", "m", "n", "r") and len(word) >= 2:
         rest = word[1:]
         if rest in ("i", "f", "s", "b") or rest[:1].isupper():
             return True
-        return len(rest) >= 2 and rest[:1] in ("a", "m", "r") \
+        return len(rest) >= 2 and rest[:1] in ("a", "m", "n", "r") \
             and _valid_type_word(rest)
     return False
 # Built-in (stdlib) functions: name -> (min_args, max_args).  These names are
@@ -112,7 +114,10 @@ BUILTINS = {"abs": (1, 1), "min": (2, 2), "max": (2, 2), "sqrt": (1, 1),
             "chnew": (1, 1), "chsend": (2, 2), "chrecv": (1, 1),
             "chsendt": (3, 3), "chrecvt": (2, 2), "chclose": (1, 1),
             # v6.2: Result constructors + stack trace
-            "ok": (1, 1), "bad": (1, 1), "trace": (0, 0), "rdb": (1, 1)}
+            "ok": (1, 1), "bad": (1, 1), "trace": (0, 0), "rdb": (1, 1),
+            # v6.6: string channels + hush (dry-run / REPL replay guard)
+            "chnews": (1, 1), "chsends": (2, 2), "chrecvs": (1, 1),
+            "chsendts": (3, 3), "chrecvts": (2, 2), "hush": (1, 1)}
 # Math constants (predefined float names, shadowable): pi, tau, eu.
 CONSTANTS = {"pi": "3.141592653589793", "tau": "6.283185307179586",
              "eu": "2.718281828459045"}
@@ -1338,7 +1343,7 @@ def unify(old: str, new: str) -> str:
         return "af"
     # Recursive composites: aai+aaf -> aaf, mi+mf -> mf, mai+maf -> maf.
     if len(old) >= 2 and len(new) >= 2 and old[0] == new[0] \
-            and old[0] in ("a", "m", "r"):
+            and old[0] in ("a", "m", "n", "r"):
         eo = ELEM_TYPE.get(old, old[1:])
         en = ELEM_TYPE.get(new, new[1:])
         merged = unify(eo, en)
@@ -1372,7 +1377,7 @@ class Analyzer:
         return self.struct_fields.get(name, [])
 
     def _valid_composite(self, t) -> bool:
-        if not isinstance(t, str) or len(t) < 2 or t[0] not in ("a", "m", "r"):
+        if not isinstance(t, str) or len(t) < 2 or t[0] not in ("a", "m", "n", "r"):
             return False
         rest = t[1:]
         if rest in ("i", "f", "s", "b"):
@@ -1386,8 +1391,16 @@ class Analyzer:
             and self._valid_composite(t)
 
     def is_map(self, t) -> bool:
-        return isinstance(t, str) and t[:1] == "m" \
+        # m<val> = string-key map, n<val> = int-key map (v6.6)
+        return isinstance(t, str) and t[:1] in ("m", "n") \
             and self._valid_composite(t)
+
+    def is_imap(self, t) -> bool:
+        return isinstance(t, str) and t[:1] == "n" \
+            and self._valid_composite(t)
+
+    def key_type(self, t) -> str:
+        return "int" if self.is_imap(t) else "string"
 
     def is_result(self, t) -> bool:
         return isinstance(t, str) and t[:1] == "r" \
@@ -1413,12 +1426,12 @@ class Analyzer:
             return "a" + elem
         return "unknown"
 
-    def maptype_of(self, val: str) -> str:
+    def maptype_of(self, val: str, prefix: str = "m") -> str:
         if val in ("int", "float", "string", "bool"):
-            return "m" + TYPE_CODE[val]
+            return prefix + TYPE_CODE[val]
         if val in self.structs or val in self.ifaces \
                 or self.is_composite(val) or self.is_result(val):
-            return "m" + val
+            return prefix + val
         return "unknown"
 
     def restype_of(self, elem: str) -> str:
@@ -1515,11 +1528,11 @@ class Analyzer:
             inner = self._common_type(self.elem_of(a), self.elem_of(b))
             return self.restype_of(inner)
         if (self.is_array(a) and self.is_array(b)) or \
-                (self.is_map(a) and self.is_map(b)):
+                (self.is_map(a) and self.is_map(b) and a[0] == b[0]):
             inner = self._common_type(self.elem_of(a), self.elem_of(b))
             if inner != "unknown":
                 return (self.arrtype_of(inner) if self.is_array(a)
-                        else self.maptype_of(inner))
+                        else self.maptype_of(inner, a[0]))
         return "unknown"
 
     def satisfies(self, struct_name, iface_name) -> bool:
@@ -1829,8 +1842,10 @@ class Analyzer:
                 it = self.type_of(stmt.iterable, scope)
                 if self.is_array(it):
                     elem = self.elem_of(it)
-                elif self.is_map(it) or it == "string":
-                    elem = "string"   # map iteration yields keys
+                elif self.is_map(it):
+                    elem = self.key_type(it)   # map iteration yields keys
+                elif it == "string":
+                    elem = "string"
                 else:
                     elem = "unknown"
                 upd(scope, stmt.var, elem)
@@ -2001,7 +2016,8 @@ class Analyzer:
             val = "unknown"
             for e in expr.values:
                 val = self._common_type(val, self.type_of(e, scope))
-            return self.maptype_of(val)
+            kt = self.type_of(expr.keys[0], scope) if expr.keys else "string"
+            return self.maptype_of(val, "n" if kt in ("int", "bool") else "m")
         if isinstance(expr, Index):
             bt = self.type_of(expr.base, scope)
             if self.is_composite(bt):
@@ -2027,14 +2043,16 @@ class Analyzer:
                     "sinh", "cosh", "tanh", "hypot"):
             return "float"
         if name in ("sort", "rev", "push", "err", "seed", "slp", "thr", "out",
-                    "lock", "unlock", "chsend", "chclose"):
+                    "lock", "unlock", "chsend", "chclose", "chsends"):
             return "void"
         if name == "mget":
             return self.elem_of(arg_t[0]) if arg_t else "unknown"
         if name == "mkeys":
-            return "as"
+            return "ai" if arg_t and self.is_imap(arg_t[0]) else "as"
         if name == "chrecvt":
             return "ai"
+        if name == "chrecvts":
+            return "as"
         if name == "sum":
             return "float" if arg_t and arg_t[0] == "af" else "int"
         if name == "pop":
@@ -2046,17 +2064,18 @@ class Analyzer:
                     "sh", "base", "dir", "ext", "rvs", "cap", "ttl", "apth",
                     "home", "tmpd", "exe", "hhead", "sha256", "md5", "b64e",
                     "b64d", "hex", "unhex", "uuid", "ex", "padl", "padr",
-                    "rpt", "hgeth", "hposth", "rln", "rdb"):
+                    "rpt", "hgeth", "hposth", "rln", "rdb", "chrecvs"):
             return "string"
         if name in ("rdi", "ti", "len", "ord", "sys", "pid", "hcode", "now",
                     "rndi", "shc", "cnt", "fsz", "fmtm", "sgn", "join",
-                    "nproc", "spn", "lnew", "chnew", "chrecv"):
+                    "nproc", "spn", "lnew", "chnew", "chrecv", "chnews"):
             return "int"
         if name in ("tf", "jnum", "clock", "rnd"):
             return "float"
         if name in ("eof", "fw", "fa", "fx", "has", "pre", "suf", "alp", "dig",
                     "aln", "spc", "js", "rxm", "mkd", "rm", "cp", "mv", "isd",
-                    "tty", "mhas", "mdel", "ltry", "chsendt"):
+                    "tty", "mhas", "mdel", "ltry", "chsendt", "chsendts",
+                    "hush"):
             return "bool"
         if name in ("fr", "fe", "up", "lo", "tr", "rep"):
             return "string"
@@ -2129,8 +2148,13 @@ class Analyzer:
             return all(self._compatible_value(self.elem_of(target), e, scope)
                        for e in expr.elements)
         if isinstance(expr, MapLit) and self.is_map(target):
-            return all(self._compatible_value(self.elem_of(target), e, scope)
-                       for e in expr.values)
+            kt = self.key_type(target)
+            return all(self.type_of(k, scope) == kt
+                       or (kt == "int"
+                           and self.type_of(k, scope) == "bool")
+                       for k in expr.keys) and \
+                all(self._compatible_value(self.elem_of(target), e, scope)
+                    for e in expr.values)
         if isinstance(expr, Call) and expr.func == "ok" \
                 and self.is_result(target) and len(expr.args) == 1:
             return self._compatible_value(self.elem_of(target),
@@ -2255,9 +2279,11 @@ class Analyzer:
                 if not self.is_composite(bt):
                     self.error(f"{bt} array/map nahi hai, index assignment nahi ho sakta", stmt)
                 it = self.type_of(stmt.index, scope)
-                if self.is_map(bt) and it != "string":
-                    self.error("map ki key sirf string hoti hai (index sirf "
-                               "string map ke liye)", stmt.index)
+                if self.is_map(bt) and it != self.key_type(bt) \
+                        and not (self.key_type(bt) == "int" and it == "bool"):
+                    self.error(f"map ki key sirf {self.key_type(bt)} hoti hai "
+                               f"(m<val>=string key, n<val>=int key)",
+                               stmt.index)
                 if self.is_array(bt) and it not in ("int", "bool"):
                     self.error("index sirf int hota hai", stmt.index)
                 et = self.type_of(stmt.value, scope)
@@ -2430,18 +2456,23 @@ class Analyzer:
                  f"spn function '{fn.name}' ko (int)->int hona chahiye")
             need(arg_t[1] in ("int", "bool"), "spn(f, int arg) chahiye")
         elif name in ("mhas", "mdel"):
-            need(self.is_map(arg_t[0]) and arg_t[1] == "string",
-                 f"{name}(map, string key) chahiye")
+            kt = self.key_type(arg_t[0]) if self.is_map(arg_t[0]) else "string"
+            need(self.is_map(arg_t[0])
+                 and (arg_t[1] == kt or (kt == "int" and arg_t[1] == "bool")),
+                 f"{name}(map, {kt} key) chahiye")
         elif name == "mkeys":
             need(self.is_map(arg_t[0]), "mkeys(map) chahiye")
         elif name == "mget":
-            need(self.is_map(arg_t[0]) and arg_t[1] == "string",
-                 "mget(map, string key, default) chahiye")
+            kt = self.key_type(arg_t[0]) if self.is_map(arg_t[0]) else "string"
+            need(self.is_map(arg_t[0])
+                 and (arg_t[1] == kt or (kt == "int" and arg_t[1] == "bool")),
+                 f"mget(map, {kt} key, default) chahiye")
             if self.is_map(arg_t[0]):
                 need(self._compatible_value(self.elem_of(arg_t[0]),
                                             expr.args[2], scope),
                      "mget default ka type map value jaisa hona chahiye")
-        elif name in ("lock", "unlock", "ltry", "chnew", "chrecv", "chclose"):
+        elif name in ("lock", "unlock", "ltry", "chnew", "chrecv", "chclose",
+                      "chnews", "chrecvs"):
             need(arg_t[0] in ("int", "bool"), f"{name}(int handle) chahiye")
         elif name == "chsend":
             need(all(t in ("int", "bool") for t in arg_t),
@@ -2452,6 +2483,18 @@ class Analyzer:
         elif name == "chrecvt":
             need(all(t in ("int", "bool") for t in arg_t),
                  "chrecvt(channel, int timeout_ms) chahiye")
+        elif name == "chsends":
+            need(arg_t[0] in ("int", "bool") and arg_t[1] == "string",
+                 "chsends(channel, string value) chahiye")
+        elif name == "chsendts":
+            need(arg_t[0] in ("int", "bool") and arg_t[1] == "string"
+                 and arg_t[2] in ("int", "bool"),
+                 "chsendts(channel, string value, int timeout_ms) chahiye")
+        elif name == "chrecvts":
+            need(all(t in ("int", "bool") for t in arg_t),
+                 "chrecvts(channel, int timeout_ms) chahiye")
+        elif name == "hush":
+            need(arg_t[0] in ("bool", "int"), "hush(bool) chahiye")
         elif name in ("map", "flt", "red"):
             self._check_higher_order(expr, scope, arg_t)
 
@@ -2667,10 +2710,18 @@ class Analyzer:
                 elem = merged
         elif isinstance(expr, MapLit):
             val = "unknown"
+            key_kind = None
             for k, e in zip(expr.keys, expr.values):
                 self._check_expr(k, scope)
-                if self.type_of(k, scope) != "string":
-                    self.error("map ki key sirf string hoti hai", k)
+                kt = self.type_of(k, scope)
+                kind = "int" if kt in ("int", "bool") else kt
+                if kind not in ("string", "int"):
+                    self.error("map ki key sirf string ya int hoti hai", k)
+                if key_kind is None:
+                    key_kind = kind
+                elif kind != key_kind:
+                    self.error("map ki keys ek hi type ki hon "
+                               "(string ya int, mix nahi)", k)
                 self._check_expr(e, scope)
                 et = self.type_of(e, scope)
                 if et == "void":
@@ -2688,9 +2739,11 @@ class Analyzer:
             if not self.is_composite(bt) and bt != "string":
                 self.error(f"{bt} array/map nahi hai, index nahi ho sakta", expr)
             it = self.type_of(expr.index, scope)
-            if self.is_map(bt) and it != "string":
-                self.error("map ki key sirf string hoti hai (index sirf "
-                           "string map ke liye)", expr.index)
+            if self.is_map(bt) and it != self.key_type(bt) \
+                    and not (self.key_type(bt) == "int" and it == "bool"):
+                self.error(f"map ki key sirf {self.key_type(bt)} hoti hai "
+                           f"(m<val>=string key, n<val>=int key)",
+                           expr.index)
             if not self.is_map(bt) and it not in ("int", "bool"):
                 self.error("index sirf int hota hai", expr.index)
         elif isinstance(expr, Slice):
@@ -2883,7 +2936,8 @@ def c_escape(text: str) -> str:
 
 
 class CodeGen:
-    def __init__(self, program: Program, analyzer: Analyzer, debug=False):
+    def __init__(self, program: Program, analyzer: Analyzer, debug=False,
+                 fast=False):
         self.program, self.an = program, analyzer
         self.lines: list[str] = []
         self.scope: dict[str, str] = {}
@@ -2891,6 +2945,9 @@ class CodeGen:
         self.helpers: dict[tuple, str] = {}
         self.temp_id = 0
         self.debug = debug
+        # --fast (v6.6): user fns may inline / tail-call; stack traces
+        # become approximate. Default keeps exact frame-walk traces.
+        self.fast = fast
         # Stack trace is always on, but via the frame-pointer chain at
         # error time (zero per-call cost; measured fib(35) 24ms both
         # ways, vs 156ms for the old per-call tracking). The tracked
@@ -2931,8 +2988,9 @@ class CodeGen:
         return d
 
     def arr_code(self, t: str) -> str:
-        """Runtime suffix: ai->i, aTask->Task, aai->ai, mi->i, mai->ai."""
-        return t[1:]
+        """Runtime suffix: ai->i, aTask->Task, aai->ai, mi->i, mai->ai.
+        Int-key maps get an n_ prefix so ni and mni do not collide."""
+        return "n_" + t[1:] if t[:1] == "n" else t[1:]
 
     def print_fn(self, t: str) -> str:
         if t in self.an.structs:
@@ -3057,7 +3115,7 @@ class CodeGen:
         e('fprintf(stderr, "{\\"ok\\":false,\\"error\\":{\\"code\\":\\"R102\\",\\"message\\":\\"out of memory\\"}}\\n");', 1)
         e('exit(1);', 1)
         e('}')
-        e('static void *kshana_alloc(size_t n) {')
+        e('static void *kshana_alloc2(size_t n, int zero) {')
         e('if (n > (size_t)-1 / 2) kshana_oom();', 1)
         e('pthread_mutex_lock(&kshana_rt_alloc_mu);', 1)
         e('size_t need = ((n ? n : 1) + 31) & ~(size_t)15;', 1)
@@ -3068,15 +3126,17 @@ class CodeGen:
         e('kshana_rt_chunks[kshana_rt_nchunks++] = kshana_rt_chunk; kshana_rt_chunk_left = cs;', 2)
         e('}', 1)
         e('char *raw = kshana_rt_chunk; kshana_rt_chunk += need; kshana_rt_chunk_left -= need;', 1)
-        e('*(size_t *)raw = n; memset(raw + 16, 0, n);', 1)
+        e('*(size_t *)raw = n; if (zero) memset(raw + 16, 0, n);', 1)
         e('pthread_mutex_unlock(&kshana_rt_alloc_mu); return raw + 16;', 1)
         e('}')
         e('static void *kshana_realloc(void *old, size_t n) {')
         e('if (!old) return kshana_alloc(n);', 1)
         e('size_t oldn = *(size_t *)((char *)old - 16);', 1)
-        e('void *ptr = kshana_alloc(n);', 1)
+        e('void *ptr = kshana_alloc_raw(n);', 1)
         e('memcpy(ptr, old, oldn < n ? oldn : n); return ptr;', 1)
         e('}')
+        e('static void *kshana_alloc(size_t n) { return kshana_alloc2(n, 1); }')
+        e('static void *kshana_alloc_raw(size_t n) { return kshana_alloc2(n, 0); }')
         e('static void kshana_arena_free(void) {')
         e('for (size_t k = 0; k < kshana_rt_nchunks; k++) free(kshana_rt_chunks[k]);', 1)
         e('free(kshana_rt_chunks); kshana_rt_chunks = NULL; kshana_rt_nchunks = 0; kshana_rt_chunk = NULL; kshana_rt_chunk_left = 0;', 1)
@@ -3195,46 +3255,59 @@ class CodeGen:
         e("static const char *kshana_str_at(const char *s, long long idx, int line) {")
         e("long long len = (long long)strlen(s);", 1)
         e("long long j = kshana_norm(idx, len, line);", 1)
-        e("char *r = (char *)kshana_alloc(2); r[0] = s[j]; r[1] = 0; return r;", 1)
+        e("char *r = (char *)kshana_alloc_raw(2); r[0] = s[j]; r[1] = 0; return r;", 1)
         e("}")
         e("static const char *kshana_str_slice(const char *s, long long lo, int has_lo,"
           " long long hi, int has_hi) {")
         e("long long len = (long long)strlen(s); long long x, y;", 1)
         e("kshana_slice_bounds(len, lo, has_lo, hi, has_hi, &x, &y);", 1)
-        e("char *r = (char *)kshana_alloc((size_t)(y - x) + 1);", 1)
+        e("char *r = (char *)kshana_alloc_raw((size_t)(y - x) + 1);", 1)
         e("memcpy(r, s + x, (size_t)(y - x)); r[y - x] = 0; return r;", 1)
         e("}")
         # Split into one shared buffer (separators become NULs) instead of
         # allocating every part: strings are immutable, so sharing is safe
         # and split-heavy code avoids an arena alloc per part.
-        e("static kshana_arr_s *kshana_split(const char *s, const char *sep) {")
-        e("kshana_arr_s *r = kshana_arr_s_new();", 1)
-        e("size_t sl = strlen(sep);", 1)
-        e("if (sl == 0) { kshana_push_s(r, s); return r; }", 1)
-        e("long long count = 1; const char *p = s;", 1)
-        e("while ((p = strstr(p, sep)) != NULL) { count++; p += sl; }", 1)
-        e("char *buf = (char *)kshana_alloc(strlen(s) + 1); strcpy(buf, s);", 1)
-        e("r->data = (const char **)kshana_alloc(sizeof(const char *) * (size_t)count);", 1)
-        e("r->cap = count; r->len = 0;", 1)
-        e("char *w = buf;", 1)
-        e("for (;;) { char *q = strstr(w, sep);", 1)
-        e("if (!q) { r->data[r->len++] = w; break; }", 2)
-        e("*q = 0; r->data[r->len++] = w; w = q + sl; }", 2)
-        e("return r;", 1)
-        e("}")
+        e('static kshana_arr_s *kshana_split(const char *s, const char *sep) {')
+        e('    kshana_arr_s *r = kshana_arr_s_new();')
+        e('    size_t sl = strlen(sep);')
+        e('    if (sl == 0) { kshana_push_s(r, s); return r; }')
+        e('    size_t n = strlen(s);')
+        e('    char *buf = (char *)kshana_alloc_raw(n + 1); memcpy(buf, s, n + 1);')
+        e('    /* one pass, data array grows: dense separators make per-match')
+        e('       memchr/strstr calls the bottleneck (measured 2x slower) */')
+        e('    r->cap = (long long)(n / 8) + 16; r->len = 0;')
+        e('    r->data = (const char **)kshana_alloc_raw(sizeof(const char *) * (size_t)r->cap);')
+        e('    r->data[r->len++] = buf;')
+        e('    if (sl == 1) {')
+        e('        for (char *p = buf; p < buf + n; p++) {')
+        e('            if (*p == sep[0]) {')
+        e('                *p = 0;')
+        e('                if (r->len == r->cap) { r->cap *= 2; r->data = (const char **)kshana_realloc(r->data, sizeof(const char *) * (size_t)r->cap); }')
+        e('                r->data[r->len++] = p + 1;')
+        e('            }')
+        e('        }')
+        e('        return r;')
+        e('    }')
+        e('    char *w = buf;')
+        e('    for (;;) { char *q = strstr(w, sep);')
+        e('        if (!q) break;')
+        e('        *q = 0; w = q + sl;')
+        e('        if (r->len == r->cap) { r->cap *= 2; r->data = (const char **)kshana_realloc(r->data, sizeof(const char *) * (size_t)r->cap); }')
+        e('        r->data[r->len++] = w; }')
+        e('    return r;')
+        e('}')
         e("static const char *kshana_join(kshana_arr_s *a, const char *sep) {")
-        e("size_t total = 1; long long n = a ? a->len : 0;", 1)
-        e("for (long long k = 0; k < n; k++) total += strlen(a->data[k]) + strlen(sep);", 1)
-        e("char *r = (char *)kshana_alloc(total); char *w = r; size_t sl = strlen(sep);", 1)
+        e("size_t sl = strlen(sep); long long n = a ? a->len : 0; size_t total = 1 + (n > 1 ? sl * (size_t)(n - 1) : 0);", 1)
+        e("for (long long k = 0; k < n; k++) total += strlen(a->data[k]);", 1)
+        e("char *r = (char *)kshana_alloc_raw(total); char *w = r;", 1)
         e("for (long long k = 0; k < n; k++) { size_t m = strlen(a->data[k]);", 1)
         e("if (k) { memcpy(w, sep, sl); w += sl; } memcpy(w, a->data[k], m); w += m; }", 2)
         e("*w = 0;", 1)
         e("return r;", 1)
         e("}")
         # conversions + min/max
-        e("static const char *kshana_i2s(long long v) { char *r = (char *)kshana_alloc(32);"
-          " snprintf(r, 32, \"%lld\", v); return r; }")
-        e("static const char *kshana_f2s(double v) { char *r = (char *)kshana_alloc(40);"
+        e("static const char *kshana_i2s(long long v) { char *r = (char *)kshana_alloc_raw(32); char tmp[32]; int i = 0; unsigned long long u = v < 0 ? 0ULL - (unsigned long long)v : (unsigned long long)v; do { tmp[i++] = (char)('0' + (int)(u % 10)); u /= 10; } while (u); int j = 0; if (v < 0) r[j++] = '-'; while (i > 0) r[j++] = tmp[--i]; r[j] = 0; return r; }")
+        e("static const char *kshana_f2s(double v) { char *r = (char *)kshana_alloc_raw(40);"
           " snprintf(r, 40, \"%.15g\", v); return r; }")
         e("static long long kshana_min_i(long long a, long long b) { return a < b ? a : b; }")
         e("static long long kshana_max_i(long long a, long long b) { return a > b ? a : b; }")
@@ -3312,7 +3385,7 @@ class CodeGen:
         e("size_t n = strlen(s);", 1)
         e("while (n && (s[n-1] == ' ' || s[n-1] == '\\t' || s[n-1] == '\\n'"
           " || s[n-1] == '\\r')) n--;", 1)
-        e("char *r = (char *)kshana_alloc(n + 1); memcpy(r, s, n); r[n] = 0; return r;", 1)
+        e("char *r = (char *)kshana_alloc_raw(n + 1); memcpy(r, s, n); r[n] = 0; return r;", 1)
         e("}")
         e("static int kshana_has(const char *s, const char *sub) {"
           " return strstr(s, sub) != NULL; }")
@@ -3343,13 +3416,13 @@ class CodeGen:
         e("for (int k = 1; k < kshana_rt_argc; k++) kshana_push_s(r, kshana_rt_argv[k]);", 1)
         e("return r;", 1)
         e("}")
-        e("static void kshana_err(const char *s) { fprintf(stderr, \"%s\\n\", s); }")
+        e("static void kshana_err(const char *s) { if (!kshana_hush_flag) fprintf(stderr, \"%s\\n\", s); }")
         e("static long long kshana_ord(const char *s, long long idx, int line) {")
         e("long long len = (long long)strlen(s);", 1)
         e("return (unsigned char)s[kshana_norm(idx, len, line)];", 1)
         e("}")
         e("static const char *kshana_chr(long long code) {")
-        e("char *r = (char *)kshana_alloc(2);", 1)
+        e("char *r = (char *)kshana_alloc_raw(2);", 1)
         e("r[0] = (char)(code & 0xff); r[1] = 0; return r;", 1)
         e("}")
         e("static long long kshana_char_code_str(const char *s) {")
@@ -3360,6 +3433,7 @@ class CodeGen:
         e("static int kshana_aln(long long c) { return kshana_alp(c) || kshana_dig(c); }")
         e("static int kshana_spc(long long c) { return c == ' ' || c == '\\t' || c == '\\n' || c == '\\r'; }")
         e('static long long kshana_sys(const char *cmd) {')
+        e('    if (kshana_hush_flag) return 0;')
         e('    int r = system(cmd);')
         e('    if (r == -1) return -1;')
         e('#ifdef _WIN32')
@@ -3392,6 +3466,7 @@ class CodeGen:
         e("}")
         e("static int kshana_fw_mode(const char *path, const char *content,"
           " const char *mode) {")
+        e('    if (kshana_hush_flag) { kshana_rt_file_err = ""; return 1; }')
         e("FILE *f = fopen(path, mode);", 1)
         e('if (!f) { kshana_rt_file_err = "cannot open file for writing"; return 0; }', 1)
         e("size_t n = strlen(content);", 1)
@@ -3410,7 +3485,7 @@ class CodeGen:
         e('   process capture, path/file utils. Error-as-value throughout:')
         e('   failure returns ""/0/false/empty and sets the fe() message. */')
         e('static const char *kshana_strdup_n(const char *s, size_t n) {')
-        e('    char *r = (char *)kshana_alloc(n + 1); memcpy(r, s, n); r[n] = 0; return r;')
+        e('    char *r = (char *)kshana_alloc_raw(n + 1); memcpy(r, s, n); r[n] = 0; return r;')
         e('}')
         e('typedef struct { char *buf; size_t len; size_t cap; } kshana_sb;')
         e('static void kshana_sb_putn(kshana_sb *b, const char *s, size_t n) {')
@@ -3709,6 +3784,7 @@ class CodeGen:
         e('    return kshana_sb_done(&b);')
         e('}')
         e('static const char *kshana_sh(const char *cmd) {')
+        e('    if (kshana_hush_flag) { kshana_rt_file_err = ""; return ""; }')
         e('    long long code = 0;')
         e('    const char *out = kshana_capture(cmd, &code);')
         e('    size_t n = strlen(out);')
@@ -3717,6 +3793,7 @@ class CodeGen:
         e('    return kshana_strdup_n(out, n);')
         e('}')
         e('static long long kshana_shc(const char *cmd) {')
+        e('    if (kshana_hush_flag) { kshana_rt_file_err = ""; return 0; }')
         e('    long long code = 0;')
         e('    kshana_capture(cmd, &code);')
         e('    kshana_rt_file_err = code == 0 ? "" : "command exited with non-zero status";')
@@ -3733,6 +3810,7 @@ class CodeGen:
         e('    return out;')
         e('}')
         e('static const char *kshana_hpost(const char *url, const char *body) {')
+        e('    if (kshana_hush_flag) { kshana_rt_file_err = ""; return ""; }')
         e('    kshana_sb b = {0, 0, 0};')
         e('    kshana_sb_puts(&b, "curl -g -sS -L -m 30 --proto \'=http,https\' --proto-redir \'=http,https\' -H \'Content-Type: application/json\' --data-raw ");')
         e('    kshana_sb_puts(&b, kshana_shq(body));')
@@ -3883,6 +3961,7 @@ class CodeGen:
         e('#endif')
         e('}')
         e('static int kshana_mkd(const char *path) {')
+        e('    if (kshana_hush_flag) { kshana_rt_file_err = ""; return 1; }')
         e('    if (!path[0]) { kshana_rt_file_err = "empty path"; return 0; }')
         e('    char *tmp = (char *)kshana_strdup_n(path, strlen(path));')
         e('    size_t n = strlen(tmp);')
@@ -3896,11 +3975,13 @@ class CodeGen:
         e('    return ok;')
         e('}')
         e('static int kshana_rm(const char *path) {')
+        e('    if (kshana_hush_flag) { kshana_rt_file_err = ""; return 1; }')
         e('    int ok = kshana_isd(path) ? rmdir(path) == 0 : unlink(path) == 0;')
         e('    kshana_rt_file_err = ok ? "" : "cannot remove (missing, or non-empty directory)";')
         e('    return ok;')
         e('}')
         e('static int kshana_cp(const char *src, const char *dst) {')
+        e('    if (kshana_hush_flag) { kshana_rt_file_err = ""; return 1; }')
         e('    FILE *in = fopen(src, "rb");')
         e('    if (!in) { kshana_rt_file_err = "cannot open source file"; return 0; }')
         e('    FILE *out = fopen(dst, "wb");')
@@ -3916,6 +3997,7 @@ class CodeGen:
         e('    return ok;')
         e('}')
         e('static int kshana_mv(const char *src, const char *dst) {')
+        e('    if (kshana_hush_flag) { kshana_rt_file_err = ""; return 1; }')
         e('    if (rename(src, dst) == 0) { kshana_rt_file_err = ""; return 1; }')
         e('    if (kshana_cp(src, dst) && unlink(src) == 0) { kshana_rt_file_err = ""; return 1; }')
         e('    kshana_rt_file_err = "cannot move file";')
@@ -4275,6 +4357,29 @@ class CodeGen:
         e('}')
         e('static void kshana_thr(const char *msg) { kshana_rt_error("R199", msg, 0); }')
         e('static const char *kshana_ex(void) { return kshana_rt_ex; }')
+        e('/* ---- v6.6 stack guard: deep recursion -> structured R110, not SIGSEGV.')
+        e('   Handler runs on an alternate signal stack (the real stack is full).')
+        e('   POSIX only; Windows keeps the OS default. --fast tail calls avoid')
+        e('   the overflow entirely for tail-recursive functions. */')
+        e('#ifndef _WIN32')
+        e('static void kshana_segv_handler(int sig) {')
+        e('    (void)sig;')
+        e('    static const char msg[] = "{\\"ok\\":false,\\"error\\":{\\"code\\":\\"R110\\",\\"severity\\":\\"error\\",\\"message\\":\\"stack overflow (deep recursion) or invalid memory access; tail-recursive code can use --fast\\",\\"line\\":0,\\"stack\\":[]}}\\n";')
+        e('    ssize_t w = write(2, msg, sizeof(msg) - 1); (void)w;')
+        e('    _exit(1);')
+        e('}')
+        e('static char kshana_altstack[65536];')
+        e('#endif')
+        e('static void kshana_guard_install(void) {')
+        e('#ifndef _WIN32')
+        e('    stack_t ss; ss.ss_sp = kshana_altstack; ss.ss_size = sizeof(kshana_altstack); ss.ss_flags = 0;')
+        e('    sigaltstack(&ss, NULL);')
+        e('    struct sigaction sa; memset(&sa, 0, sizeof(sa));')
+        e('    sa.sa_handler = kshana_segv_handler; sa.sa_flags = SA_ONSTACK;')
+        e('    sigaction(SIGSEGV, &sa, NULL);')
+        e('    sigaction(SIGBUS, &sa, NULL);')
+        e('#endif')
+        e('}')
         e('static long long kshana_idiv(long long a, long long b, int line) {')
         e('    if (!b) kshana_rt_error("R103", "division by zero", line);')
         e('    if (a == LLONG_MIN && b == -1) return a;')
@@ -4351,8 +4456,17 @@ class CodeGen:
         e('    size_t m = strlen(sub);')
         e('    if (!m) return 0;')
         e('    long long count = 0;')
+        e('    size_t n = strlen(s);')
         e('    const char *p = s;')
-        e('    while ((p = strstr(p, sub)) != NULL) { count++; p += m; }')
+        e('    if (m == 1) {')
+        e('        while ((p = (const char *)memchr(p, sub[0], (size_t)(s + n - p))) != NULL) { count++; p++; }')
+        e('        return count;')
+        e('    }')
+        e('    /* first-byte scan + memcmp beats strstr/memchr when matches are')
+        e('       dense (measured ~2-4x on the string benchmark) */')
+        e('    for (p = s; p + m <= s + n; p++) {')
+        e('        if (p[0] == sub[0] && memcmp(p, sub, m) == 0) { count++; p += m - 1; }')
+        e('    }')
         e('    return count;')
         e('}')
         e('static const char *kshana_cap(const char *s) {')
@@ -4427,7 +4541,7 @@ class CodeGen:
         e('    return kshana_rt_argc > 0 ? kshana_rt_argv[0] : "";')
         e('}')
         e('static void kshana_slp(long long ms) {')
-        e('    if (ms <= 0) return;')
+        e('    if (ms <= 0 || kshana_hush_flag) return;')
         e('    struct timespec ts;')
         e('    ts.tv_sec = (time_t)(ms / 1000);')
         e('    ts.tv_nsec = (long)(ms % 1000) * 1000000L;')
@@ -4454,6 +4568,7 @@ class CodeGen:
         e('}')
         e('/* ---- v6 HTTP with headers (curl subprocess) ---- */')
         e('static const char *kshana_http_h(const char *url, const char *body, int is_post, kshana_arr_s *headers, int head_only) {')
+        e('    if (kshana_hush_flag && is_post) { kshana_rt_file_err = ""; return ""; }')
         e('    kshana_sb b = {0, 0, 0};')
         e('    kshana_sb_puts(&b, "curl -g -sS -L -m 30 --proto \'=http,https\' --proto-redir \'=http,https\'");')
         e('    if (head_only) kshana_sb_puts(&b, " -I");')
@@ -4675,7 +4790,7 @@ class CodeGen:
         e('    return r;')
         e('}')
         e('static int kshana_tty(void) { return isatty(0) ? 1 : 0; }')
-        e('static void kshana_out(const char *s) { fputs(s, stdout); fflush(stdout); }')
+        e('static void kshana_out(const char *s) { if (kshana_hush_flag) return; fputs(s, stdout); fflush(stdout); }')
         e('/* ---- v6 concurrency: pthread spawn/join, $f(i):i functions ---- */')
         e('typedef struct kshana_spn_slot { pthread_t th; long long (*fn)(long long); long long arg; long long result; int used; } kshana_spn_slot;')
         e('static kshana_spn_slot kshana_spn_slots[256];')
@@ -4758,7 +4873,7 @@ class CodeGen:
         e('    }')
         e('    kshana_rt_file_err = "lock is held"; return 0;')
         e('}')
-        e('typedef struct { pthread_mutex_t mu; pthread_cond_t not_full; pthread_cond_t not_empty; long long *buf; long long cap; long long head; long long len; long long slot; long long gen; int has_slot; int used; int closed; } kshana_chan;')
+        e('typedef struct { pthread_mutex_t mu; pthread_cond_t not_full; pthread_cond_t not_empty; long long *buf; long long cap; long long head; long long len; long long slot; long long gen; int has_slot; int used; int closed; int is_str; } kshana_chan;')
         e('static kshana_chan kshana_chans[256];')
         e('static long long kshana_chnew(long long cap, int line) {')
         e('    if (cap < 0 || cap > 1000000)')
@@ -4771,7 +4886,7 @@ class CodeGen:
         e('        pthread_cond_init(&c->not_empty, NULL);')
         e('        c->buf = cap ? (long long *)kshana_alloc(sizeof(long long) * (size_t)cap) : NULL;')
         e('        c->cap = cap; c->head = 0; c->len = 0; c->slot = 0; c->gen = 0;')
-        e('        c->has_slot = 0; c->closed = 0; c->used = 1;')
+        e('        c->has_slot = 0; c->closed = 0; c->used = 1; c->is_str = 0;')
         e('        pthread_mutex_unlock(&kshana_sync_mu);')
         e('        kshana_rt_file_err = ""; return k;')
         e('    }')
@@ -4894,16 +5009,51 @@ class CodeGen:
         e('    pthread_mutex_unlock(&c->mu);')
         e('    kshana_rt_file_err = ""; return 1;')
         e('}')
+        e('/* ---- v6.6 string channels: same queue, pointer stored in the slot.')
+        e('   Kind is fixed at creation; mixing int/string ops is R111. */')
+        e('static void kshana_chan_kind(long long id, int line, int is_str) {')
+        e('    kshana_chan *c = kshana_chan_at(id, line);')
+        e('    if (c->is_str != is_str)')
+        e('        kshana_rt_error("R111", is_str ? "string channel operation on an int channel (use chnews)" : "int channel operation on a string channel (use chnew)", line);')
+        e('}')
+        e('static long long kshana_chnews(long long cap, int line) {')
+        e('    long long id = kshana_chnew(cap, line);')
+        e('    if (id >= 0) kshana_chans[id].is_str = 1;')
+        e('    return id;')
+        e('}')
+        e('static void kshana_chsends(long long id, const char *v, int line) {')
+        e('    kshana_chan_kind(id, line, 1);')
+        e('    kshana_chsend2(id, (long long)(size_t)v, 0, 0, line);')
+        e('}')
+        e('static int kshana_chsendts(long long id, const char *v, long long ms, int line) {')
+        e('    kshana_chan_kind(id, line, 1);')
+        e('    return kshana_chsend2(id, (long long)(size_t)v, ms, 1, line);')
+        e('}')
+        e('static const char *kshana_chrecvs(long long id, int line) {')
+        e('    kshana_chan_kind(id, line, 1);')
+        e('    long long v = 0; kshana_chrecv2(id, 0, 0, line, &v);')
+        e('    return (const char *)(size_t)v;')
+        e('}')
+        e('static kshana_arr_s *kshana_chrecvts(long long id, long long ms, int line) {')
+        e('    kshana_chan_kind(id, line, 1);')
+        e('    long long v = 0;')
+        e('    int ok = kshana_chrecv2(id, ms, 1, line, &v);')
+        e('    return kshana_arr_s_of(2, ok ? "1" : "0", ok ? (const char *)(size_t)v : "");')
+        e('}')
         e('static void kshana_chsend(long long id, long long v, int line) {')
+        e('    kshana_chan_kind(id, line, 0);')
         e('    kshana_chsend2(id, v, 0, 0, line);')
         e('}')
         e('static int kshana_chsendt(long long id, long long v, long long ms, int line) {')
+        e('    kshana_chan_kind(id, line, 0);')
         e('    return kshana_chsend2(id, v, ms, 1, line);')
         e('}')
         e('static long long kshana_chrecv(long long id, int line) {')
+        e('    kshana_chan_kind(id, line, 0);')
         e('    long long v = 0; kshana_chrecv2(id, 0, 0, line, &v); return v;')
         e('}')
         e('static kshana_arr_i *kshana_chrecvt(long long id, long long ms, int line) {')
+        e('    kshana_chan_kind(id, line, 0);')
         e('    long long v = 0;')
         e('    int ok = kshana_chrecv2(id, ms, 1, line, &v);')
         e('    return kshana_arr_i_of(2, (long long)ok, v);')
@@ -4931,11 +5081,14 @@ class CodeGen:
         self.emit('#ifdef __APPLE__')
         self.emit('#define _DARWIN_C_SOURCE 1')
         self.emit('#endif')
-        self.emit("#if defined(__GNUC__) || defined(__clang__)")
-        self.emit("#define KS_NOINLINE __attribute__((noinline))")
-        self.emit("#else")
-        self.emit("#define KS_NOINLINE")
-        self.emit("#endif")
+        if self.fast:
+            self.emit("#define KS_NOINLINE")
+        else:
+            self.emit("#if defined(__GNUC__) || defined(__clang__)")
+            self.emit("#define KS_NOINLINE __attribute__((noinline))")
+            self.emit("#else")
+            self.emit("#define KS_NOINLINE")
+            self.emit("#endif")
         self.emit("#include <stdio.h>")
         self.emit("#include <stdlib.h>")
         self.emit("#include <string.h>")
@@ -4955,13 +5108,26 @@ class CodeGen:
         self.emit("#include <limits.h>")
         self.emit("#include <setjmp.h>")
         self.emit("#include <pthread.h>")
+        self.emit("#include <signal.h>")
         self.emit()
         self.emit("static void kshana_rt_begin(void) { }")
         self.emit("static void *kshana_alloc(size_t n);")
+        self.emit("static void *kshana_alloc_raw(size_t n);")
         self.emit("static void *kshana_realloc(void *old, size_t n);")
+        # hush (v6.6): dry-run mode. printf is routed through a wrapper
+        # so print arguments still evaluate but produce no output; the
+        # REPL replays the session under hush(true) (see run_repl).
+        self.emit("static int kshana_hush_flag = 0;")
+        self.emit("static int kshana_sethush(long long on) { int prev = kshana_hush_flag; kshana_hush_flag = on ? 1 : 0; return prev; }")
+        self.emit("static int kshana_printf(const char *fmt, ...) {")
+        self.emit("if (kshana_hush_flag) return 0;", 1)
+        self.emit("va_list ap; va_start(ap, fmt);", 1)
+        self.emit("int r = vprintf(fmt, ap); va_end(ap); return r;", 1)
+        self.emit("}")
+        self.emit("#define printf kshana_printf")
         self.emit("static const char *kshana_concat(const char *a, const char *b) {")
         self.emit("size_t la = strlen(a), lb = strlen(b);", 1)
-        self.emit("char *r = (char *)kshana_alloc(la + lb + 1);", 1)
+        self.emit("char *r = (char *)kshana_alloc_raw(la + lb + 1);", 1)
         self.emit('if (!r) { fprintf(stderr, "memory khatam\\n"); exit(1); }', 1)
         self.emit("memcpy(r, a, la); memcpy(r + la, b, lb + 1);", 1)
         self.emit("return r;", 1)
@@ -5327,51 +5493,61 @@ class CodeGen:
         val = self.an.elem_of(t)
         mp = f"kshana_map_{code}"
         vct = self.c_type(val)
+        ikey = self.an.is_imap(t)   # n<val>: int keys; m<val>: string keys
+        kct = "long long" if ikey else "const char *"
         e = self.emit
-        e(f"typedef struct {mp} {{ long long len; long long cap; const char **keys; {vct} *vals; }} {mp};")
+        e(f"typedef struct {mp} {{ long long len; long long cap; {kct} *keys; {vct} *vals; }} {mp};")
         e(f"static {mp} *kshana_map_{code}_new(void) {{")
         e(f"{mp} *m = ({mp} *)kshana_alloc(sizeof({mp}));", 1)
         e("m->len = 0; m->cap = 0; m->keys = NULL; m->vals = NULL; return m;", 1)
         e("}")
-        e(f"static long long kshana_mfind_{code}({mp} *m, const char *k) {{")
+        e(f"static long long kshana_mfind_{code}({mp} *m, {kct} k) {{")
         e("if (!m) return -1;", 1)
-        e("for (long long i = 0; i < m->len; i++) if (strcmp(m->keys[i], k) == 0) return i;", 1)
+        if ikey:
+            e("for (long long i = 0; i < m->len; i++) if (m->keys[i] == k) return i;", 1)
+        else:
+            e("for (long long i = 0; i < m->len; i++) if (strcmp(m->keys[i], k) == 0) return i;", 1)
         e("return -1;", 1)
         e("}")
-        e(f"static {vct} kshana_mget_{code}({mp} *m, const char *k, int line) {{")
+        e(f"static {vct} kshana_mget_{code}({mp} *m, {kct} k, int line) {{")
         e(f"long long i = kshana_mfind_{code}(m, k);", 1)
         e("if (i < 0) {", 1)
         e("static _Thread_local char buf[256];", 2)
-        e('snprintf(buf, sizeof(buf), "map key not found: %s", k);', 2)
+        if ikey:
+            e('snprintf(buf, sizeof(buf), "map key not found: %lld", k);', 2)
+        else:
+            e('snprintf(buf, sizeof(buf), "map key not found: %s", k);', 2)
         e('kshana_rt_error("R104", buf, line);', 2)
         e("}", 1)
         e("return m->vals[i];", 1)
         e("}")
-        e(f"static {vct} kshana_mgetd_{code}({mp} *m, const char *k, {vct} dflt) {{")
+        e(f"static {vct} kshana_mgetd_{code}({mp} *m, {kct} k, {vct} dflt) {{")
         e(f"long long i = kshana_mfind_{code}(m, k);", 1)
         e("return i < 0 ? dflt : m->vals[i];", 1)
         e("}")
-        e(f"static {mp} *kshana_mset_{code}({mp} *m, const char *k, {vct} v) {{")
+        e(f"static {mp} *kshana_mset_{code}({mp} *m, {kct} k, {vct} v) {{")
         e(f"if (!m) m = kshana_map_{code}_new();", 1)
         e(f"long long i = kshana_mfind_{code}(m, k);", 1)
         e("if (i >= 0) { m->vals[i] = v; return m; }", 1)
         e("if (m->len == m->cap) { m->cap = m->cap ? m->cap * 2 : 8;", 1)
-        e("m->keys = (const char **)kshana_realloc(m->keys, sizeof(const char *) * (size_t)m->cap);", 2)
+        e(f"m->keys = ({kct} *)kshana_realloc(m->keys, sizeof({kct}) * (size_t)m->cap);", 2)
         e(f"m->vals = ({vct} *)kshana_realloc(m->vals, sizeof({vct}) * (size_t)m->cap); }}", 2)
         e("m->keys[m->len] = k; m->vals[m->len] = v; m->len++; return m;", 1)
         e("}")
-        e(f"static int kshana_mhas_{code}({mp} *m, const char *k) {{")
+        e(f"static int kshana_mhas_{code}({mp} *m, {kct} k) {{")
         e(f"return kshana_mfind_{code}(m, k) >= 0;", 1)
         e("}")
-        e(f"static int kshana_mdel_{code}({mp} *m, const char *k) {{")
+        e(f"static int kshana_mdel_{code}({mp} *m, {kct} k) {{")
         e(f"long long i = kshana_mfind_{code}(m, k);", 1)
         e("if (i < 0) return 0;", 1)
         e("for (long long j = i + 1; j < m->len; j++) { m->keys[j - 1] = m->keys[j]; m->vals[j - 1] = m->vals[j]; }", 1)
         e("m->len--; return 1;", 1)
         e("}")
-        e(f"static kshana_arr_s *kshana_mkeys_{code}({mp} *m) {{")
-        e("kshana_arr_s *r = kshana_arr_s_new();", 1)
-        e("if (m) for (long long i = 0; i < m->len; i++) kshana_push_s(r, m->keys[i]);", 1)
+        karr = "kshana_arr_i" if ikey else "kshana_arr_s"
+        kpush = "kshana_push_i" if ikey else "kshana_push_s"
+        e(f"static {karr} *kshana_mkeys_{code}({mp} *m) {{")
+        e(f"{karr} *r = {karr}_new();", 1)
+        e(f"if (m) for (long long i = 0; i < m->len; i++) {kpush}(r, m->keys[i]);", 1)
         e("return r;", 1)
         e("}")
         e(f"static {mp} *kshana_mcat_{code}({mp} *a, {mp} *b) {{")
@@ -5393,7 +5569,10 @@ class CodeGen:
         e(f"static void kshana_print_map_{code}({mp} *m) {{")
         e('printf("{");', 1)
         e("if (m) for (long long k = 0; k < m->len; k++) {", 1)
-        e('printf("%s\\"%s\\": ", k ? ", " : "", m->keys[k]);', 2)
+        if ikey:
+            e('printf("%s%lld: ", k ? ", " : "", m->keys[k]);', 2)
+        else:
+            e('printf("%s\\"%s\\": ", k ? ", " : "", m->keys[k]);', 2)
         if val == "string":
             e('printf("\\"%s\\"", m->vals[k]);', 2)
         else:
@@ -5585,6 +5764,7 @@ class CodeGen:
         self.emit("kshana_fn_count = (int)(sizeof(kshana_fn_table_data) / "
                   "sizeof(kshana_fn_table_data[0]));", 1)
         self.emit('kshana_rt_debug = getenv("KSHANA_DEBUG") ? 1 : 0;', 1)
+        self.emit("kshana_guard_install();", 1)
         if self.debug:
             self.emit("kshana_rt_debug = 1;", 1)
         if self.fn_has_try:
@@ -5683,7 +5863,8 @@ class CodeGen:
         self.emit("{", indent)
         self.emit(f"{self.c_type(bt)}{cv} = {self.gen_expr(target.base)};",
                   indent + 1)
-        itype = "const char *" if self.an.is_map(bt) else "long long"
+        itype = "const char *" if (self.an.is_map(bt)
+                                   and not self.an.is_imap(bt)) else "long long"
         self.emit(f"{itype} {iv} = {idx};", indent + 1)
         if op == "=":
             newval = val
@@ -5941,8 +6122,9 @@ class CodeGen:
             elif self.an.is_map(it):
                 # Iterate a snapshot of the keys (insertion order).
                 keys = f"kshana_fk{self.temp_id}"
+                karr = "kshana_arr_i" if self.an.is_imap(it) else "kshana_arr_s"
                 self.emit(f"{self.c_type(it)}{src} = {code};", indent)
-                self.emit(f"kshana_arr_s *{keys} = "
+                self.emit(f"{karr} *{keys} = "
                           f"kshana_mkeys_{self.arr_code(it)}({src});", indent)
                 self.emit(f"long long {n} = {keys}->len;", indent)
                 self.emit(f"for (long long {k} = 0; {k} < {n}; {k}++) {{", indent)
@@ -6284,6 +6466,18 @@ class CodeGen:
             return f"kshana_chrecvt({args[0]}, {args[1]}, {expr.line})"
         if name == "chclose":
             return f"kshana_chclose({args[0]}, {expr.line})"
+        if name == "chnews":
+            return f"kshana_chnews({args[0]}, {expr.line})"
+        if name == "chsends":
+            return f"kshana_chsends({args[0]}, {args[1]}, {expr.line})"
+        if name == "chrecvs":
+            return f"kshana_chrecvs({args[0]}, {expr.line})"
+        if name == "chsendts":
+            return f"kshana_chsendts({args[0]}, {args[1]}, {args[2]}, {expr.line})"
+        if name == "chrecvts":
+            return f"kshana_chrecvts({args[0]}, {args[1]}, {expr.line})"
+        if name == "hush":
+            return f"kshana_sethush({args[0]})"
         if name == "push":
             # Only valid as a statement; ExprStmt emits it with ';' and the
             # assignment back to the variable happens here via the Name.
@@ -6736,9 +6930,10 @@ def canonical_violations(source: str, filename: str,
 # --------------------------------------------------------------------------
 # Driver / CLI
 # --------------------------------------------------------------------------
-def compile_to_c(source: str, filename: str, debug: bool = False) -> str:
+def compile_to_c(source: str, filename: str, debug: bool = False,
+                 fast: bool = False) -> str:
     program, analyzer = analyze(source, filename)
-    return CodeGen(program, analyzer, debug=debug).generate()
+    return CodeGen(program, analyzer, debug=debug, fast=fast).generate()
 
 
 def default_cc() -> str:
@@ -6763,6 +6958,14 @@ CC_FLAGS = ["-O2", "-fwrapv", "-fno-omit-frame-pointer",
             "-fno-optimize-sibling-calls", "-std=c11",
             "-Wall", "-Wextra",
             "-Wno-unused-variable", "-Wno-unused-but-set-variable"]
+# --fast (v6.6): drop frame pointers + sibling-call ban (and KS_NOINLINE
+# via CodeGen.fast). Measured fib(35): 73ms default (exact traces) ->
+# 44ms sibling-only -> 24ms fast (= no-trace baseline). Trade-off:
+# stack traces may miss/merge inlined or tail-call frames, but tail
+# recursion becomes constant-stack. Default stays exact for agents.
+CC_FLAGS_FAST = ["-O2", "-fwrapv", "-std=c11",
+                 "-Wall", "-Wextra",
+                 "-Wno-unused-variable", "-Wno-unused-but-set-variable"]
 
 
 def _hashkey(text: str) -> str:
@@ -6835,10 +7038,12 @@ def _cc_run(cc: str, args) -> None:
 
 def build(source_path: Path, output: Optional[Path] = None,
           keep_c: bool = False, cc: Optional[str] = None,
-          use_cache: bool = True, debug: bool = False) -> Path:
+          use_cache: bool = True, debug: bool = False,
+          fast: bool = False) -> Path:
     cc = cc or default_cc()
+    flags = CC_FLAGS_FAST if fast else CC_FLAGS
     source = _read_source(source_path)
-    c_code = compile_to_c(source, str(source_path), debug=debug)
+    c_code = compile_to_c(source, str(source_path), debug=debug, fast=fast)
     output = output or source_path.with_suffix("")
     if str(output) == str(source_path):
         output = source_path.with_name(source_path.name + ".out")
@@ -6852,7 +7057,8 @@ def build(source_path: Path, output: Optional[Path] = None,
     if cache_on:
         cache_dir = _cache_dir()
         cache_dir.mkdir(parents=True, exist_ok=True)
-        cache_bin = cache_dir / ("bin-" + _hashkey(c_code + "|" + cc + "|" + VERSION)
+        cache_bin = cache_dir / ("bin-" + _hashkey(c_code + "|" + cc + "|" + VERSION
+                                                   + ("|fast" if fast else ""))
                                  + (".exe" if os.environ.get("OS") == "Windows_NT" else ""))
         if cache_bin.is_file():
             shutil.copyfile(cache_bin, output)
@@ -6864,22 +7070,23 @@ def build(source_path: Path, output: Optional[Path] = None,
         if cache_on and runtime is not None:
             # Incremental: reuse the cached runtime object, compile only
             # the user translation unit, then link.
-            rt_obj = _cache_dir() / ("rt-" + _hashkey(runtime + "|" + cc) + ".o")
+            rt_obj = _cache_dir() / ("rt-" + _hashkey(runtime + "|" + cc
+                                                      + ("|fast" if fast else "")) + ".o")
             if not rt_obj.is_file():
                 rt_c = td / "runtime.c"
                 rt_c.write_text(_runtime_c(runtime), encoding="utf-8")
                 tmp_obj = _cache_dir() / f"rt-tmp-{os.getpid()}.o"
-                _cc_run(cc, CC_FLAGS + ["-c", str(rt_c), "-o", str(tmp_obj)])
+                _cc_run(cc, flags + ["-c", str(rt_c), "-o", str(tmp_obj)])
                 os.replace(tmp_obj, rt_obj)
             user_c = td / "user.c"
             user_c.write_text(_runtime_header(runtime) + user, encoding="utf-8")
             user_o = td / "user.o"
-            _cc_run(cc, CC_FLAGS + ["-c", str(user_c), "-o", str(user_o)])
+            _cc_run(cc, flags + ["-c", str(user_c), "-o", str(user_o)])
             _cc_run(cc, [str(rt_obj), str(user_o), "-o", str(output), "-lm", "-pthread"])
         else:
             c_path = td / "program.c"
             c_path.write_text(c_code, encoding="utf-8")
-            _cc_run(cc, CC_FLAGS + [str(c_path), "-o", str(output), "-lm", "-pthread"])
+            _cc_run(cc, flags + [str(c_path), "-o", str(output), "-lm", "-pthread"])
     if cache_bin is not None:
         tmp_bin = _cache_dir() / f"bin-tmp-{os.getpid()}"
         shutil.copyfile(output, tmp_bin)
@@ -7046,6 +7253,12 @@ LSP_BUILTIN_DOCS = [
     ('bad', 'bad(msg) — Result error value (needs expected r<T> type)'),
     ('trace', 'trace():s — last error stack trace / current stack'),
     ('rdb', 'rdb(n):s — read exactly n bytes from stdin (fe()=="eof" if short)'),
+    ('chnews', 'chnews(cap):i — new string channel (0=rendezvous)'),
+    ('chsends', 'chsends(ch,s) — send string (blocks; R107 closed, R111 wrong kind)'),
+    ('chrecvs', 'chrecvs(ch):s — receive string (blocks)'),
+    ('chsendts', 'chsendts(ch,s,ms):b — timed string send'),
+    ('chrecvts', 'chrecvts(ch,ms):as — timed string receive ["1",value]/["0",""]'),
+    ('hush', 'hush(b):b — dry-run mode: suppress !/out/err, side-effect builtins no-op; returns previous'),
 ]
 
 # --------------------------------------------------------------------------
@@ -7240,6 +7453,41 @@ def _lsp_document_symbols(text: str) -> list:
     return out
 
 
+def _lsp_definition(uri: str, text: str, line: int, char: int):
+    word = _lsp_word(text, line, char)
+    if not word:
+        return None
+    for name, _kind, sline, scol, _detail in _lsp_symbols(text):
+        if name == word or name.endswith("." + word):
+            start_line = max(sline - 1, 0)
+            start_col = max(scol - 1, 0)
+            return {"uri": uri,
+                    "range": {"start": {"line": start_line,
+                                        "character": start_col},
+                              "end": {"line": start_line,
+                                      "character": start_col + len(name)}}}
+    return None
+
+
+def _lsp_apply_change(text: str, change: dict) -> str:
+    """One contentChange: ranged (incremental, sync kind 2) or full."""
+    rng = change.get("range")
+    new = change.get("text", "")
+    if not rng:
+        return new
+    lines = text.split("\n")
+
+    def offset(pos):
+        line = min(max(pos.get("line", 0), 0), len(lines) - 1)
+        char = min(max(pos.get("character", 0), 0), len(lines[line]))
+        return sum(len(lines[k]) + 1 for k in range(line)) + char
+
+    start, end = offset(rng["start"]), offset(rng["end"])
+    if end < start:
+        start, end = end, start
+    return text[:start] + new + text[end:]
+
+
 def _lsp_format(text: str) -> list:
     try:
         program = Parser(Lexer(text, "<lsp>").tokenize(), "<lsp>") \
@@ -7314,11 +7562,12 @@ def run_lsp() -> int:
             send({"jsonrpc": "2.0", "id": msg_id, "result": {
                 "capabilities": {
                     "positionEncoding": "utf-8",
-                    "textDocumentSync": 1,
+                    "textDocumentSync": 2,
                     "hoverProvider": True,
                     "completionProvider": {
                         "triggerCharacters": [".", "$", "%", "&"]},
                     "documentSymbolProvider": True,
+                    "definitionProvider": True,
                     "documentFormattingProvider": True},
                 "serverInfo": {"name": "kshana-lsp", "version": VERSION}}})
         elif method == "shutdown":
@@ -7328,8 +7577,10 @@ def run_lsp() -> int:
             docs[uri] = text_doc.get("text", "")
             publish(uri, docs[uri])
         elif method == "textDocument/didChange":
-            changes = params.get("contentChanges") or [{}]
-            docs[uri] = changes[0].get("text", "")
+            text = docs.get(uri, "")
+            for change in params.get("contentChanges") or [{}]:
+                text = _lsp_apply_change(text, change)
+            docs[uri] = text
             publish(uri, docs[uri])
         elif method == "textDocument/didSave":
             if params.get("text"):
@@ -7342,6 +7593,7 @@ def run_lsp() -> int:
                   "params": {"uri": uri, "diagnostics": []}})
         elif method in ("textDocument/hover", "textDocument/completion",
                         "textDocument/documentSymbol",
+                        "textDocument/definition",
                         "textDocument/formatting"):
             text = docs.get(uri, "")
             if not text:
@@ -7352,6 +7604,10 @@ def run_lsp() -> int:
                 pos = params.get("position") or {}
                 result = _lsp_hover(text, pos.get("line", 0),
                                     pos.get("character", 0))
+            elif method == "textDocument/definition":
+                pos = params.get("position") or {}
+                result = _lsp_definition(uri, text, pos.get("line", 0),
+                                         pos.get("character", 0))
             elif method == "textDocument/completion":
                 result = _lsp_completion(text)
             elif method == "textDocument/documentSymbol":
@@ -7383,11 +7639,14 @@ def _repl_is_statement(entry: str) -> bool:
 
 
 def run_repl(json_errors: bool = False) -> int:
-    """Line-by-line REPL: state = accumulated decls + statements, each entry
-    recompiles and reruns the whole session (binary cache keeps it fast)
-    and only the new stdout suffix is shown. An entry that fails to compile
-    or exits non-zero is not committed, so the session survives errors.
-    Bare expressions are printed. :q quit, :reset clear, :help."""
+    """Line-by-line REPL: state = accumulated decls + statements. Each
+    entry recompiles the session, but the replay runs under hush(true)
+    (v6.6): prior prints/err/out are suppressed and side-effect builtins
+    (fw/fa/sys/sh/shc/hpost/mkd/rm/cp/mv/slp) are no-ops, so side
+    effects do not repeat; only the new entry runs for real. seed(12345)
+    makes rnd replay deterministic. An entry that fails to compile or
+    exits non-zero is not committed. Bare expressions are printed.
+    :q quit, :reset clear, :help."""
     decls: list = []
     stmts: list = []
     prev_out = ""
@@ -7425,10 +7684,8 @@ def run_repl(json_errors: bool = False) -> int:
         committed = False
         last_err = ""
         for form in forms:
-            if is_decl:
-                program = "\n".join(decls + [form] + stmts) + "\n"
-            else:
-                program = "\n".join(decls + stmts + [form]) + "\n"
+            program = "\n".join(["hush(true);seed(12345)"] + decls + stmts
+                                + ["hush(false)", form]) + "\n"
             with tempfile.TemporaryDirectory(prefix="kshana-repl-") as td:
                 src = Path(td) / "repl.ksh"
                 src.write_text(program, encoding="utf-8")
@@ -8049,6 +8306,9 @@ def main(argv=None) -> int:
                              "++/--, ->, number underscore sab reject")
     parser.add_argument("--debug", action="store_true",
                         help="debug trace: har line/function entry stderr par")
+    parser.add_argument("--fast", action="store_true",
+                        help="fast mode: inline/tail-call allowed, stack "
+                             "trace approximate (default: exact trace)")
     parser.add_argument("--break", dest="breaks", action="append",
                         default=[], metavar="LINE|FN",
                         help="interactive debugger breakpoint (run/debug)")
@@ -8079,6 +8339,8 @@ def main(argv=None) -> int:
                        default=argparse.SUPPRESS, help="sakht canonical check")
         p.add_argument("--debug", action="store_true", default=argparse.SUPPRESS,
                        help="debug trace on karo")
+        p.add_argument("--fast", action="store_true", default=argparse.SUPPRESS,
+                       help="fast mode (approximate stack trace)")
         p.add_argument("--break", dest="breaks", action="append",
                        default=argparse.SUPPRESS, metavar="LINE|FN",
                        help="debugger breakpoint line/function")
@@ -8199,12 +8461,14 @@ def main(argv=None) -> int:
                 print(formatted, end="")
         elif args.command == "emit-c":
             print(compile_to_c(source, str(source_path),
-                               debug=getattr(args, "debug", False)), end="")
+                               debug=getattr(args, "debug", False),
+                               fast=getattr(args, "fast", False)), end="")
         elif args.command == "build":
             out = build(source_path, Path(args.output) if args.output else None,
                         keep_c=args.keep_c, cc=args.cc,
                         use_cache=not args.no_cache,
-                        debug=getattr(args, "debug", False))
+                        debug=getattr(args, "debug", False),
+                        fast=getattr(args, "fast", False))
             if getattr(args, "json", False):
                 print(json.dumps({"ok": True, "binary": str(out)}))
             else:
@@ -8213,7 +8477,8 @@ def main(argv=None) -> int:
             with tempfile.TemporaryDirectory(prefix="kshana-") as td:
                 binary = build(source_path, Path(td) / "program", cc=args.cc,
                            use_cache=not args.no_cache,
-                           debug=getattr(args, "debug", False))
+                           debug=getattr(args, "debug", False),
+                           fast=getattr(args, "fast", False))
                 run_env = None
                 if interactive:
                     run_env = dict(os.environ, KSHANA_DBG="1")

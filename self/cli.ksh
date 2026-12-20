@@ -5,7 +5,7 @@
 &"analyze.ksh"
 &"codegen.ksh"
 &"fmtlib.ksh"
-VERSION:s:="6.5.0"
+VERSION:s:="6.6.0"
 clifile:s:=""
 jsonerr:b:=false
 $classify(msg:s):as{
@@ -391,11 +391,11 @@ forms:as:=[entry]
 committed:=false;lasterr:=""
 @form:forms{
 ?committed{!!}
-parts:as:=[]
+parts:as:=["hush(true);seed(12345)"]
 @d:decls{parts<<d}
-?isdecl{parts<<form}
 @st:stmts{parts<<st}
-?!isdecl{parts<<form}
+parts<<"hush(false)"
+parts<<form
 prog:=jn(parts,"\n")+"\n"
 tmp:=tmpdir()+"/kshana-repl-"+ts(pid())+".ksh"
 fw(tmp,prog)
@@ -1320,8 +1320,8 @@ lspscol:ai:=[]
 lspsdetail:as:=[]
 lspkw:as:=["true","false","pi","tau","eu","i","f","s","b","v","ai","af","as","ab"]
 lspkwdoc:as:=["true — boolean literal","false — boolean literal","pi:f — 3.141592653589793","tau:f — 6.283185307179586","eu:f — 2.718281828459045 (Euler)","i — int type","f — float type","s — string type","b — bool type","v — void type","ai — array of int (recursive: aai, aaPoint, ...)","af — array of float","as — array of string","ab — array of bool"]
-lspbname:as:=["abs","min","max","sqrt","pow","floor","ceil","sort","rev","sum","pop","sp","jn","rd","rdi","rdf","eof","ti","tf","ts","len","push","fr","fw","fa","fx","fe","up","lo","tr","has","rep","pre","suf","map","flt","red","idx","args","err","ord","chr","alp","dig","aln","spc","sys","pid","cwd","env","js","jget","jnum","jarr","jkeys","jesc","jobj","hget","hpost","hcode","now","today","date","clock","rnd","rndi","seed","rxm","rxf","rxr","sh","shc","ls","mkd","rm","cp","mv","isd","base","dir","ext","sin","cos","tan","asin","acos","atan","atan2","log","log10","exp","sinh","cosh","tanh","hypot","sgn","clamp","padl","padr","rpt","rvs","cap","ttl","cnt","fsz","fmtm","apth","home","tmpd","exe","slp","hgeth","hposth","hhead","sha256","md5","b64e","b64d","hex","unhex","uuid","thr","ex","spn","join","nproc","rln","tty","out","mhas","mdel","mkeys","mget","lnew","lock","unlock","ltry","chnew","chsend","chrecv","chsendt","chrecvt","chclose","ok","bad","trace","rdb"]
-lspbdoc:as:=["abs(x) — absolute value","min(a,b) — smaller value","max(a,b) — larger value","sqrt(x):f — square root","pow(a,b):f — a raised to b","floor(x):f — round down","ceil(x):f — round up","sort(a) — sort ai/af/as/ab in place, returns a","rev(a) — reverse array in place, returns a","sum(a) — sum of numeric array","pop(a) — remove and return last element","sp(s,sep):as — split string (sep \"\" = chars... note: empty sep does not split)","jn(a,sep):s — join string array","rd():s — read one stdin line (loads all stdin)","rdi():i — read int from stdin","rdf():f — read float from stdin","eof():b — stdin exhausted?","ti(x):i — to int","tf(x):f — to float","ts(x):s — to string","len(a):i — length (canonical: |a|)","push(a,v) — append (canonical: a<<v)","fr(path):s — read file, \"\"+fe() on error","fw(path,s):b — write file","fa(path,s):b — append to file","fx(path):b — file exists?","fe():s — last I/O error message, \"\" if ok","up(s):s — uppercase","lo(s):s — lowercase","tr(s):s — trim whitespace","has(s,sub):b — contains substring","rep(s,old,new):s — replace all","pre(s,p):b — starts with prefix","suf(s,p):b — ends with suffix","map(a,f) — apply $f to each element","flt(a,f) — keep elements where $f(x) is true","red(a,f,init) — fold/reduce","idx(a,v):i — index of v or -1 (also idx(as,s) substring search in strings via has)","args():as — command-line arguments after --","err(s) — print to stderr","ord(s[,i]):i — byte code at i","chr(n):s — one-char string from code","alp(c):b — is letter/underscore","dig(c):b — is digit","aln(c):b — is alphanumeric","spc(c):b — is whitespace","sys(cmd):i — run shell command, exit code","pid():i — process id","cwd():s — current directory","env(name):s — environment variable","js(s):b — is valid JSON?","jget(json,path):s — value at dotted path a.b.0.c","jnum(json,path):f — numeric value at path","jarr(json,path):as — array elements as strings","jkeys(json[,path]):as — object keys","jesc(s):s — JSON-escape string contents","jobj(keys:as,vals:as):s — build JSON object","hget(url):s — HTTP GET via curl","hpost(url,body):s — HTTP POST via curl","hcode(url):i — HTTP status code","now():i — unix time seconds","today():s — YYYY-MM-DD","date(fmt):s — strftime format","clock():f — monotonic seconds","rnd():f — random [0,1)","rndi(lo,hi):i — random int inclusive","seed(n) — seed RNG (deterministic)","rxm(s,pat):b — POSIX regex match","rxf(s,pat):s — first regex match or \"\"","rxr(s,pat,repl):s — regex replace (& = match)","sh(cmd):s — shell capture stdout","shc(cmd):i — shell exit code","ls(dir):as — sorted directory entries","mkd(path):b — mkdir -p","rm(path):b — remove file/empty dir","cp(src,dst):b — copy file","mv(src,dst):b — move/rename","isd(path):b — is directory?","base(path):s — basename","dir(path):s — dirname","ext(path):s — extension without dot","sin(x):f — sine (radians)","cos(x):f — cosine","tan(x):f — tangent","asin(x):f — arc sine","acos(x):f — arc cosine","atan(x):f — arc tangent","atan2(y,x):f — atan2","log(x):f — natural log","log10(x):f — log base 10","exp(x):f — e^x","sinh(x):f — hyperbolic sine","cosh(x):f — hyperbolic cosine","tanh(x):f — hyperbolic tangent","hypot(a,b):f — sqrt(a*a+b*b)","sgn(x):i — sign -1/0/1","clamp(x,lo,hi) — clamp to range","padl(s,n,c):s — left-pad to width n","padr(s,n,c):s — right-pad to width n","rpt(s,n):s — repeat string","rvs(s):s — reverse string","cap(s):s — capitalize","ttl(s):s — title case","cnt(s,sub):i — count occurrences","fsz(path):i — file size, -1 on error","fmtm(path):i — file mtime, -1 on error","apth(path):s — absolute/canonical path","home():s — home directory","tmpd():s — temp directory","exe():s — argv[0]","slp(ms) — sleep milliseconds","hgeth(url,headers:as):s — GET with headers","hposth(url,body,headers:as):s — POST with headers","hhead(url):s — HEAD response headers","sha256(s):s — hex digest","md5(s):s — hex digest","b64e(s):s — base64 encode","b64d(s):s — base64 decode","hex(s):s — hex encode","unhex(s):s — hex decode","uuid():s — random UUID v4","thr(msg) — throw, catch with ??{ }:{ }","ex():s — caught exception message","spn(f,arg):i — spawn thread running $f(i):i, returns handle","join(h):i — join thread, result","nproc():i — CPU count","rln():s — read one line interactively (fe()==\"eof\" at EOF)","tty():b — stdin is a terminal?","out(s) — print without newline, flushed","mhas(m,k):b — map has key","mdel(m,k):b — delete map key","mkeys(m):as — map keys","mget(m,k,default) — map value or default","lnew():i — new errorcheck mutex lock handle","lock(h) — acquire lock (R106 on misuse)","unlock(h) — release lock","ltry(h):b — try acquire, false if held","chnew(cap):i — new int channel (0=rendezvous)","chsend(ch,v) — send (blocks; R107 if closed)","chrecv(ch):i — receive (blocks)","chsendt(ch,v,ms):b — timed send","chrecvt(ch,ms):ai — timed receive [ok,value]","chclose(ch) — close channel","ok(v) — Result success value","bad(msg) — Result error value (needs expected r<T> type)","trace():s — last error stack trace / current stack","rdb(n):s — read exactly n bytes from stdin (fe()==\"eof\" if short)"]
+lspbname:as:=["abs","min","max","sqrt","pow","floor","ceil","sort","rev","sum","pop","sp","jn","rd","rdi","rdf","eof","ti","tf","ts","len","push","fr","fw","fa","fx","fe","up","lo","tr","has","rep","pre","suf","map","flt","red","idx","args","err","ord","chr","alp","dig","aln","spc","sys","pid","cwd","env","js","jget","jnum","jarr","jkeys","jesc","jobj","hget","hpost","hcode","now","today","date","clock","rnd","rndi","seed","rxm","rxf","rxr","sh","shc","ls","mkd","rm","cp","mv","isd","base","dir","ext","sin","cos","tan","asin","acos","atan","atan2","log","log10","exp","sinh","cosh","tanh","hypot","sgn","clamp","padl","padr","rpt","rvs","cap","ttl","cnt","fsz","fmtm","apth","home","tmpd","exe","slp","hgeth","hposth","hhead","sha256","md5","b64e","b64d","hex","unhex","uuid","thr","ex","spn","join","nproc","rln","tty","out","mhas","mdel","mkeys","mget","lnew","lock","unlock","ltry","chnew","chsend","chrecv","chsendt","chrecvt","chclose","ok","bad","trace","rdb","chnews","chsends","chrecvs","chsendts","chrecvts","hush"]
+lspbdoc:as:=["abs(x) — absolute value","min(a,b) — smaller value","max(a,b) — larger value","sqrt(x):f — square root","pow(a,b):f — a raised to b","floor(x):f — round down","ceil(x):f — round up","sort(a) — sort ai/af/as/ab in place, returns a","rev(a) — reverse array in place, returns a","sum(a) — sum of numeric array","pop(a) — remove and return last element","sp(s,sep):as — split string (sep \"\" = chars... note: empty sep does not split)","jn(a,sep):s — join string array","rd():s — read one stdin line (loads all stdin)","rdi():i — read int from stdin","rdf():f — read float from stdin","eof():b — stdin exhausted?","ti(x):i — to int","tf(x):f — to float","ts(x):s — to string","len(a):i — length (canonical: |a|)","push(a,v) — append (canonical: a<<v)","fr(path):s — read file, \"\"+fe() on error","fw(path,s):b — write file","fa(path,s):b — append to file","fx(path):b — file exists?","fe():s — last I/O error message, \"\" if ok","up(s):s — uppercase","lo(s):s — lowercase","tr(s):s — trim whitespace","has(s,sub):b — contains substring","rep(s,old,new):s — replace all","pre(s,p):b — starts with prefix","suf(s,p):b — ends with suffix","map(a,f) — apply $f to each element","flt(a,f) — keep elements where $f(x) is true","red(a,f,init) — fold/reduce","idx(a,v):i — index of v or -1 (also idx(as,s) substring search in strings via has)","args():as — command-line arguments after --","err(s) — print to stderr","ord(s[,i]):i — byte code at i","chr(n):s — one-char string from code","alp(c):b — is letter/underscore","dig(c):b — is digit","aln(c):b — is alphanumeric","spc(c):b — is whitespace","sys(cmd):i — run shell command, exit code","pid():i — process id","cwd():s — current directory","env(name):s — environment variable","js(s):b — is valid JSON?","jget(json,path):s — value at dotted path a.b.0.c","jnum(json,path):f — numeric value at path","jarr(json,path):as — array elements as strings","jkeys(json[,path]):as — object keys","jesc(s):s — JSON-escape string contents","jobj(keys:as,vals:as):s — build JSON object","hget(url):s — HTTP GET via curl","hpost(url,body):s — HTTP POST via curl","hcode(url):i — HTTP status code","now():i — unix time seconds","today():s — YYYY-MM-DD","date(fmt):s — strftime format","clock():f — monotonic seconds","rnd():f — random [0,1)","rndi(lo,hi):i — random int inclusive","seed(n) — seed RNG (deterministic)","rxm(s,pat):b — POSIX regex match","rxf(s,pat):s — first regex match or \"\"","rxr(s,pat,repl):s — regex replace (& = match)","sh(cmd):s — shell capture stdout","shc(cmd):i — shell exit code","ls(dir):as — sorted directory entries","mkd(path):b — mkdir -p","rm(path):b — remove file/empty dir","cp(src,dst):b — copy file","mv(src,dst):b — move/rename","isd(path):b — is directory?","base(path):s — basename","dir(path):s — dirname","ext(path):s — extension without dot","sin(x):f — sine (radians)","cos(x):f — cosine","tan(x):f — tangent","asin(x):f — arc sine","acos(x):f — arc cosine","atan(x):f — arc tangent","atan2(y,x):f — atan2","log(x):f — natural log","log10(x):f — log base 10","exp(x):f — e^x","sinh(x):f — hyperbolic sine","cosh(x):f — hyperbolic cosine","tanh(x):f — hyperbolic tangent","hypot(a,b):f — sqrt(a*a+b*b)","sgn(x):i — sign -1/0/1","clamp(x,lo,hi) — clamp to range","padl(s,n,c):s — left-pad to width n","padr(s,n,c):s — right-pad to width n","rpt(s,n):s — repeat string","rvs(s):s — reverse string","cap(s):s — capitalize","ttl(s):s — title case","cnt(s,sub):i — count occurrences","fsz(path):i — file size, -1 on error","fmtm(path):i — file mtime, -1 on error","apth(path):s — absolute/canonical path","home():s — home directory","tmpd():s — temp directory","exe():s — argv[0]","slp(ms) — sleep milliseconds","hgeth(url,headers:as):s — GET with headers","hposth(url,body,headers:as):s — POST with headers","hhead(url):s — HEAD response headers","sha256(s):s — hex digest","md5(s):s — hex digest","b64e(s):s — base64 encode","b64d(s):s — base64 decode","hex(s):s — hex encode","unhex(s):s — hex decode","uuid():s — random UUID v4","thr(msg) — throw, catch with ??{ }:{ }","ex():s — caught exception message","spn(f,arg):i — spawn thread running $f(i):i, returns handle","join(h):i — join thread, result","nproc():i — CPU count","rln():s — read one line interactively (fe()==\"eof\" at EOF)","tty():b — stdin is a terminal?","out(s) — print without newline, flushed","mhas(m,k):b — map has key","mdel(m,k):b — delete map key","mkeys(m):as — map keys","mget(m,k,default) — map value or default","lnew():i — new errorcheck mutex lock handle","lock(h) — acquire lock (R106 on misuse)","unlock(h) — release lock","ltry(h):b — try acquire, false if held","chnew(cap):i — new int channel (0=rendezvous)","chsend(ch,v) — send (blocks; R107 if closed)","chrecv(ch):i — receive (blocks)","chsendt(ch,v,ms):b — timed send","chrecvt(ch,ms):ai — timed receive [ok,value]","chclose(ch) — close channel","ok(v) — Result success value","bad(msg) — Result error value (needs expected r<T> type)","trace():s — last error stack trace / current stack","rdb(n):s — read exactly n bytes from stdin (fe()==\"eof\" if short)","chnews(cap):i — new string channel (0=rendezvous)","chsends(ch,s) — send string (blocks; R107 closed, R111 wrong kind)","chrecvs(ch):s — receive string (blocks)","chsendts(ch,s,ms):b — timed string send","chrecvts(ch,ms):as — timed string receive [\"1\",value]/[\"0\",\"\"]","hush(b):b — dry-run mode: suppress !/out/err, side-effect builtins no-op; returns previous"]
 lspsnip:as:=["$fn","?if","?else","@for","@each","~while","!print","^ret","%struct","%%iface","?=match","??try","&import","arr","maplit","result","method"]
 lspsnipins:as:=["$${1:name}(${2:args}){\n\t$0\n}","?${1:cond}{\n\t$0\n}","?${1:cond}{$2}:{$0}","@${1:i}:${2:1}..${3:10}{\n\t$0\n}","@${1:x}:${2:arr}{\n\t!$1$0\n}","~${1:cond}{\n\t$0\n}","!$0","^$0","%${1:Name}{\n\t${2:field}:${3:i}\n}","%%${1:Name}{\n\t${2:method}():${3:i}\n}","?=${1:x}{\n\t${2:1}{!$3}:{$0}\n}","??{\n\t$1\n}:{!ex()$0}","&\"${1:mod}.ksh\"","${1:a}:${2:ai}:=[$0]","${1:m}:${2:mi}:={\"${3:k}\":$0}","${1:r}:${2:ri}:=ok($0)","$${1:Type}.${2:method}():${3:i}{\n\t^self.$0\n}"]
 $lsp_send(body:s){
@@ -1545,6 +1545,38 @@ items<<"{\"name\":\""+jesc(lspsname[k])+"\",\"detail\":\""+jesc(lspsdetail[k])+"
 }
 ^"["+jn(items,",")+"]"
 }
+$lsp_offset(text:s,line:i,ch:i):i{
+lines:=sp(text,"\n")
+?line<0{line:=0}
+?line>=|lines|{line:=|lines|-1}
+?ch<0{ch:=0}
+?ch>|lines[line]|{ch:=|lines[line]|}
+off:=0;k:=0;~k<line{off+=|lines[k]|+1;k+=1}
+^off+ch
+}
+$lsp_apply(text:s,body:s,k:i):s{
+bpath:="params.contentChanges."+ts(k)
+newtext:=jget(body,bpath+".text")
+?jget(body,bpath+".range.start.line")==""{^newtext}
+sl:=ti(jnum(body,bpath+".range.start.line"));sc:=ti(jnum(body,bpath+".range.start.character"))
+el:=ti(jnum(body,bpath+".range.end.line"));ec:=ti(jnum(body,bpath+".range.end.character"))
+start:=lsp_offset(text,sl,sc);endv:=lsp_offset(text,el,ec)
+?endv<start{tmpv:=start;start:=endv;endv:=tmpv}
+^text[0:start]+newtext+text[endv:]
+}
+$lsp_definition(uri:s,text:s,line:i,ch:i):s{
+word:=lsp_word(text,line,ch)
+?word==""{^"null"}
+lsp_collect(text)
+@k:0..|lspsname|-1{
+?lspsname[k]==word||suf(lspsname[k],"."+word){
+sl:=lspsline[k]-1;?sl<0{sl:=0}
+sc:=lspscol[k]-1;?sc<0{sc:=0}
+^"{\"uri\":\""+jesc(uri)+"\",\"range\":{\"start\":{\"line\":"+ts(sl)+",\"character\":"+ts(sc)+"},\"end\":{\"line\":"+ts(sl)+",\"character\":"+ts(sc+|lspsname[k]|)+" }}}"
+}
+}
+^"null"
+}
 $lsp_format(text:s):s{
 root:=parseprog(text)
 ?pfailed{^"[]"}
@@ -1576,7 +1608,7 @@ idraw:=lsp_idraw(body)
 uri:=jget(body,"params.textDocument.uri")
 ?=method{
 "initialize"{
-lsp_reply(idraw,"{\"capabilities\":{\"positionEncoding\":\"utf-8\",\"textDocumentSync\":1,\"hoverProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\"$\",\"%\",\"&\"]},\"documentSymbolProvider\":true,\"documentFormattingProvider\":true},\"serverInfo\":{\"name\":\"kshana-lsp\",\"version\":\""+VERSION+"\"}}")
+lsp_reply(idraw,"{\"capabilities\":{\"positionEncoding\":\"utf-8\",\"textDocumentSync\":2,\"hoverProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\"$\",\"%\",\"&\"]},\"documentSymbolProvider\":true,\"definitionProvider\":true,\"documentFormattingProvider\":true},\"serverInfo\":{\"name\":\"kshana-lsp\",\"version\":\""+VERSION+"\"}}")
 }
 "shutdown"{
 lspshutdown:=true
@@ -1588,7 +1620,12 @@ lsp_setdoc(uri,text)
 lsp_publish(uri,text)
 }
 "textDocument/didChange"{
-text:=jget(body,"params.contentChanges.0.text")
+text:=lsp_getdoc(uri)
+k:=0
+~jget(body,"params.contentChanges."+ts(k))!=""{
+text:=lsp_apply(text,body,k)
+k+=1
+}
 lsp_setdoc(uri,text)
 lsp_publish(uri,text)
 }
@@ -1622,6 +1659,12 @@ lsp_reply(idraw,lsp_docsymbols(lsp_getdoc(uri)))
 "textDocument/formatting"{
 lsp_reply(idraw,lsp_format(lsp_getdoc(uri)))
 }
+"textDocument/definition"{
+text:=lsp_getdoc(uri)
+line:=ti(jnum(body,"params.position.line"))
+ch:=ti(jnum(body,"params.position.character"))
+lsp_reply(idraw,lsp_definition(uri,text,line,ch))
+}
 :{
 ?idraw!=""&&!has(" initialized $/cancelRequest $/setTrace workspace/didChangeConfiguration workspace/didChangeWatchedFiles "," "+method+" "){
 lsp_send("{\"jsonrpc\":\"2.0\",\"id\":"+idraw+",\"error\":{\"code\":-32601,\"message\":\"method not found: "+jesc(method)+"\"}}")
@@ -1632,7 +1675,7 @@ lsp_send("{\"jsonrpc\":\"2.0\",\"id\":"+idraw+",\"error\":{\"code\":-32601,\"mes
 ^0
 }
 $main():i{
-*clifile,jsonerr,cgdebug
+*clifile,jsonerr,cgdebug,cgfast
 a:=args()
 progargs:as:=[]
 cut:=idx(a,"--")
@@ -1642,7 +1685,7 @@ a:=a[0:cut]
 }
 cmd:="";file:="";output:="";cc:=""
 keepc:b:=false;nocache:b:=false;jsonout:b:=false;canonical:b:=false;strict:b:=false;writefmt:b:=false
-strictcanon:b:=false;debug:b:=false;force:b:=false;locked:b:=false;savepkg:b:=false;indexpath:s:=""
+strictcanon:b:=false;debug:b:=false;fast:b:=false;force:b:=false;locked:b:=false;savepkg:b:=false;indexpath:s:=""
 breaks:as:=[];dbginteractive:b:=false
 k:=0
 ~k<|a|{
@@ -1654,6 +1697,7 @@ x:=a[k]
 "--strict"{strict:=true}
 "--strict-canonical"{strictcanon:=true}
 "--debug"{debug:=true}
+"--fast"{fast:=true}
 "--break"{k+=1;?k<|a|{breaks<<a[k]}}
 "--force"{force:=true}
 "--locked"{locked:=true}
@@ -1676,7 +1720,7 @@ x:=a[k]
 k+=1
 }
 ?cmd==""||cmd=="help"{
-err("usage: kshana [--json-errors] [--canonical] [--strict] [--strict-canonical] [--debug] [--break <line|fn>] <build|run|debug|check|emit-c|fmt|repl|lsp|install|update|list|remove> [file.ksh] [options]")
+err("usage: kshana [--json-errors] [--canonical] [--strict] [--strict-canonical] [--debug] [--fast] [--break <line|fn>] <build|run|debug|check|emit-c|fmt|repl|lsp|install|update|list|remove> [file.ksh] [options]")
 err("KSHANA -- a programming language designed exclusively for AI coding agents")
 ?cmd=="help"{^0}
 ^2
@@ -1748,7 +1792,7 @@ formatted:=fmtprog(root)
 }
 ^0
 }
-cgdebug:=debug
+cgdebug:=debug;cgfast:=fast
 ccode:=gencode(root)
 ?cmd=="emit-c"{
 !ccode[0:|ccode|-1]
@@ -1763,6 +1807,11 @@ outv:=output
 tmpbase:=tmpdir()+"/kshana-"+ts(pid())
 gccerr:=tmpbase+".gccerr"
 flags:=" -O2 -fwrapv -std=c11 -Wall -Wextra -Wno-unused-variable -Wno-unused-but-set-variable -fno-omit-frame-pointer -fno-optimize-sibling-calls "
+fasttag:=""
+?fast{
+flags:=" -O2 -fwrapv -std=c11 -Wall -Wextra -Wno-unused-variable -Wno-unused-but-set-variable "
+fasttag:="|fast"
+}
 cacheon:b:=!nocache&&env("KSHANA_NO_CACHE")==""
 cachebin:=""
 bin:=outv
@@ -1770,7 +1819,7 @@ bin:=outv
 hit:b:=false
 ?cacheon{
 mkd(cachedir())
-cachebin:=cachedir()+"/bin-"+hashkey(ccode+"|"+cc+"|"+VERSION)+exesuffix()
+cachebin:=cachedir()+"/bin-"+hashkey(ccode+"|"+cc+"|"+VERSION+fasttag)+exesuffix()
 ?fx(cachebin){
 hit:=true
 ?cmd=="build"{cp(cachebin,outv)}:{bin:=cachebin}
@@ -1783,7 +1832,7 @@ done:b:=false
 ?cacheon&&|parts|>=2{
 rt:=parts[0]
 ucode:=jn(parts[1:],"/* kshana:runtime-end */\n")
-rtobj:=cachedir()+"/rt-"+hashkey(rt+"|"+cc)+".o"
+rtobj:=cachedir()+"/rt-"+hashkey(rt+"|"+cc+fasttag)+".o"
 rc:=0
 ?!fx(rtobj){
 fw(tmpbase+"-rt.c",runtimec(rt))

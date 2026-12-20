@@ -101,6 +101,20 @@ def main():
         ratio = (f"{py_best / best:,.0f}x" if py_best / best >= 10 else f"{py_best / best:.2f}x") if py_best else "—"
         print(f"| {name} | {descr} | {compile_ms:,.0f} | {best:,.1f} | "
               f"{med:,.1f} | {py} | {ratio} |")
+    # --fast fib35: approximate traces, inline/tail-call (v6.6)
+    with tempfile.TemporaryDirectory() as td:
+        binary = Path(td) / "fib35-fast"
+        build_cmd = [sys.executable, str(ROOT / "bootstrap" / "compiler.py"),
+                     "--fast", "build", str(BENCH / "fib35.ksh"),
+                     "-o", str(binary), "--no-cache"]
+        if args.cc:
+            build_cmd += ["--cc", args.cc]
+        r = subprocess.run(build_cmd, capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+        best, med, out = timed([str(binary)], args.runs)
+        assert out == EXPECTED["fib35"], out
+        print(f"| fib35 --fast | fib(35), approximate trace | — | "
+              f"{best:,.1f} | {med:,.1f} | — | — |")
     print()
     print("Notes: min/median of "
           f"{args.runs} runs, includes process startup. Python equivalents "

@@ -1,4 +1,4 @@
-# Kshana Language Specification v6.5
+# Kshana Language Specification v6.6
 
 **KSHANA is a programming language designed exclusively for AI coding agents.**
 Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):
@@ -776,3 +776,38 @@ kscenter/kstrunc/ksrevwords`) — and grows the browser playground
 subset interpreter to most of the language. Semantics, costs and the
 C/KSHANA runtime boundary: `docs/RUNTIME-KSHANA.md` and
 `playground/README.md`.
+
+## 14. v6.6 additions — fast mode, int-key maps, string channels, hush
+
+- `--fast` (build/run/emit-c): generated C drops `KS_NOINLINE` and the
+  build drops `-fno-omit-frame-pointer -fno-optimize-sibling-calls`.
+  Measured fib(35): 73 ms default (exact frame-walk traces), 44 ms
+  sibling-calls-only, 24 ms `--fast`. Traces under `--fast` are
+  approximate; tail recursion is constant-stack. The binary/runtime
+  cache keys include the mode.
+- Int-key maps `n<value>` (`ni/ns/nf/nb/nai/nPoint`, recursive like
+  `m<value>`): literal `{1:"a"}` infers `ns`, `{}` still needs an
+  annotation (`m:ni:={}`), indexing/assignment/`mhas/mdel/mget` take
+  int keys, `@k:m` iterates int keys in insertion order, `mkeys`
+  returns `ai`, printing is `{1: "a"}`. Mixed string/int keys in one
+  literal, or a key of the wrong kind, is a compile-time type error.
+- String channels: `chnews(cap)`, `chsends`, `chrecvs`,
+  `chsendts(ch,s,ms):b`, `chrecvts(ch,ms):as` (`["1",value]` or
+  `["0",""]` on timeout/closed). Same bounded/rendezvous/close
+  semantics as int channels; using the wrong kind of operation is
+  runtime error `R111` (catchable). `chclose` works for both.
+- `hush(b):b` dry-run mode: while on, `!`/`out`/`err` produce no
+  output (arguments still evaluate) and `fw/fa/sys/sh/shc/hpost/
+  hposth/mkd/rm/cp/mv/slp` are no-ops returning success values.
+  Returns the previous state. The REPL replays prior entries under
+  `hush(true)` (plus `seed(12345)`), so session side effects do not
+  repeat; only the new entry runs for real.
+- Stack guard: on POSIX, SIGSEGV/SIGBUS is caught on an alternate
+  signal stack and reported as structured `R110` JSON with exit 1
+  (deep recursion no longer segfaults). Windows keeps OS defaults.
+- LSP: `textDocumentSync: 2` (incremental ranged edits; full-text
+  changes still accepted) and `textDocument/definition` for
+  document-local functions/methods/structs/interfaces/variables.
+- String runtime: one-pass `sp`, first-byte-scan `cnt`, non-zeroed
+  arena buffers where fully overwritten, manual `ts(int)`. The
+  string benchmark goes 89 ms -> ~51 ms (1.31x CPython, was 0.74x).

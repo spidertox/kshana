@@ -1,0 +1,16 @@
+{1: "z", 2: "b", 3: "c"} 3 [1, 2, 3] sach sach none
+1 z
+3 c
+300 sach
+{1: [1, 2], 2: [3]} 1
+2
+1 ["x"]
+hello ["0", ""]
+item-1
+item-2
+item-3
+receive on closed channel
+0
+sach
+visible
+["a", "", "b", ""] 2 2 ["x", "y", "z"]

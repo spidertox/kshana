@@ -10,6 +10,31 @@ before that), so early entries summarize what those documents record
 rather than quoting per-commit history. Dates are given only where the
 project record states them.
 
+## [6.6.0] - 2026-12-20
+
+Closing the remaining known gaps. Both compilers, fixpoint intact.
+
+### Added
+- `--fast` mode (build/run/emit-c): inline + tail-call, approximate
+  stack traces. fib(35) 73 ms default (exact traces) -> 24 ms fast.
+- String channels `chnews/chsends/chrecvs/chsendts/chrecvts`
+  (wrong-kind operation = `R111`).
+- Int-key maps `n<value>` (`ni/ns/nai/nPoint`, `{1:"a"}` infers `ns`,
+  `mkeys` returns `ai`).
+- `hush(b):b` dry-run builtin; REPL replays the session under
+  `hush(true)` so output/side effects no longer repeat per entry.
+- LSP incremental sync (kind 2) + `textDocument/definition`;
+  VS Code extension v0.3.0.
+- Stack guard: deep recursion reports structured `R110` (exit 1)
+  instead of segfaulting (POSIX alternate signal stack).
+- Canonical test 39, `tests-symbol/run_v66_tests.py` (44 checks,
+  both compilers), `examples/v66.ksh`.
+
+### Changed
+- String runtime: one-pass `sp`, first-byte-scan `cnt`, non-zeroed
+  arena buffers where fully overwritten, manual `ts(int)`.
+  String benchmark 89 ms -> ~51 ms (1.31x CPython, was 0.74x).
+
 ## [6.5.0] - 2026-12-20
 
 Release process, playground, runtime-in-KSHANA and community files.
@@ -259,6 +284,7 @@ math, conversions, stdin input `rd/rdi/rdf/eof`. Measured on the data
 demo: 111 chars / ~87 approx-BPE tokens vs Python's 202 / ~111.
 Compiles through C to a native binary (`gcc -O2`).
 
+[6.6.0]: https://github.com/spidertox/kshana/releases/tag/v6.6.0
 [6.5.0]: https://github.com/spidertox/kshana/releases/tag/v6.5.0
 [6.4.0]: https://github.com/spidertox/kshana/releases/tag/v6.4.0
 [6.3.0]: https://github.com/spidertox/kshana/releases/tag/v6.3.0

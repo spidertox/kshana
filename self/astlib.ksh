@@ -84,11 +84,11 @@ $istypename(w:s):b{
 c:=ord(w,0)
 ?has(" int float string bool void i f s b v ai af as ab "," "+w+" "){^true}
 ?(c>=65)&&(c<=90){^true}
-?((c==97)||(c==109)||(c==114))&&(|w|>=2){
+?((c==97)||(c==109)||(c==110)||(c==114))&&(|w|>=2){
 rest:=w[1:]
 ?has(" i f s b "," "+rest+" "){^true}
 ?(ord(rest,0)>=65)&&(ord(rest,0)<=90){^true}
-?(|rest|>=2)&&has(" a m r "," "+rest[0]+" "){^istypename(rest)}
+?(|rest|>=2)&&has(" a m n r "," "+rest[0]+" "){^istypename(rest)}
 }
 ^false
 }

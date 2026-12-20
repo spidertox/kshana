@@ -174,7 +174,19 @@ async function activate(context) {
           uri: event.document.uri.toString(),
           version: event.document.version,
         },
-        contentChanges: [{ text: event.document.getText() }],
+        // incremental sync (server textDocumentSync: 2); fall back to
+        // full text if VS Code gives no ranges
+        contentChanges: event.contentChanges.length
+          ? event.contentChanges.map((c) => ({
+              range: {
+                start: { line: c.range.start.line,
+                         character: c.range.start.character },
+                end: { line: c.range.end.line,
+                       character: c.range.end.character },
+              },
+              text: c.text,
+            }))
+          : [{ text: event.document.getText() }],
       });
     }),
     vscode.workspace.onDidSaveTextDocument((doc) => {
@@ -247,6 +259,22 @@ async function activate(context) {
                            sym.selectionRange.start.character,
                            sym.selectionRange.end.line,
                            sym.selectionRange.end.character)));
+      },
+    }),
+    vscode.languages.registerDefinitionProvider([selector, untitled], {
+      async provideDefinition(doc, position) {
+        const result = await ensureClient().request(
+          "textDocument/definition", {
+            textDocument: { uri: doc.uri.toString() },
+            position: { line: position.line, character: position.character },
+          });
+        if (!result || !result.range) return null;
+        return new vscode.Location(
+          vscode.Uri.parse(result.uri),
+          new vscode.Range(result.range.start.line,
+                           result.range.start.character,
+                           result.range.end.line,
+                           result.range.end.character));
       },
     }),
     vscode.languages.registerDocumentFormattingEditProvider(

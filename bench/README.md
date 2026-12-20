@@ -11,14 +11,15 @@ python3 bench/run_bench.py            # gcc (default CC)
 python3 bench/run_bench.py --cc clang # clang/LLVM backend via C
 ```
 
-## Results (v6.4.0, linux-x86_64, gcc 13.3, min/median of 5)
+## Results (v6.6.0, linux-x86_64, gcc, min/median of 5)
 
 | benchmark | workload | compile (ms) | kshana best (ms) | kshana median (ms) | python best (ms) | speedup |
 |---|---|---:|---:|---:|---:|---:|
-| fib35 | fib(35) recursion | 456 | 73.7 | 74.3 | 1,581 | 21x |
+| fib35 | fib(35) recursion | 529 | 76.1 | 78.6 | 1,590 | 21x |
+| fib35 `--fast` | fib(35), approximate trace | — | 24.4 | 24.9 | 1,590 | 65x |
 | sort | sort 200k ints + checksum | 567 | 44.4 | 45.8 | — | — |
 | json | 20k x jget/jkeys on one doc | 648 | 72.2 | 73.2 | 230 | 3.19x |
-| string | join 10k parts, 100x split+count | 506 | 88.9 | 89.5 | 66 | 0.74x |
+| string | join 10k parts, 100x split+count | 636 | 52.2 | 53.9 | 68 | 1.31x |
 | thread | 8 threads x sum loop (spn/join) | 570 | 73.2 | 107.3 | — | — |
 | loop | sum 1..100,000,000 loop | 476 | 0.9 | 1.0 | 9,910 | 10,622x |
 
@@ -29,12 +30,15 @@ Honest notes:
 - `loop` is closed-form optimized by gcc -O2, so it is **not** a
   per-iteration cost. `fib35` cannot be closed-formed; its number
   includes the always-on stack-trace frame pointers
-  (`-fno-omit-frame-pointer -fno-optimize-sibling-calls`): the same
-  program without trace support runs in ~24 ms.
-- `string` is slower than CPython (0.74x): CPython's `str.split` is a
-  highly optimized C loop. KSHANA's `sp` was rewritten in v6.4.0 to
-  split into one shared buffer (no allocation per part), which took
-  this benchmark from ~142 ms to ~89 ms.
+  (`-fno-omit-frame-pointer -fno-optimize-sibling-calls` plus
+  `noinline` user functions). `--fast` drops all three: 24 ms, with
+  approximate traces and constant-stack tail recursion.
+- `string` was slower than CPython in v6.4.0 (0.74x, 89 ms). v6.6.0
+  rewrote `sp` as a one-pass scan with a growing pointer array (dense
+  separators made per-match `memchr`/`strstr` calls the bottleneck),
+  `cnt` as a first-byte scan + `memcmp`, stopped zero-filling arena
+  buffers that are fully overwritten, and made `ts(int)` manual:
+  ~52 ms, 1.31x CPython.
 - `json`: `jget`/`jkeys` re-parse the document per call; the Python
   equivalent also `json.loads()` inside the loop (3 parses/iteration).
 - `sort`/`thread` have no Python column: the RNG sequence and the GIL

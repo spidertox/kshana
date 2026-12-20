@@ -1,0 +1,33 @@
+# v6.6: int-key maps (n<val>), string channels, hush dry-run
+m:ns:={1:"a",2:"b"}
+m[3]:="c"
+m[1]:="z"
+!m,|m|,mkeys(m),mhas(m,2),mdel(m,2),mget(m,9,"none")
+@k:m{!k,m[k]}
+n:={10:100,20:200}
+!n[10]+n[20],n=={20:200,10:100}
+big:nai:={1:[1,2],2:[3]}
+!big,big[1][0]
+both:ani:=[{1:1},{2:2}]
+!both[1][2]
+sm:mi:={"x":1}
+!sm["x"],mkeys(sm)
+ch:=chnews(2)
+chsends(ch,"hello")
+!chrecvs(ch),chrecvts(ch,20)
+$prod(x:i):i{
+@k:1..3{chsends(ch,"item-"+ts(k))}
+chclose(ch)
+^x
+}
+p:=spn(prod,0)
+??{
+~true{!chrecvs(ch)}
+}:{!ex()}
+!join(p)
+!hush(true)
+!"hidden"
+err("hidden too")
+!hush(false)
+!"visible"
+!sp("a,,b,",","),cnt("aaaa","aa"),cnt("item-item-","item-"),sp("x::y::z","::")

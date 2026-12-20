@@ -1,6 +1,6 @@
 # KSHANA Cheatsheet (one page)
 
-Canonical syntax, v6.5.0 — for AI agents generating KSHANA.
+Canonical syntax, v6.6.0 — for AI agents generating KSHANA.
 Symbols in depth: [SYMBOLS.md](SYMBOLS.md) · Learn it: [TUTORIAL.md](TUTORIAL.md) ·
 Full spec: `SPEC.md` in the repo (github.com/spidertox/kshana).
 
@@ -27,6 +27,7 @@ kshana run --debug file.ksh          # line/function trace + error stack
 kshana debug file.ksh                # interactive debugger: b/c/s/n/p/vars/bt/q
 kshana run --break 12 --break fib f.ksh  # debugger with line/function breakpoints
 kshana lsp                           # language server (stdio JSON-RPC)
+kshana --fast run file.ksh           # inline/tail-call; trace approximate, fib35 73->24ms
 ```
 
 ## Types & literals
@@ -34,7 +35,9 @@ kshana lsp                           # language server (stdio JSON-RPC)
 `i` int · `f` float · `s` string · `b` bool · `v` void ·
 `ai af as ab` arrays · `aName` array of struct. Composite spelling is
 recursive: `aai`/`aas`/`aaPoint` nested arrays, `mi`/`ms`/`mai`/`mPoint`
-string-key maps, `ri`/`rs`/`rPoint` Result, `aShape` array of interface. Inference is automatic; annotate when needed: `x:f:=1.5`,
+string-key maps, `ni`/`ns`/`nai`/`nPoint` int-key maps (`{1:"a"}` infers
+`ns`; `@k:m` yields keys, `mkeys(m)` is `as`/`ai`), `ri`/`rs`/`rPoint`
+Result, `aShape` array of interface. Inference is automatic; annotate when needed: `x:f:=1.5`,
 `a:ai:=[]`, `m:mi:={}` (empty array/map needs annotation or a later push). `true/false` print as `sach/jhooth`. Floats print `%.15g`.
 Strings: `"..."`, escapes `\n \t \r \\ \" \' \0`, byte-indexed (ASCII ops).
 
@@ -89,8 +92,9 @@ h:={"a":[1,2]};h["a"]<<9;!h                             # mai; ami/mmi/aas/aaPoi
 !m+{"w":1},m=={"z":3}                                    # merge (right wins), == by key
 ```
 
-Maps: string keys only, no slice, equality order-insensitive, reference
-type like arrays. Empty map: `m:mi:={}`.
+Maps: string keys (`m<val>`) or int keys (`n<val>`: `n:={1:"a"}` infers
+`ns`, `n[2]:="b"`, `mkeys(n):ai`), no slice, equality order-insensitive,
+reference type like arrays. Empty map: `m:mi:={}` / `m:ni:={}`.
 
 ## Structs, modules, match
 
@@ -127,13 +131,14 @@ tasks:aTask:=[Task{"a",true}]   # array of structs
 | Time/rand | `now():i` `today():s` `date(fmt):s` strftime · `clock():f` monotonic · `seed(n)` `rnd():f` [0,1) `rndi(lo,hi):i` inclusive |
 | Regex | `rxm(s,pat):b` `rxf(s,pat):s` first match · `rxr(s,pat,repl):s` `&` = whole match (POSIX ERE, no `\1`) |
 | Paths | `ls(dir):as` `mkd(path):b` mkdir -p · `rm(path):b` file/empty dir · `cp mv (src,dst):b` `isd(path):b` `base dir ext (path):s` |
-| Map | `mhas(m,k):b` `mdel(m,k):b` `mkeys(m):as` `mget(m,k,default)` |
+| Map | `mhas(m,k):b` `mdel(m,k):b` `mkeys(m):as/ai` `mget(m,k,default)` — k string for `m<val>`, int for `n<val>` |
 | Threads | `spn(f,arg):i` `join(h):i` `nproc():i` `slp(ms)` — `$f(i):i` on pthreads |
 | Locks | `lnew():i` `lock(h)` `unlock(h)` `ltry(h):b` — errorcheck mutex, misuse = R106 |
-| Channels | `chnew(cap):i` (0=rendezvous) `chsend(ch,v)` `chrecv(ch):i` `chsendt(ch,v,ms):b` `chrecvt(ch,ms):ai` `[1,v]`/`[0,0]` `chclose(ch)` — int values, closed = R107 |
+| Channels | int: `chnew(cap):i` (0=rendezvous) `chsend/chrecv/chsendt/chrecvt` (`[1,v]`/`[0,0]`) · string: `chnews/chsends/chrecvs/chsendts/chrecvts` (`["1",v]`/`["0",""]`) · `chclose(ch)` — closed = R107, wrong kind = R111 |
 | Try/catch | `??{ }:{ }` statement · `thr(msg)` throw · `ex():s` caught message |
 | Result | `ok(v)` `bad("msg")` (needs expected type) · `r.ok/.val/.err` · `r.orelse(d)` `r.map(f)` `r.then(f)` `r.must()` (R108) |
 | Trace | `trace():s` last error stack `"main:1 > outer:3 > inner:1"` — always on, also in error JSON |
+| Dry-run | `hush(b):b` suppress `!`/`out`/`err` + side-effect builtins no-op; returns previous (REPL replay uses it) |
 
 **Error-as-value:** file/JSON/HTTP/regex/path builtins never throw — failure
 returns `""`/`0`/`false`/`[]` and `fe()` holds the message. Branch on it:
@@ -166,17 +171,20 @@ reserved · `E206` import cycle · `E900` backend · `E901` file ·
 `R101` index out of bounds · `R102` out of memory · `R103` division by
 zero · `R104` map key not found · `R105` invalid lock/channel handle ·
 `R106` lock misuse · `R107` channel closed · `R108` Result `must()` ·
+`R110` stack overflow (guard, no segfault) · `R111` channel kind mismatch ·
 `R109` nil interface method call · `R199` `thr()`. Runtime errors are
 catchable with `??{ }:{ }` and always carry a `"stack"` in JSON.
 Warnings: `W201` unused var · `W202` unused function · `W203` missing return ·
 `W204` unreachable · `W205` shadows global.
 
-## Honest limitations (v6.5.0)
+## Honest limitations (v6.6.0)
 
 No classes/class inheritance (embedding + interfaces instead), lambdas,
 or socket/listen builtin (HTTP client only). Interface signature match
-is exact types; no conversion between different interfaces. Maps have string keys only; channels carry ints only (matching
-`spn`'s `(int)->int`); lock/channel handles are plain ints (max 256 each),
+is exact types; no conversion between different interfaces. Maps have
+string or int keys (no other key types); channels carry ints or strings
+(no struct channels — serialize); lock/channel handles are plain ints
+(max 256 each),
 and multi-lock ordering deadlock can still block (`ltry`/timed channel ops
 are the escape hatch). Arena memory freed at exit — no per-object free,
 so long-running processes grow. String ops are byte/ASCII, not Unicode.
@@ -184,10 +192,15 @@ Integer overflow wraps; division by zero is structured `R103`.
 `jget` re-validates the whole document per call; keys with a literal `.`
 are unaddressable. PRNG is deterministic xorshift64*, not cryptographic.
 Package manager has semver/lockfile/local registry index but no hosted
-registry; REPL reruns the session per entry, so earlier side effects
-repeat. Stack trace lines are function definition lines; tail calls are
-not optimized (exact traces), so deep tail recursion can overflow.
-LSP positions are byte offsets, full-document sync only. Debugger
+registry; the REPL replays the session under `hush(true)` per entry
+(output/side-effect builtins suppressed, `seed(12345)` for deterministic
+`rnd`), but reads (`fr`/`hget`), `now()` and a user `hush(false)` inside
+the session can still diverge from a truly persistent process. Stack
+trace lines are function definition lines; default builds do not
+optimize tail calls (exact traces) — deep recursion ends in `R110`,
+while `--fast` tail-calls in constant stack with approximate traces.
+LSP positions are byte offsets; incremental sync + definition are
+document-local (imports are not followed for definition). Debugger
 commands share stdin with the program; `p` shows scalars fully,
 arrays/maps as `<ai len=N>`, structs/interfaces/Results as `<Type>`.
 macOS/Windows are untested (audit + guards only; see README matrix);

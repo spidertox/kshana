@@ -132,6 +132,45 @@ Legacy keyword syntax (Hinglish, English, and Unicode aliases) still
 compiles for backward compatibility, but it is non-canonical; `kshana fmt`
 rewrites any alias form into the canonical symbol form.
 
+## What's new in v6.6.0
+
+The remaining known gaps, closed. Both compilers, fixpoint intact.
+Full notes: `docs/releases/v6.6.0.md`.
+
+- **`--fast` mode**: `kshana --fast run/build/emit-c` drops frame
+  pointers, the sibling-call ban and `noinline`, so user functions
+  inline and tail-call. Measured fib(35): **73 ms default** (exact
+  stack traces) → 44 ms (sibling calls only) → **24 ms `--fast`**
+  (= the no-trace baseline). Default stays exact-trace because agents
+  repair from traces; `--fast` trades trace fidelity (inlined/tail
+  frames may merge) for speed and constant-stack tail recursion.
+- **String speed**: one-pass `sp` split, first-byte-scan `cnt`,
+  raw (non-zeroed) arena buffers for fully-overwritten strings,
+  manual `ts(int)`. String benchmark **89 ms → ~51 ms, now 1.31x
+  faster than CPython** (was 0.74x).
+- **String channels**: `chnews/chsends/chrecvs/chsendts/chrecvts`
+  (timed receive returns `["1",value]`/`["0",""]`); mixing int and
+  string channel ops is structured `R111`. Struct channels are still
+  not supported — send a serialized string.
+- **Int-key maps**: `ni/ns/nf/nb/nai/nPoint` mirror `mi/...`
+  (`m:ns:={1:"a"}`, `m[3]="c"`, `@k:m` yields int keys, `mkeys`
+  returns `ai`). Literals infer the key kind; mixed keys are a
+  compile error.
+- **REPL without repeated side effects**: session replay now runs
+  under the new `hush(true)` dry-run mode — prior `!`/`out`/`err`
+  output is suppressed and side-effect builtins
+  (`fw/fa/sys/sh/shc/hpost*/mkd/rm/cp/mv/slp`) are no-ops, so only
+  the new entry executes for real. `hush(b):b` is also a normal
+  builtin (returns the previous state).
+- **LSP**: incremental sync (kind 2, ranged edits; full-text still
+  accepted) and `textDocument/definition` (functions, methods,
+  structs, interfaces, variables). VS Code extension v0.3.0 sends
+  ranged changes and registers a definition provider.
+- **Deep-recursion safety**: a SIGSEGV/SIGBUS guard on an alternate
+  signal stack turns stack overflow into structured `R110` JSON
+  (exit 1) instead of a segfault. POSIX only; `--fast` tail calls
+  avoid the overflow for tail-recursive code.
+
 ## What's new in v6.5.0
 
 Release process, a much bigger playground, runtime-in-KSHANA stdlib
@@ -560,19 +599,20 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 ```
 
 Every test program is compiled to a native binary and verified against its
-expected output. Latest run (v6.5.0): **8/8 legacy, 38/38 canonical,
-46/46 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
+expected output. Latest run (v6.6.0): **8/8 legacy, 39/39 canonical,
+47/47 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
 50/50 v6.3 LSP/debugger/platform (both compilers; mingw cross-compile
 skipped, no toolchain), 70/70 v6.4 fuzz-regression/security/memory
-(both compilers), lexer 85/85, expr 23/23, AST 85/85, fixpoint
-identical (Python/stage1/stage2 emit byte-identical C, 18,553 lines),
-131/131 under the self-compiler with emit-c byte-identical 79/79,
-playground 44/44 under node, version check clean**. Fuzzing (v6.4.0
-campaign): 20,000 mutated programs through the Python compiler, 2,400
-through the self-hosted compiler under ASan/UBSan, zero
-crashes/hangs; v6.5.0 smoke re-run 3,000 + 200x3, zero bugs.
-fib(35) is ~75ms on the development machine with the always-on stack
-trace (24ms without trace support; see Benchmarks).
+(both compilers), 44/44 v6.6 fast/channels/int-maps/hush-REPL/LSP/
+stack-guard (both compilers), lexer 86/86, expr 23/23, AST 86/86,
+fixpoint identical (Python/stage1/stage2 emit byte-identical C,
+19,051 lines), 133/133 under the self-compiler with emit-c
+byte-identical 80/80, playground 44/44 under node, version check
+clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through
+the Python compiler, 2,400 through the self-hosted compiler under
+ASan/UBSan, zero crashes/hangs; v6.6.0 smoke re-run 3,000 + 200x3,
+zero bugs. fib(35) is ~73ms on the development machine with the
+always-on stack trace, ~24ms with `--fast` (see Benchmarks).
 
 **v5.2.0** — Termux/Android fixes (temp files under `$TMPDIR`, default C
 compiler `$CC` or first of `cc`/`gcc`/`clang`, `--cc` overrides), plus

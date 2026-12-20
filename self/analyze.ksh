@@ -68,9 +68,9 @@ warnhint:as:=[]
 a_uname:as:=[]
 a_ufn:ai:=[]
 a_cname:as:=[]
-bname:as:=["abs","min","max","sqrt","pow","floor","ceil","sort","rev","sum","pop","sp","jn","rd","rdi","rdf","eof","ti","tf","ts","len","push","fr","fw","fa","fx","fe","up","lo","tr","has","rep","pre","suf","map","flt","red","idx","args","err","ord","chr","alp","dig","aln","spc","sys","pid","cwd","env","js","jget","jnum","jarr","jkeys","jesc","jobj","hget","hpost","hcode","now","today","date","clock","rnd","rndi","seed","rxm","rxf","rxr","sh","shc","ls","mkd","rm","cp","mv","isd","base","dir","ext","sin","cos","tan","asin","acos","atan","atan2","log","log10","exp","sinh","cosh","tanh","hypot","sgn","clamp","padl","padr","rpt","rvs","cap","ttl","cnt","fsz","fmtm","apth","home","tmpd","exe","slp","hgeth","hposth","hhead","sha256","md5","b64e","b64d","hex","unhex","uuid","thr","ex","spn","join","nproc","rln","tty","out","mhas","mdel","mkeys","mget","lnew","lock","unlock","ltry","chnew","chsend","chrecv","chsendt","chrecvt","chclose","ok","bad","trace","rdb"]
-bmin:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,1,1,1,1,1,1,1,0,0,1,1,2,2,2,1,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,1,1,2,1,3,3,3,2,1,1,1,2,1,1,1,0,0,0,1,2,3,1,1,1,1,1,1,1,0,1,0,2,1,0,0,0,1,2,2,1,3,0,1,1,1,1,2,1,3,2,1,1,1,0,1]
-bmax:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,2,1,1,1,1,1,1,0,0,1,1,2,2,2,2,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,1,1,2,1,3,3,3,2,1,1,1,2,1,1,1,0,0,0,1,2,3,1,1,1,1,1,1,1,0,1,0,2,1,0,0,0,1,2,2,1,3,0,1,1,1,1,2,1,3,2,1,1,1,0,1]
+bname:as:=["abs","min","max","sqrt","pow","floor","ceil","sort","rev","sum","pop","sp","jn","rd","rdi","rdf","eof","ti","tf","ts","len","push","fr","fw","fa","fx","fe","up","lo","tr","has","rep","pre","suf","map","flt","red","idx","args","err","ord","chr","alp","dig","aln","spc","sys","pid","cwd","env","js","jget","jnum","jarr","jkeys","jesc","jobj","hget","hpost","hcode","now","today","date","clock","rnd","rndi","seed","rxm","rxf","rxr","sh","shc","ls","mkd","rm","cp","mv","isd","base","dir","ext","sin","cos","tan","asin","acos","atan","atan2","log","log10","exp","sinh","cosh","tanh","hypot","sgn","clamp","padl","padr","rpt","rvs","cap","ttl","cnt","fsz","fmtm","apth","home","tmpd","exe","slp","hgeth","hposth","hhead","sha256","md5","b64e","b64d","hex","unhex","uuid","thr","ex","spn","join","nproc","rln","tty","out","mhas","mdel","mkeys","mget","lnew","lock","unlock","ltry","chnew","chsend","chrecv","chsendt","chrecvt","chclose","ok","bad","trace","rdb","chnews","chsends","chrecvs","chsendts","chrecvts","hush"]
+bmin:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,1,1,1,1,1,1,1,0,0,1,1,2,2,2,1,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,1,1,2,1,3,3,3,2,1,1,1,2,1,1,1,0,0,0,1,2,3,1,1,1,1,1,1,1,0,1,0,2,1,0,0,0,1,2,2,1,3,0,1,1,1,1,2,1,3,2,1,1,1,0,1,1,2,1,3,2,1]
+bmax:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,2,1,1,1,1,1,1,0,0,1,1,2,2,2,2,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,1,1,2,1,3,3,3,2,1,1,1,2,1,1,1,0,0,0,1,2,3,1,1,1,1,1,1,1,0,1,0,2,1,0,0,0,1,2,2,1,3,0,1,1,1,1,2,1,3,2,1,1,1,0,1,1,2,1,3,2,1]
 
 # ---- chhote helpers -------------------------------------------------------
 $a_fail(msg:s,node:i,hint:s){
@@ -130,19 +130,21 @@ k:=0;~k<|iname|{?iname[k]==x{^k};k+=1}
 }
 $a_isiface(t:s):b{^a_iidx(t)>=0}
 $a_validcomp(t:s):b{
-?(|t|<2)||has(" a m r "," "+t[0]+" ")==false{^false}
+?(|t|<2)||has(" a m n r "," "+t[0]+" ")==false{^false}
 rest:=t[1:]
 ?has(" i f s b "," "+rest+" "){^true}
 ?(a_isstruct(rest))||(a_isiface(rest)){^true}
 ^a_validcomp(rest)
 }
 $a_isarray(t:s):b{^(|t|>=1)&&(t[0]=="a")&&a_validcomp(t)}
-$a_ismap(t:s):b{^(|t|>=1)&&(t[0]=="m")&&a_validcomp(t)}
+$a_ismap(t:s):b{^(|t|>=1)&&has(" m n "," "+t[0]+" ")&&a_validcomp(t)}
+$a_isimap(t:s):b{^(|t|>=1)&&(t[0]=="n")&&a_validcomp(t)}
+$a_keytype(t:s):s{?a_isimap(t){^"int"}^"string"}
 $a_isresult(t:s):b{^(|t|>=1)&&(t[0]=="r")&&a_validcomp(t)}
 $a_iscomp(t:s):b{^(a_isarray(t))||(a_ismap(t))}
 $a_elem(t:s):s{
-?has(" ai mi ri "," "+t+" "){^"int"}?has(" af mf rf "," "+t+" "){^"float"}
-?has(" as ms rs "," "+t+" "){^"string"}?has(" ab mb rb "," "+t+" "){^"bool"}
+?has(" ai mi ni ri "," "+t+" "){^"int"}?has(" af mf nf rf "," "+t+" "){^"float"}
+?has(" as ms ns rs "," "+t+" "){^"string"}?has(" ab mb nb rb "," "+t+" "){^"bool"}
 ?(a_iscomp(t))||(a_isresult(t)){^t[1:]}
 ^"unknown"
 }
@@ -226,11 +228,11 @@ merged:=a_unify(a,b)
 ?(a_isresult(a))&&(a_isresult(b)){
 ^a_restype(a_common(a_elem(a),a_elem(b)))
 }
-?((a_isarray(a))&&(a_isarray(b)))||((a_ismap(a))&&(a_ismap(b))){
+?((a_isarray(a))&&(a_isarray(b)))||((a_ismap(a))&&(a_ismap(b))&&(a[0]==b[0])){
 inner:=a_common(a_elem(a),a_elem(b))
 ?inner!="unknown"{
 ?a_isarray(a){^a_arrtype(inner)}
-^a_maptype(inner)
+^a_maptype2(inner,a[0])
 }
 }
 ^"unknown"
@@ -244,7 +246,7 @@ $a_unify(old:s,newt:s):s{
 ?(newt=="unknown")||(old==newt){^old}
 ?((old=="int")&&(newt=="float"))||((old=="float")&&(newt=="int")){^"float"}
 ?((old=="ai")&&(newt=="af"))||((old=="af")&&(newt=="ai")){^"af"}
-?(|old|>=2)&&(|newt|>=2)&&(old[0]==newt[0])&&has(" a m r "," "+old[0]+" "){
+?(|old|>=2)&&(|newt|>=2)&&(old[0]==newt[0])&&has(" a m n r "," "+old[0]+" "){
 merged:=a_unify(a_elem(old),a_elem(newt))
 ?merged!=a_elem(old){^old[0]+a_typecode(merged)}
 }
@@ -270,9 +272,10 @@ $a_arrtype(elem:s):s{
 ?(a_isstruct(elem))||(a_isiface(elem))||(a_iscomp(elem))||(a_isresult(elem)){^"a"+elem}
 ^""
 }
-$a_maptype(val:s):s{
-?has(" int float string bool "," "+val+" "){^"m"+a_typecode(val)}
-?(a_isstruct(val))||(a_isiface(val))||(a_iscomp(val))||(a_isresult(val)){^"m"+val}
+$a_maptype(val:s):s{^a_maptype2(val,"m")}
+$a_maptype2(val:s,prefix:s):s{
+?has(" int float string bool "," "+val+" "){^prefix+a_typecode(val)}
+?(a_isstruct(val))||(a_isiface(val))||(a_iscomp(val))||(a_isresult(val)){^prefix+val}
 ^""
 }
 $a_restype(elem:s):s{
@@ -289,6 +292,12 @@ k+=1
 ^true
 }
 ?(nk[node]=="MapLit")&&a_ismap(target){
+kt:=a_keytype(target)
+k:=0;~k<nkids(node){
+kkt:=a_typeof(kidat(node,k),fi)
+?(kkt!=kt)&&!((kt=="int")&&(kkt=="bool")){^false}
+k+=2
+}
 k:=1;~k<nkids(node){
 ?a_compatvalue(a_elem(target),kidat(node,k),fi)==false{^false}
 k+=2
@@ -428,10 +437,11 @@ k:=0;~k<na{at<<a_typeof(kidat(node,k),fi);k+=1}
 ^"unknown"
 }
 ?a_isin(name,"sqrt pow floor ceil rdf tf jnum clock rnd sin cos tan asin acos atan atan2 log log10 exp sinh cosh tanh hypot"){^"float"}
-?a_isin(name,"sort rev push err seed slp thr out lock unlock chsend chclose"){^"void"}
+?a_isin(name,"sort rev push err seed slp thr out lock unlock chsend chclose chsends"){^"void"}
 ?name=="mget"{?(na>=1){^a_elem(at[0])}^"unknown"}
-?name=="mkeys"{^"as"}
+?name=="mkeys"{?(na>=1)&&a_isimap(at[0]){^"ai"}^"as"}
 ?name=="chrecvt"{^"ai"}
+?name=="chrecvts"{^"as"}
 ?name=="sum"{
 ?(na>=1)&&(at[0]=="af"){^"float"}
 ^"int"
@@ -441,9 +451,9 @@ k:=0;~k<na{at<<a_typeof(kidat(node,k),fi);k+=1}
 ^"unknown"
 }
 ?a_isin(name,"sp args jarr jkeys ls"){^"as"}
-?a_isin(name,"jn rd ts chr fr fe up lo tr rep cwd env jget jesc jobj hget hpost today date rxf rxr sh base dir ext rvs cap ttl apth home tmpd exe hhead sha256 md5 b64e b64d hex unhex uuid ex padl padr rpt hgeth hposth rln rdb"){^"string"}
-?a_isin(name,"rdi ti len ord sys pid hcode now rndi shc cnt fsz fmtm sgn join nproc spn lnew chnew chrecv"){^"int"}
-?a_isin(name,"eof fw fa fx has pre suf alp dig aln spc js rxm mkd rm cp mv isd tty mhas mdel ltry chsendt"){^"bool"}
+?a_isin(name,"jn rd ts chr fr fe up lo tr rep cwd env jget jesc jobj hget hpost today date rxf rxr sh base dir ext rvs cap ttl apth home tmpd exe hhead sha256 md5 b64e b64d hex unhex uuid ex padl padr rpt hgeth hposth rln rdb chrecvs"){^"string"}
+?a_isin(name,"rdi ti len ord sys pid hcode now rndi shc cnt fsz fmtm sgn join nproc spn lnew chnew chrecv chnews"){^"int"}
+?a_isin(name,"eof fw fa fx has pre suf alp dig aln spc js rxm mkd rm cp mv isd tty mhas mdel ltry chsendt chsendts hush"){^"bool"}
 ?name=="flt"{
 ?(na>=1)&&(a_isarray(at[0])){^at[0]}
 ^"unknown"
@@ -563,7 +573,8 @@ rt:=a_arrtype(elem)
 ?nkids(node)==0{^"unknown"}
 val:="unknown"
 k:=1;~k<nkids(node){val:=a_common(val,a_typeof(kidat(node,k),fi));k+=2}
-rt:=a_maptype(val)
+prefix:="m";?a_isin(a_typeof(kidat(node,0),fi),"int bool"){prefix:="n"}
+rt:=a_maptype2(val,prefix)
 ?rt!=""{^rt}
 ^"unknown"
 }
@@ -731,7 +742,7 @@ a_imname<<nv[fdn];a_imptypes<<sig[0];a_imret<<sig[1];a_imcount[ii]+=1
 }
 $a_type_base(t:s):s{
 basev:=t
-~(|basev|>=2)&&has(" a m r "," "+basev[0]+" "){
+~(|basev|>=2)&&has(" a m n r "," "+basev[0]+" "){
 basev:=basev[1:]
 ?has(" i f s b "," "+basev+" "){^basev}
 }
@@ -1104,7 +1115,7 @@ c3:=a_infer_block(kidat(stmt,nkids(stmt)-1),fi);?c3{changed:=true}
 }:?kind=="ForEach"{
 it:=a_typeof(kidat(stmt,0),fi)
 elem:="unknown"
-?a_isarray(it){elem:=a_elem(it)}:?(a_ismap(it))||(it=="string"){elem:="string"}
+?a_isarray(it){elem:=a_elem(it)}:?a_ismap(it){elem:=a_keytype(it)}:?it=="string"{elem:="string"}
 c2:=a_upd(fi,nv[stmt],elem);?c2{changed:=true}
 c3:=a_infer_block(kidat(stmt,1),fi);?c3{changed:=true}
 }:?kind=="PushStmt"{
@@ -1332,17 +1343,19 @@ a_need((a_fpcount[tfi]==1)&&a_compat_exact(a_fptype[a_fpstart[tfi]],"int")&&a_co
 a_need(a_isin(at[1],"int bool"),name,"spn(f, int arg) chahiye",node);^
 }
 ?a_isin(name,"mhas mdel"){
-a_need((a_ismap(at[0]))&&(at[1]=="string"),name,name+"(map, string key) chahiye",node);^
+kt:="string";?a_ismap(at[0]){kt:=a_keytype(at[0])}
+a_need((a_ismap(at[0]))&&((at[1]==kt)||((kt=="int")&&(at[1]=="bool"))),name,name+"(map, "+kt+" key) chahiye",node);^
 }
 ?name=="mkeys"{a_need(a_ismap(at[0]),name,"mkeys(map) chahiye",node);^}
 ?name=="mget"{
-a_need((a_ismap(at[0]))&&(at[1]=="string"),name,"mget(map, string key, default) chahiye",node);?aerrmsg!=""{^}
+kt:="string";?a_ismap(at[0]){kt:=a_keytype(at[0])}
+a_need((a_ismap(at[0]))&&((at[1]==kt)||((kt=="int")&&(at[1]=="bool"))),name,"mget(map, "+kt+" key, default) chahiye",node);?aerrmsg!=""{^}
 ?a_ismap(at[0]){
 a_need(a_compatvalue(a_elem(at[0]),kidat(node,2),fi),name,"mget default ka type map value jaisa hona chahiye",node)
 }
 ^
 }
-?a_isin(name,"lock unlock ltry chnew chrecv chclose"){
+?a_isin(name,"lock unlock ltry chnew chrecv chclose chnews chrecvs"){
 a_need(a_isin(at[0],"int bool"),name,name+"(int handle) chahiye",node);^
 }
 ?name=="chsend"{
@@ -1353,6 +1366,18 @@ a_need((a_isin(at[0],"int bool"))&&(a_isin(at[1],"int bool"))&&(a_isin(at[2],"in
 }
 ?name=="chrecvt"{
 a_need((a_isin(at[0],"int bool"))&&(a_isin(at[1],"int bool")),name,"chrecvt(channel, int timeout_ms) chahiye",node);^
+}
+?name=="chsends"{
+a_need((a_isin(at[0],"int bool"))&&(at[1]=="string"),name,"chsends(channel, string value) chahiye",node);^
+}
+?name=="chsendts"{
+a_need((a_isin(at[0],"int bool"))&&(at[1]=="string")&&(a_isin(at[2],"int bool")),name,"chsendts(channel, string value, int timeout_ms) chahiye",node);^
+}
+?name=="chrecvts"{
+a_need((a_isin(at[0],"int bool"))&&(a_isin(at[1],"int bool")),name,"chrecvts(channel, int timeout_ms) chahiye",node);^
+}
+?name=="hush"{
+a_need(a_isin(at[0],"bool int"),name,"hush(bool) chahiye",node);^
 }
 ?a_isin(name,"map flt red"){a_check_higher(node,at);^}
 # rd/rdi/rdf/eof/fe/args/cwd/pid: sirf arity check (upar ho gaya)
@@ -1443,12 +1468,16 @@ elem:=merged;k+=1
 ^
 }
 ?kind=="MapLit"{
-val:="unknown"
+val:="unknown";keykind:=""
 k:=0;~k<nkids(node){
 kn:=kidat(node,k);e:=kidat(node,k+1)
 a_check_expr(kn,fi);?aerrmsg!=""{^}
-?a_typeof(kn,fi)!="string"{
-a_fail("map ki key sirf string hoti hai",kn,"");^
+kkt:=a_typeof(kn,fi);kind2:=kkt;?a_isin(kkt,"int bool"){kind2:="int"}
+?has(" string int "," "+kind2+" ")==false{
+a_fail("map ki key sirf string ya int hoti hai",kn,"");^
+}
+?keykind==""{keykind:=kind2}:?kind2!=keykind{
+a_fail("map ki keys ek hi type ki hon (string ya int, mix nahi)",kn,"");^
 }
 a_check_expr(e,fi);?aerrmsg!=""{^}
 et:=a_typeof(e,fi)
@@ -1471,8 +1500,8 @@ bt:=a_typeof(kidat(node,0),fi)
 a_fail(bt+" array/map nahi hai, index nahi ho sakta",node,"");^
 }
 it:=a_typeof(kidat(node,1),fi)
-?(a_ismap(bt))&&(it!="string"){
-a_fail("map ki key sirf string hoti hai (index sirf string map ke liye)",kidat(node,1),"");^
+?(a_ismap(bt))&&(it!=a_keytype(bt))&&!((a_keytype(bt)=="int")&&(it=="bool")){
+a_fail("map ki key sirf "+a_keytype(bt)+" hoti hai (m<val>=string key, n<val>=int key)",kidat(node,1),"");^
 }
 ?(a_ismap(bt)==false)&&(a_isin(it,"int bool")==false){
 a_fail("index sirf int hota hai",kidat(node,1),"");^
@@ -1831,8 +1860,8 @@ bt:=a_typeof(basev,fi)
 a_fail(bt+" array/map nahi hai, index assignment nahi ho sakta",stmt,"");^
 }
 it:=a_typeof(kidat(stmt,1),fi)
-?(a_ismap(bt))&&(it!="string"){
-a_fail("map ki key sirf string hoti hai (index sirf string map ke liye)",kidat(stmt,1),"");^
+?(a_ismap(bt))&&(it!=a_keytype(bt))&&!((a_keytype(bt)=="int")&&(it=="bool")){
+a_fail("map ki key sirf "+a_keytype(bt)+" hoti hai (m<val>=string key, n<val>=int key)",kidat(stmt,1),"");^
 }
 ?(a_ismap(bt)==false)&&(a_isin(it,"int bool")==false){
 a_fail("index sirf int hota hai",kidat(stmt,1),"");^
