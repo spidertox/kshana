@@ -222,3 +222,22 @@ has `"stack"`, `trace()` returns it as a string. Measured fib(35):
 frames require `noinline` user functions and no sibling-call
 optimization, so deep tail recursion can overflow — stated plainly in
 SPEC.md section 11.
+
+## v6.3 additions (LSP, interactive debugger, platforms)
+
+Tooling for agents and editors: `kshana lsp` (stdio JSON-RPC;
+diagnostics from the real analyzer with stable codes/hints, hover
+with all 147 builtins documented, completion, document symbols,
+formatting; full-document sync, byte-offset positions) with the VS
+Code extension as a dependency-free LSP client. The `--debug`
+instrumentation now also carries an interactive debugger
+(`kshana debug`, `--break <line|fn>`: breakpoints, step/next over
+calls, `p <var>`/`vars` from codegen-registered frame tables, `bt`);
+`rdb(n)` exact-byte stdin read is the LSP framing primitive.
+Platform pass: Windows guards in generated C (regex stub,
+mkdir/realpath/localtime/sysconf/HOME/TEMP fallbacks, `.exe`
+naming), `_XOPEN_SOURCE`/`_DARWIN_C_SOURCE` for clang, portable
+line reader instead of POSIX `getline`. Honest status: Linux
+gcc/clang tested; macOS untested (audit only); Windows mingw-w64
+untested (no toolchain to cross-compile; `.exe` naming simulated),
+MSVC unsupported. See README platform matrix.

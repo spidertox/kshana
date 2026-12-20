@@ -1,4 +1,4 @@
-# Kshana Language Specification v6.2
+# Kshana Language Specification v6.3
 
 **KSHANA is a programming language designed exclusively for AI coding agents.**
 Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):
@@ -448,6 +448,7 @@ racing on shared state without them is undefined.
 | `thr(s)` / `ex():s` | throw / last caught error message |
 | `spn(f,arg) join(h) nproc() slp(ms)` | threads (above) |
 | `rln():s` | read one stdin line, unbuffered (`fe()=="eof"` at EOF; do not mix with `rd()`) |
+| `rdb(n):s` | read exactly n bytes from stdin (v6.3; `fe()=="eof"` if short; LSP framing primitive) |
 | `tty():b` | stdin is a terminal |
 | `out(s)` | print without newline + flush (prompts) |
 
@@ -484,15 +485,29 @@ No version resolution, lockfile, or dependency graph in v6 — a package is
 a cloned directory and imports are still include-once splicing. Installing
 over an existing package needs `--force`.
 
-### Debugger: `--debug`
+### Debugger: `--debug` trace, `debug`/`--break` interactive (v6.3)
 
 `kshana run --debug file.ksh` (also `build --debug`, `emit-c --debug`)
 compiles in a trace: every statement line and function entry prints
 `DBG line N` / `DBG enter name (line N) depth D` to stderr, and runtime
-errors carry the full `stack` array. `KSHANA_DEBUG=1` enables the entry
-trace in builds that have tracking compiled in (`--debug` or `??`/`thr`
-programs). There are no breakpoints/stepping in v6 — it is a trace, not
-an interactive debugger.
+errors carry the full `stack` array.
+
+Since v6.3.0 the same `--debug` instrumentation also carries an
+interactive debugger. `kshana debug file.ksh`, or
+`kshana run --break <line|function> [--break ...] file.ksh`, stops at
+program entry and then at breakpoints; commands are read from stdin
+and the prompt/output go to stderr: `b <line|fn>`, `clear <line|fn>`,
+`info`, `c` (continue), `s` (step into), `n` (next — steps over
+calls; blocks are not a depth change), `p <var>`, `vars`, `bt`, `q`,
+`help`. A `--debug` binary honours `KSHANA_DBG=1` and
+`KSHANA_BREAK=12,fib` at runtime. Codegen registers a per-frame
+variable table (params+locals; globals in the main frame), so `p`
+prints real values for `i/f/b/s`, `<ai len=N>` for arrays/maps, and
+`<Type>` for structs/interfaces/Results. Limits: debugger commands
+share stdin with the program (EOF disables the debugger and the
+program runs on), a line breakpoint fires per statement on that line,
+and debugging is single-threaded. Interactive mode suppresses the
+`DBG` trace unless `KSHANA_DEBUG=1` is also set.
 
 ### `--strict-canonical`
 
@@ -704,3 +719,40 @@ rewrites the lockfile; `kshana remove <name>` deletes the package and
 its manifest/lockfile entries. There is no hosted registry service yet.
 Note: the self-hosted binary rewrites manifests preserving
 name/version/entry/dependencies only.
+
+## 12. v6.3 additions — LSP server, interactive debugger, platforms
+
+### LSP: `kshana lsp`
+
+Stdio JSON-RPC language server (both compilers). Capabilities:
+full-document sync (`didOpen`/`didChange`/`didSave`/`didClose`),
+`publishDiagnostics` from the real parser+analyzer with imports
+expanded (severity 1 errors with stable codes and hints, severity 2
+warnings), hover (all 147 builtins documented; document symbols with
+signatures), completion (builtins with snippet inserts,
+keywords/types, sigil snippets, document symbols), document symbols
+(functions/methods/structs/interfaces/variables), and formatting
+(canonical form of the document itself; imports are not inlined,
+unlike `kshana fmt`). Unknown requests get JSON-RPC error -32601;
+`shutdown`+`exit` follow the protocol. Positions are byte offsets
+(canonical KSHANA is ASCII; multi-byte UTF-8 counts bytes). The VS
+Code extension (`vscode-kshana/`) is a dependency-free LSP client;
+point `kshana.serverPath` at the binary if `kshana` is not on PATH.
+
+### Platforms
+
+Generated C carries Windows guards (`_WIN32`): no `sys/wait.h`/
+`regex.h` (regex builtins return an error value via `fe()`),
+one-argument `mkdir`, `_fullpath` for `apth`, `localtime` fallback,
+`NUMBER_OF_PROCESSORS` for `nproc`, `USERPROFILE`/`TEMP` fallbacks
+for `home()`/`tmpd()`, and `system()` exit codes taken directly.
+The CLI appends `.exe` to build/run/cache binaries when
+`OS=Windows_NT`. Feature-test macros (`_XOPEN_SOURCE 700`,
+`_DEFAULT_SOURCE`, `_DARWIN_C_SOURCE` on Apple) keep clang from
+erroring on implicit declarations such as `realpath`; POSIX
+`getline` was replaced by a portable `fgets` loop. Status is honest:
+Linux gcc/clang tested; macOS untested (audit only, no Mac);
+Windows mingw-w64 untested (no toolchain available to cross-compile;
+`.exe` naming simulated on Linux), needs winpthreads, and the CLI's
+POSIX shell quoting means MSYS2/Git Bash rather than native cmd;
+MSVC is unsupported (GNU statement expressions in generated C).

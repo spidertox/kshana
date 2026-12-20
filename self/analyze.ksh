@@ -68,9 +68,9 @@ warnhint:as:=[]
 a_uname:as:=[]
 a_ufn:ai:=[]
 a_cname:as:=[]
-bname:as:=["abs","min","max","sqrt","pow","floor","ceil","sort","rev","sum","pop","sp","jn","rd","rdi","rdf","eof","ti","tf","ts","len","push","fr","fw","fa","fx","fe","up","lo","tr","has","rep","pre","suf","map","flt","red","idx","args","err","ord","chr","alp","dig","aln","spc","sys","pid","cwd","env","js","jget","jnum","jarr","jkeys","jesc","jobj","hget","hpost","hcode","now","today","date","clock","rnd","rndi","seed","rxm","rxf","rxr","sh","shc","ls","mkd","rm","cp","mv","isd","base","dir","ext","sin","cos","tan","asin","acos","atan","atan2","log","log10","exp","sinh","cosh","tanh","hypot","sgn","clamp","padl","padr","rpt","rvs","cap","ttl","cnt","fsz","fmtm","apth","home","tmpd","exe","slp","hgeth","hposth","hhead","sha256","md5","b64e","b64d","hex","unhex","uuid","thr","ex","spn","join","nproc","rln","tty","out","mhas","mdel","mkeys","mget","lnew","lock","unlock","ltry","chnew","chsend","chrecv","chsendt","chrecvt","chclose","ok","bad","trace"]
-bmin:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,1,1,1,1,1,1,1,0,0,1,1,2,2,2,1,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,1,1,2,1,3,3,3,2,1,1,1,2,1,1,1,0,0,0,1,2,3,1,1,1,1,1,1,1,0,1,0,2,1,0,0,0,1,2,2,1,3,0,1,1,1,1,2,1,3,2,1,1,1,0]
-bmax:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,2,1,1,1,1,1,1,0,0,1,1,2,2,2,2,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,1,1,2,1,3,3,3,2,1,1,1,2,1,1,1,0,0,0,1,2,3,1,1,1,1,1,1,1,0,1,0,2,1,0,0,0,1,2,2,1,3,0,1,1,1,1,2,1,3,2,1,1,1,0]
+bname:as:=["abs","min","max","sqrt","pow","floor","ceil","sort","rev","sum","pop","sp","jn","rd","rdi","rdf","eof","ti","tf","ts","len","push","fr","fw","fa","fx","fe","up","lo","tr","has","rep","pre","suf","map","flt","red","idx","args","err","ord","chr","alp","dig","aln","spc","sys","pid","cwd","env","js","jget","jnum","jarr","jkeys","jesc","jobj","hget","hpost","hcode","now","today","date","clock","rnd","rndi","seed","rxm","rxf","rxr","sh","shc","ls","mkd","rm","cp","mv","isd","base","dir","ext","sin","cos","tan","asin","acos","atan","atan2","log","log10","exp","sinh","cosh","tanh","hypot","sgn","clamp","padl","padr","rpt","rvs","cap","ttl","cnt","fsz","fmtm","apth","home","tmpd","exe","slp","hgeth","hposth","hhead","sha256","md5","b64e","b64d","hex","unhex","uuid","thr","ex","spn","join","nproc","rln","tty","out","mhas","mdel","mkeys","mget","lnew","lock","unlock","ltry","chnew","chsend","chrecv","chsendt","chrecvt","chclose","ok","bad","trace","rdb"]
+bmin:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,1,1,1,1,1,1,1,0,0,1,1,2,2,2,1,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,1,1,2,1,3,3,3,2,1,1,1,2,1,1,1,0,0,0,1,2,3,1,1,1,1,1,1,1,0,1,0,2,1,0,0,0,1,2,2,1,3,0,1,1,1,1,2,1,3,2,1,1,1,0,1]
+bmax:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,2,1,1,1,1,1,1,0,0,1,1,2,2,2,2,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,1,1,2,1,3,3,3,2,1,1,1,2,1,1,1,0,0,0,1,2,3,1,1,1,1,1,1,1,0,1,0,2,1,0,0,0,1,2,2,1,3,0,1,1,1,1,2,1,3,2,1,1,1,0,1]
 
 # ---- chhote helpers -------------------------------------------------------
 $a_fail(msg:s,node:i,hint:s){
@@ -441,7 +441,7 @@ k:=0;~k<na{at<<a_typeof(kidat(node,k),fi);k+=1}
 ^"unknown"
 }
 ?a_isin(name,"sp args jarr jkeys ls"){^"as"}
-?a_isin(name,"jn rd ts chr fr fe up lo tr rep cwd env jget jesc jobj hget hpost today date rxf rxr sh base dir ext rvs cap ttl apth home tmpd exe hhead sha256 md5 b64e b64d hex unhex uuid ex padl padr rpt hgeth hposth rln"){^"string"}
+?a_isin(name,"jn rd ts chr fr fe up lo tr rep cwd env jget jesc jobj hget hpost today date rxf rxr sh base dir ext rvs cap ttl apth home tmpd exe hhead sha256 md5 b64e b64d hex unhex uuid ex padl padr rpt hgeth hposth rln rdb"){^"string"}
 ?a_isin(name,"rdi ti len ord sys pid hcode now rndi shc cnt fsz fmtm sgn join nproc spn lnew chnew chrecv"){^"int"}
 ?a_isin(name,"eof fw fa fx has pre suf alp dig aln spc js rxm mkd rm cp mv isd tty mhas mdel ltry chsendt"){^"bool"}
 ?name=="flt"{

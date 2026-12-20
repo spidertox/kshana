@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-VERSION = "6.2.0"
+VERSION = "6.3.0"
 
 KEYWORDS = {
     "kaam": "KAAM", "wapas": "WAPAS", "agar": "AGAR", "warna": "WARNA",
@@ -106,7 +106,7 @@ BUILTINS = {"abs": (1, 1), "min": (2, 2), "max": (2, 2), "sqrt": (1, 1),
             "chnew": (1, 1), "chsend": (2, 2), "chrecv": (1, 1),
             "chsendt": (3, 3), "chrecvt": (2, 2), "chclose": (1, 1),
             # v6.2: Result constructors + stack trace
-            "ok": (1, 1), "bad": (1, 1), "trace": (0, 0)}
+            "ok": (1, 1), "bad": (1, 1), "trace": (0, 0), "rdb": (1, 1)}
 # Math constants (predefined float names, shadowable): pi, tau, eu.
 CONSTANTS = {"pi": "3.141592653589793", "tau": "6.283185307179586",
              "eu": "2.718281828459045"}
@@ -1994,7 +1994,7 @@ class Analyzer:
                     "sh", "base", "dir", "ext", "rvs", "cap", "ttl", "apth",
                     "home", "tmpd", "exe", "hhead", "sha256", "md5", "b64e",
                     "b64d", "hex", "unhex", "uuid", "ex", "padl", "padr",
-                    "rpt", "hgeth", "hposth", "rln"):
+                    "rpt", "hgeth", "hposth", "rln", "rdb"):
             return "string"
         if name in ("rdi", "ti", "len", "ord", "sys", "pid", "hcode", "now",
                     "rndi", "shc", "cnt", "fsz", "fmtm", "sgn", "join",
@@ -3297,9 +3297,16 @@ class CodeGen:
         e("static int kshana_dig(long long c) { return c >= '0' && c <= '9'; }")
         e("static int kshana_aln(long long c) { return kshana_alp(c) || kshana_dig(c); }")
         e("static int kshana_spc(long long c) { return c == ' ' || c == '\\t' || c == '\\n' || c == '\\r'; }")
-        e("static long long kshana_sys(const char *cmd) { int r = system(cmd);"
-          " if (r == -1) return -1; if (WIFEXITED(r)) return WEXITSTATUS(r);"
-          " return 128 + WTERMSIG(r); }")
+        e('static long long kshana_sys(const char *cmd) {')
+        e('    int r = system(cmd);')
+        e('    if (r == -1) return -1;')
+        e('#ifdef _WIN32')
+        e('    return r; /* cmd.exe: system() already returns the exit code */')
+        e('#else')
+        e('    if (WIFEXITED(r)) return WEXITSTATUS(r);')
+        e('    return 128 + WTERMSIG(r);')
+        e('#endif')
+        e('}')
         e("static long long kshana_pid(void) { return (long long)getpid(); }")
         e("static const char *kshana_cwd(void) { char *b = (char *)kshana_alloc(4096);"
           " return getcwd(b, 4096) ? b : \"\"; }")
@@ -3696,7 +3703,11 @@ class CodeGen:
         e('static const char *kshana_date(const char *fmt) {')
         e('    time_t t = time(NULL);')
         e('    struct tm tmv;')
+        e('#ifdef _WIN32')
+        e('    { struct tm *lt = localtime(&t); if (lt) tmv = *lt; }')
+        e('#else')
         e('    localtime_r(&t, &tmv);')
+        e('#endif')
         e('    char *b = (char *)kshana_alloc(256);')
         e('    if (!strftime(b, 256, fmt, &tmv)) return "";')
         e('    return b;')
@@ -3724,7 +3735,8 @@ class CodeGen:
         e('    unsigned long long span = (unsigned long long)(hi - lo) + 1;')
         e('    return lo + (long long)(kshana_rng_next() % span);')
         e('}')
-        e('/* ---- POSIX extended regex ---- */')
+        e('/* ---- POSIX extended regex (mingw has no regex.h: Windows stub) ---- */')
+        e('#ifndef _WIN32')
         e('static int kshana_rx_compile(regex_t *re, const char *pat) {')
         e('    if (regcomp(re, pat, REG_EXTENDED | REG_NEWLINE) != 0) {')
         e('        kshana_rt_file_err = "invalid regex pattern";')
@@ -3777,6 +3789,11 @@ class CodeGen:
         e('    regfree(&re);')
         e('    return kshana_sb_done(&b);')
         e('}')
+        e('#else')
+        e('static int kshana_rxm(const char *s, const char *pat) { (void)s; (void)pat; kshana_rt_file_err = "regex unavailable on Windows (no POSIX regex.h)"; return 0; }')
+        e('static const char *kshana_rxf(const char *s, const char *pat) { (void)s; (void)pat; kshana_rt_file_err = "regex unavailable on Windows (no POSIX regex.h)"; return ""; }')
+        e('static const char *kshana_rxr(const char *s, const char *pat, const char *repl) { (void)pat; (void)repl; kshana_rt_file_err = "regex unavailable on Windows (no POSIX regex.h)"; return s; }')
+        e('#endif')
         e('/* ---- path / file utils ---- */')
         e('static int kshana_isd(const char *path) {')
         e('    struct stat st;')
@@ -3796,15 +3813,22 @@ class CodeGen:
         e('    kshana_sort_s(r);')
         e('    return r;')
         e('}')
+        e('static int kshana_mkdir1(const char *path) {')
+        e('#ifdef _WIN32')
+        e('    return mkdir(path);')
+        e('#else')
+        e('    return mkdir(path, 0777);')
+        e('#endif')
+        e('}')
         e('static int kshana_mkd(const char *path) {')
         e('    if (!path[0]) { kshana_rt_file_err = "empty path"; return 0; }')
         e('    char *tmp = (char *)kshana_strdup_n(path, strlen(path));')
         e('    size_t n = strlen(tmp);')
         e("    while (n > 1 && tmp[n - 1] == '/') tmp[--n] = 0;")
         e('    for (size_t k = 1; k < n; k++) {')
-        e("        if (tmp[k] == '/') { tmp[k] = 0; mkdir(tmp, 0777); tmp[k] = '/'; }")
+        e("        if (tmp[k] == '/') { tmp[k] = 0; kshana_mkdir1(tmp); tmp[k] = '/'; }")
         e('    }')
-        e('    mkdir(tmp, 0777);')
+        e('    kshana_mkdir1(tmp);')
         e('    int ok = kshana_isd(tmp);')
         e('    kshana_rt_file_err = ok ? "" : "cannot create directory";')
         e('    return ok;')
@@ -3884,8 +3908,220 @@ class CodeGen:
         e('static void kshana_trace_pop(void) {')
         e('    if (kshana_rt_stack_depth > 0) kshana_rt_stack_depth--;')
         e('}')
+        e('/* ---- v6.3 interactive debugger (compiled into --debug builds) ----')
+        e('   Activated by KSHANA_DBG=1 or KSHANA_BREAK=line,fn,... (the CLI sets')
+        e('   these for `kshana debug` / `--break`). Stops at program entry, then')
+        e('   at breakpoints; commands come from stdin, prompt/output on stderr:')
+        e('   b <line|fn>  clear <line|fn>  info  c  s (step)  n (next, over calls)')
+        e('   p <var>  vars  bt  q  help. EOF on stdin disables the debugger and')
+        e('   the program runs on. Variable tables are registered per frame by')
+        e('   codegen (params+locals; globals in the main frame). */')
+        e('typedef struct { const char *name; const char *type; void *ptr; } kshana_dbg_var;')
+        e('typedef struct { const char *fn; int line; const kshana_dbg_var *vars; int nvars; } kshana_dbg_frame;')
+        e('static _Thread_local kshana_dbg_frame kshana_dbg_frames[256];')
+        e('static _Thread_local int kshana_dbg_depth = 0;')
+        e('static _Thread_local int kshana_dbg_mode = 0;')
+        e('static _Thread_local int kshana_dbg_next_depth = 0;')
+        e('static _Thread_local int kshana_dbg_started = 0;')
+        e('static int kshana_dbg_on = -1;')
+        e('static int kshana_dbg_bp_line[256];')
+        e('static int kshana_dbg_bp_nline = 0;')
+        e('static char kshana_dbg_bp_fn[64][128];')
+        e('static int kshana_dbg_bp_nfn = 0;')
+        e('static int kshana_dbg_isnum(const char *s) {')
+        e('    if (!s[0]) return 0;')
+        e("    for (int k = 0; s[k]; k++) if (s[k] < '0' || s[k] > '9') return 0;")
+        e('    return 1;')
+        e('}')
+        e('static void kshana_dbg_add_bp(const char *s) {')
+        e('    if (kshana_dbg_isnum(s)) {')
+        e('        int line = atoi(s);')
+        e('        for (int k = 0; k < kshana_dbg_bp_nline; k++) if (kshana_dbg_bp_line[k] == line) return;')
+        e('        if (kshana_dbg_bp_nline < 256) kshana_dbg_bp_line[kshana_dbg_bp_nline++] = line;')
+        e('    } else if (s[0]) {')
+        e('        for (int k = 0; k < kshana_dbg_bp_nfn; k++) if (!strcmp(kshana_dbg_bp_fn[k], s)) return;')
+        e('        if (kshana_dbg_bp_nfn < 64) {')
+        e('            snprintf(kshana_dbg_bp_fn[kshana_dbg_bp_nfn], 128, "%s", s);')
+        e('            kshana_dbg_bp_nfn++;')
+        e('        }')
+        e('    }')
+        e('}')
+        e('static void kshana_dbg_clear_bp(const char *s) {')
+        e('    if (kshana_dbg_isnum(s)) {')
+        e('        int line = atoi(s);')
+        e('        for (int k = 0; k < kshana_dbg_bp_nline; k++)')
+        e('            if (kshana_dbg_bp_line[k] == line) { kshana_dbg_bp_line[k] = kshana_dbg_bp_line[--kshana_dbg_bp_nline]; return; }')
+        e('    } else {')
+        e('        for (int k = 0; k < kshana_dbg_bp_nfn; k++)')
+        e('            if (!strcmp(kshana_dbg_bp_fn[k], s)) {')
+        e('                kshana_dbg_bp_nfn--;')
+        e('                if (k != kshana_dbg_bp_nfn) memcpy(kshana_dbg_bp_fn[k], kshana_dbg_bp_fn[kshana_dbg_bp_nfn], 128);')
+        e('                return;')
+        e('            }')
+        e('    }')
+        e('}')
+        e('static void kshana_dbg_init(void) {')
+        e('    if (kshana_dbg_on >= 0) return;')
+        e('    const char *e = getenv("KSHANA_DBG");')
+        e('    kshana_dbg_on = (e && e[0] && strcmp(e, "0")) ? 1 : 0;')
+        e('    if (kshana_dbg_on && !getenv("KSHANA_DEBUG")) kshana_rt_debug = 0;')
+        e('    const char *b = getenv("KSHANA_BREAK");')
+        e('    if (b && b[0]) {')
+        e('        kshana_dbg_on = 1;')
+        e('        char buf[1024];')
+        e('        snprintf(buf, sizeof buf, "%s", b);')
+        e('        char *p = buf;')
+        e('        while (*p) {')
+        e("            char *comma = strchr(p, ',');")
+        e('            if (comma) *comma = 0;')
+        e("            while (*p == ' ') p++;")
+        e('            char *end = p + strlen(p);')
+        e("            while (end > p && end[-1] == ' ') *--end = 0;")
+        e('            if (*p) kshana_dbg_add_bp(p);')
+        e('            if (!comma) break;')
+        e('            p = comma + 1;')
+        e('        }')
+        e('    }')
+        e('    if (kshana_dbg_on && !getenv("KSHANA_DEBUG")) kshana_rt_debug = 0;')
+        e('}')
+        e('static void kshana_dbg_push(const char *fn, const kshana_dbg_var *vars, int nvars) {')
+        e('    kshana_dbg_init();')
+        e('    if (kshana_dbg_depth < 256) {')
+        e('        kshana_dbg_frames[kshana_dbg_depth].fn = fn;')
+        e('        kshana_dbg_frames[kshana_dbg_depth].line = 0;')
+        e('        kshana_dbg_frames[kshana_dbg_depth].vars = vars;')
+        e('        kshana_dbg_frames[kshana_dbg_depth].nvars = nvars;')
+        e('        kshana_dbg_depth++;')
+        e('    }')
+        e('}')
+        e('static void kshana_dbg_pop(void) {')
+        e('    if (kshana_dbg_depth > 0) kshana_dbg_depth--;')
+        e('}')
+        e('static void kshana_dbg_print_var(const kshana_dbg_var *v) {')
+        e('    fprintf(stderr, "%s:%s = ", v->name, v->type);')
+        e('    if (!strcmp(v->type, "i")) fprintf(stderr, "%lld\\n", *(long long *)v->ptr);')
+        e('    else if (!strcmp(v->type, "f")) fprintf(stderr, "%g\\n", *(double *)v->ptr);')
+        e('    else if (!strcmp(v->type, "b")) fprintf(stderr, "%s\\n", *(int *)v->ptr ? "sach" : "jhooth");')
+        e('    else if (!strcmp(v->type, "s")) {')
+        e('        const char *s = *(const char **)v->ptr;')
+        e('        fprintf(stderr, "\\"%s\\"\\n", s ? s : "");')
+        e("    } else if (v->type[0] == 'a' || v->type[0] == 'm') {")
+        e('        void *p = *(void **)v->ptr;')
+        e('        if (p) fprintf(stderr, "<%s len=%lld>\\n", v->type, *(long long *)p);')
+        e('        else fprintf(stderr, "<%s null>\\n", v->type);')
+        e('    } else fprintf(stderr, "<%s>\\n", v->type);')
+        e('}')
+        e('static int kshana_dbg_show(const char *name) {')
+        e('    for (int f = kshana_dbg_depth - 1; f >= 0; f--)')
+        e('        for (int k = 0; k < kshana_dbg_frames[f].nvars; k++)')
+        e('            if (!strcmp(kshana_dbg_frames[f].vars[k].name, name)) {')
+        e('                kshana_dbg_print_var(&kshana_dbg_frames[f].vars[k]);')
+        e('                return 1;')
+        e('            }')
+        e('    return 0;')
+        e('}')
+        e('static void kshana_dbg_prompt(int line, const char *fn) {')
+        e('    fprintf(stderr, "kdbg: stopped at line %d in %s\\n", line, fn);')
+        e('    for (;;) {')
+        e('        fprintf(stderr, "(kdbg) ");')
+        e('        fflush(stderr);')
+        e('        char buf[512];')
+        e('        if (!fgets(buf, sizeof buf, stdin)) {')
+        e('            fprintf(stderr, "\\nkdbg: stdin EOF, continuing\\n");')
+        e('            kshana_dbg_on = 0;')
+        e('            kshana_dbg_mode = 0;')
+        e('            return;')
+        e('        }')
+        e('        char *p = buf;')
+        e("        while (*p == ' ' || *p == '\\t') p++;")
+        e('        char *end = p + strlen(p);')
+        e("        while (end > p && (end[-1] == '\\n' || end[-1] == '\\r' || end[-1] == ' ' || end[-1] == '\\t')) *--end = 0;")
+        e('        if (!*p) continue;')
+        e('        char *arg = p;')
+        e("        while (*arg && *arg != ' ' && *arg != '\\t') arg++;")
+        e("        if (*arg) { *arg = 0; arg++; while (*arg == ' ' || *arg == '\\t') arg++; }")
+        e('        if (!strcmp(p, "c") || !strcmp(p, "continue")) { kshana_dbg_mode = 0; return; }')
+        e('        if (!strcmp(p, "s") || !strcmp(p, "step")) { kshana_dbg_mode = 1; return; }')
+        e('        if (!strcmp(p, "n") || !strcmp(p, "next")) {')
+        e('            kshana_dbg_mode = 2;')
+        e('            kshana_dbg_next_depth = kshana_rt_stack_depth;')
+        e('            return;')
+        e('        }')
+        e('        if (!strcmp(p, "q") || !strcmp(p, "quit")) {')
+        e('            fprintf(stderr, "kdbg: quit\\n");')
+        e('            exit(0);')
+        e('        }')
+        e('        if (!strcmp(p, "b") || !strcmp(p, "break")) {')
+        e('            if (*arg) { kshana_dbg_add_bp(arg); fprintf(stderr, "kdbg: breakpoint set: %s\\n", arg); }')
+        e('            else fprintf(stderr, "kdbg: usage: b <line|function>\\n");')
+        e('            continue;')
+        e('        }')
+        e('        if (!strcmp(p, "clear") || !strcmp(p, "delete")) {')
+        e('            if (*arg) { kshana_dbg_clear_bp(arg); fprintf(stderr, "kdbg: breakpoint cleared: %s\\n", arg); }')
+        e('            else fprintf(stderr, "kdbg: usage: clear <line|function>\\n");')
+        e('            continue;')
+        e('        }')
+        e('        if (!strcmp(p, "info")) {')
+        e('            for (int k = 0; k < kshana_dbg_bp_nline; k++)')
+        e('                fprintf(stderr, "kdbg: breakpoint line %d\\n", kshana_dbg_bp_line[k]);')
+        e('            for (int k = 0; k < kshana_dbg_bp_nfn; k++)')
+        e('                fprintf(stderr, "kdbg: breakpoint function %s\\n", kshana_dbg_bp_fn[k]);')
+        e('            if (!kshana_dbg_bp_nline && !kshana_dbg_bp_nfn)')
+        e('                fprintf(stderr, "kdbg: no breakpoints\\n");')
+        e('            continue;')
+        e('        }')
+        e('        if (!strcmp(p, "p") || !strcmp(p, "print")) {')
+        e('            if (!*arg) fprintf(stderr, "kdbg: usage: p <variable>\\n");')
+        e('            else if (!kshana_dbg_show(arg))')
+        e('                fprintf(stderr, "kdbg: no variable \'%s\' in scope\\n", arg);')
+        e('            continue;')
+        e('        }')
+        e('        if (!strcmp(p, "vars") || !strcmp(p, "locals")) {')
+        e('            if (kshana_dbg_depth > 0) {')
+        e('                kshana_dbg_frame *fr = &kshana_dbg_frames[kshana_dbg_depth - 1];')
+        e('                for (int k = 0; k < fr->nvars; k++) kshana_dbg_print_var(&fr->vars[k]);')
+        e('                if (!fr->nvars) fprintf(stderr, "kdbg: no variables in %s\\n", fr->fn);')
+        e('            }')
+        e('            continue;')
+        e('        }')
+        e('        if (!strcmp(p, "bt") || !strcmp(p, "backtrace") || !strcmp(p, "where")) {')
+        e('            for (int f = kshana_dbg_depth - 1; f >= 0; f--)')
+        e('                fprintf(stderr, "#%d %s line %d\\n", kshana_dbg_depth - 1 - f,')
+        e('                        kshana_dbg_frames[f].fn, kshana_dbg_frames[f].line);')
+        e('            continue;')
+        e('        }')
+        e('        if (!strcmp(p, "h") || !strcmp(p, "help")) {')
+        e('            fprintf(stderr, "kdbg: b <line|fn> | clear <line|fn> | info | c | s | n | p <var> | vars | bt | q\\n");')
+        e('            continue;')
+        e('        }')
+        e('        fprintf(stderr, "kdbg: unknown command \'%s\' (help)\\n", p);')
+        e('    }')
+        e('}')
+        e('static void kshana_dbg_enter(const char *fn, int line) {')
+        e('    kshana_dbg_init();')
+        e('    if (!kshana_dbg_on) return;')
+        e('    if (kshana_dbg_depth > 0) kshana_dbg_frames[kshana_dbg_depth - 1].line = line;')
+        e('    if (!kshana_dbg_started) {')
+        e('        kshana_dbg_started = 1;')
+        e('        kshana_dbg_prompt(line, fn);')
+        e('        return;')
+        e('    }')
+        e('    for (int k = 0; k < kshana_dbg_bp_nfn; k++)')
+        e('        if (!strcmp(kshana_dbg_bp_fn[k], fn)) { kshana_dbg_prompt(line, fn); return; }')
+        e('}')
         e('static void kshana_trace_line(int line) {')
         e('    if (kshana_rt_debug > 0) fprintf(stderr, "DBG line %d\\n", line);')
+        e('    kshana_dbg_init();')
+        e('    if (!kshana_dbg_on) return;')
+        e('    while (kshana_dbg_depth > kshana_rt_stack_depth && kshana_dbg_depth > 0) kshana_dbg_depth--;')
+        e('    if (kshana_dbg_depth > 0) kshana_dbg_frames[kshana_dbg_depth - 1].line = line;')
+        e('    const char *fn = kshana_dbg_depth > 0 ? kshana_dbg_frames[kshana_dbg_depth - 1].fn : "main";')
+        e('    if (kshana_dbg_mode == 1) { kshana_dbg_mode = 0; kshana_dbg_prompt(line, fn); return; }')
+        e('    if (kshana_dbg_mode == 2 && kshana_rt_stack_depth <= kshana_dbg_next_depth) {')
+        e('        kshana_dbg_mode = 0; kshana_dbg_prompt(line, fn); return;')
+        e('    }')
+        e('    for (int k = 0; k < kshana_dbg_bp_nline; k++)')
+        e('        if (kshana_dbg_bp_line[k] == line) { kshana_dbg_prompt(line, fn); return; }')
         e('}')
         e('static const char *kshana_fn_name(const void *ret, int *line) {')
         e('    const kshana_fn_ent *best = 0;')
@@ -4084,6 +4320,13 @@ class CodeGen:
         e('    return (long long)st.st_mtime;')
         e('}')
         e('static const char *kshana_apth(const char *path) {')
+        e('#ifdef _WIN32')
+        e('    char full[4096];')
+        e('    if (_fullpath(full, path, sizeof full)) {')
+        e('        kshana_rt_file_err = "";')
+        e('        return kshana_strdup_n(full, strlen(full));')
+        e('    }')
+        e('#else')
         e('    char *rp = realpath(path, NULL);')
         e('    if (rp) {')
         e('        const char *r = kshana_strdup_n(rp, strlen(rp));')
@@ -4091,6 +4334,7 @@ class CodeGen:
         e('        kshana_rt_file_err = "";')
         e('        return r;')
         e('    }')
+        e('#endif')
         e('    kshana_rt_file_err = "path does not exist";')
         e("    if (path[0] == '/') return path;")
         e('    kshana_sb b = {0, 0, 0};')
@@ -4101,10 +4345,17 @@ class CodeGen:
         e('}')
         e('static const char *kshana_home(void) {')
         e('    const char *v = getenv("HOME");')
+        e('#ifdef _WIN32')
+        e('    if (!v || !v[0]) v = getenv("USERPROFILE");')
+        e('#endif')
         e('    return v ? v : "";')
         e('}')
         e('static const char *kshana_tmpd(void) {')
         e('    const char *v = getenv("TMPDIR");')
+        e('#ifdef _WIN32')
+        e('    if (!v || !v[0]) v = getenv("TEMP");')
+        e('    if (!v || !v[0]) v = getenv("TMP");')
+        e('#endif')
         e('    return (v && v[0]) ? v : "/tmp";')
         e('}')
         e('static const char *kshana_exe(void) {')
@@ -4118,7 +4369,12 @@ class CodeGen:
         e('    nanosleep(&ts, NULL);')
         e('}')
         e('static long long kshana_nproc(void) {')
+        e('#ifdef _WIN32')
+        e('    const char *v = getenv("NUMBER_OF_PROCESSORS");')
+        e('    long n = v ? atol(v) : 1;')
+        e('#else')
         e('    long n = sysconf(_SC_NPROCESSORS_ONLN);')
+        e('#endif')
         e('    return n > 0 ? (long long)n : 1;')
         e('}')
         e('static const char *kshana_uuid(void) {')
@@ -4312,14 +4568,42 @@ class CodeGen:
         e('}')
         e('/* ---- v6 interactive I/O (REPL) ---- */')
         e('static const char *kshana_rln(void) {')
-        e('    char *line = NULL;')
-        e('    size_t cap = 0;')
-        e('    ssize_t n = getline(&line, &cap, stdin);')
-        e('    if (n < 0) { free(line); kshana_rt_file_err = "eof"; return ""; }')
-        e("    while (n > 0 && (line[n - 1] == '\\n' || line[n - 1] == '\\r')) line[--n] = 0;")
-        e('    const char *r = kshana_strdup_n(line, (size_t)n);')
+        e('    size_t cap = 256, len = 0;')
+        e('    char *line = (char *)malloc(cap);')
+        e('    if (!line) { kshana_rt_file_err = "eof"; return ""; }')
+        e('    for (;;) {')
+        e('        if (!fgets(line + len, (int)(cap - len), stdin)) {')
+        e('            if (len == 0) { free(line); kshana_rt_file_err = "eof"; return ""; }')
+        e('            break;')
+        e('        }')
+        e('        len += strlen(line + len);')
+        e("        if (len > 0 && line[len - 1] == '\\n') break;")
+        e('        if (len + 1 < cap) break;')
+        e('        cap *= 2;')
+        e('        char *nl2 = (char *)realloc(line, cap);')
+        e('        if (!nl2) break;')
+        e('        line = nl2;')
+        e('    }')
+        e("    while (len > 0 && (line[len - 1] == '\\n' || line[len - 1] == '\\r')) line[--len] = 0;")
+        e('    const char *r = kshana_strdup_n(line, len);')
         e('    free(line);')
         e('    kshana_rt_file_err = "";')
+        e('    return r;')
+        e('}')
+        e('static const char *kshana_rdb(long long n) {')
+        e('    if (n <= 0) { kshana_rt_file_err = ""; return ""; }')
+        e('    char *buf = (char *)malloc((size_t)n + 1);')
+        e('    if (!buf) { kshana_rt_file_err = "eof"; return ""; }')
+        e('    size_t got = 0;')
+        e('    while (got < (size_t)n) {')
+        e('        size_t r = fread(buf + got, 1, (size_t)n - got, stdin);')
+        e('        if (r == 0) break;')
+        e('        got += r;')
+        e('    }')
+        e('    buf[got] = 0;')
+        e('    kshana_rt_file_err = got < (size_t)n ? "eof" : "";')
+        e('    const char *r = kshana_strdup_n(buf, got);')
+        e('    free(buf);')
         e('    return r;')
         e('}')
         e('static int kshana_tty(void) { return isatty(0) ? 1 : 0; }')
@@ -4571,7 +4855,14 @@ class CodeGen:
 
     def generate(self) -> str:
         self.emit("/* Generated by Kshana compiler v" + VERSION + " - do not edit */")
-        self.emit("#define _POSIX_C_SOURCE 200809L")
+        self.emit('#ifndef _WIN32')
+        self.emit('#define _POSIX_C_SOURCE 200809L')
+        self.emit('#define _XOPEN_SOURCE 700')
+        self.emit('#define _DEFAULT_SOURCE 1')
+        self.emit('#endif')
+        self.emit('#ifdef __APPLE__')
+        self.emit('#define _DARWIN_C_SOURCE 1')
+        self.emit('#endif')
         self.emit("#if defined(__GNUC__) || defined(__clang__)")
         self.emit("#define KS_NOINLINE __attribute__((noinline))")
         self.emit("#else")
@@ -4582,11 +4873,15 @@ class CodeGen:
         self.emit("#include <string.h>")
         self.emit("#include <math.h>")
         self.emit("#include <stdarg.h>")
-        self.emit("#include <unistd.h>")
-        self.emit("#include <sys/wait.h>")
-        self.emit("#include <time.h>")
-        self.emit("#include <regex.h>")
-        self.emit("#include <dirent.h>")
+        self.emit('#include <unistd.h>')
+        self.emit('#ifndef _WIN32')
+        self.emit('#include <sys/wait.h>')
+        self.emit('#endif')
+        self.emit('#include <time.h>')
+        self.emit('#ifndef _WIN32')
+        self.emit('#include <regex.h>')
+        self.emit('#endif')
+        self.emit('#include <dirent.h>')
         self.emit("#include <sys/stat.h>")
         self.emit("#include <errno.h>")
         self.emit("#include <limits.h>")
@@ -5154,6 +5449,20 @@ class CodeGen:
                 return True
         return False
 
+    def _dbg_frame(self, fname, items, line):
+        # items: [(name, type)] in declaration order (mirror codegen.ksh)
+        if items:
+            code = {"int": "i", "float": "f", "string": "s", "bool": "b",
+                    "void": "v"}
+            parts = ", ".join(
+                f'{{"{n}", "{code.get(t, t)}", &ku_{n}}}' for n, t in items)
+            self.emit(f"kshana_dbg_var kshana_dbg_vars[] = {{{parts}}};", 1)
+            self.emit(f'kshana_dbg_push("{fname}", kshana_dbg_vars, '
+                      f'{len(items)});', 1)
+        else:
+            self.emit(f'kshana_dbg_push("{fname}", 0, 0);', 1)
+        self.emit(f'kshana_dbg_enter("{fname}", {line});', 1)
+
     def gen_function(self, fn: FuncDef):
         self.scope = self.an.local_types[id(fn)]
         self.ret_type = fn.return_type
@@ -5178,11 +5487,13 @@ class CodeGen:
                       f'kshana_rt_stack_fn[kshana_rt_stack_depth] = "{fn.name}"; '
                       f'kshana_rt_stack_line[kshana_rt_stack_depth] = {fn.line}; '
                       f'kshana_rt_stack_depth++; }}', 1)
+            self._dbg_frame(fn.name, list(self.scope.items()), fn.line)
             self.emit(f'if (kshana_rt_debug > 0) '
                       f'kshana_trace_enter("{fn.name}", {fn.line});', 1)
         for stmt in fn.body:
             self.gen_stmt(stmt, 1)
         if self.track:
+            self.emit("kshana_dbg_pop();", 1)
             self.emit("if (kshana_rt_stack_depth > 0) "
                       "kshana_rt_stack_depth--;", 1)
         if fn.return_type != "void":
@@ -5215,6 +5526,7 @@ class CodeGen:
                       'kshana_rt_stack_fn[kshana_rt_stack_depth] = "main"; '
                       'kshana_rt_stack_line[kshana_rt_stack_depth] = 1; '
                       'kshana_rt_stack_depth++; }', 1)
+            self._dbg_frame("main", list(self.an.global_types.items()), 1)
             self.emit('if (kshana_rt_debug > 0) '
                       'kshana_trace_enter("main", 1);', 1)
         # Top-level variables are C globals, already declared above.
@@ -5222,6 +5534,7 @@ class CodeGen:
             if not isinstance(stmt, FuncDef):
                 self.gen_stmt(stmt, 1)
         if self.track:
+            self.emit("kshana_dbg_pop();", 1)
             self.emit("if (kshana_rt_stack_depth > 0) "
                       "kshana_rt_stack_depth--;", 1)
         self.emit("return 0;", 1)
@@ -5612,6 +5925,7 @@ class CodeGen:
             if self.fn_has_try:
                 self.emit("kshana_try_depth = kshana_try_save;", indent)
             if self.track:
+                self.emit("kshana_dbg_pop();", indent)
                 self.emit("if (kshana_rt_stack_depth > 0) "
                           "kshana_rt_stack_depth--;", indent)
             if stmt.value is None:
@@ -5921,7 +6235,7 @@ class CodeGen:
             path = args[1] if len(args) > 1 else '""'
             return f"kshana_jkeys({args[0]}, {path})"
         if name in ("fr", "fw", "fa", "fx", "up", "lo", "tr", "has",
-                    "pre", "suf", "rep", "js", "jget", "jnum", "jarr", "jesc", "jobj", "hget", "hpost", "hcode", "now", "today", "date", "clock", "rnd", "rndi", "seed", "rxm", "rxf", "rxr", "sh", "shc", "ls", "mkd", "rm", "cp", "mv", "isd", "base", "dir", "ext", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "log", "log10", "exp", "sinh", "cosh", "tanh", "hypot", "sgn", "padl", "padr", "rpt", "rvs", "cap", "ttl", "cnt", "fsz", "fmtm", "apth", "home", "tmpd", "exe", "slp", "hgeth", "hposth", "hhead", "sha256", "md5", "b64e", "b64d", "hex", "unhex", "uuid", "thr", "ex", "nproc", "rln", "tty", "out"):
+                    "pre", "suf", "rep", "js", "jget", "jnum", "jarr", "jesc", "jobj", "hget", "hpost", "hcode", "now", "today", "date", "clock", "rnd", "rndi", "seed", "rxm", "rxf", "rxr", "sh", "shc", "ls", "mkd", "rm", "cp", "mv", "isd", "base", "dir", "ext", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "log", "log10", "exp", "sinh", "cosh", "tanh", "hypot", "sgn", "padl", "padr", "rpt", "rvs", "cap", "ttl", "cnt", "fsz", "fmtm", "apth", "home", "tmpd", "exe", "slp", "hgeth", "hposth", "hhead", "sha256", "md5", "b64e", "b64d", "hex", "unhex", "uuid", "thr", "ex", "nproc", "rln", "tty", "out", "rdb"):
             return f"kshana_{name}({', '.join(args)})"
         if name == "clamp":
             suffix = "f" if "float" in arg_t else "i"
@@ -6430,6 +6744,9 @@ def build(source_path: Path, output: Optional[Path] = None,
     output = output or source_path.with_suffix("")
     if str(output) == str(source_path):
         output = source_path.with_name(source_path.name + ".out")
+    if os.environ.get("OS") == "Windows_NT" and \
+            not str(output).lower().endswith(".exe"):
+        output = Path(str(output) + ".exe")
     if keep_c:
         output.with_suffix(".c").write_text(c_code, encoding="utf-8")
     cache_on = use_cache and not os.environ.get("KSHANA_NO_CACHE")
@@ -6437,7 +6754,8 @@ def build(source_path: Path, output: Optional[Path] = None,
     if cache_on:
         cache_dir = _cache_dir()
         cache_dir.mkdir(parents=True, exist_ok=True)
-        cache_bin = cache_dir / ("bin-" + _hashkey(c_code + "|" + cc + "|" + VERSION))
+        cache_bin = cache_dir / ("bin-" + _hashkey(c_code + "|" + cc + "|" + VERSION)
+                                 + (".exe" if os.environ.get("OS") == "Windows_NT" else ""))
         if cache_bin.is_file():
             shutil.copyfile(cache_bin, output)
             os.chmod(output, 0o755)
@@ -6480,6 +6798,476 @@ def _emit_error(exc: KshanaError, json_errors: bool) -> None:
         print(str(exc), file=sys.stderr)
         if exc.hint:
             print(f"  hint: {exc.hint}", file=sys.stderr)
+
+
+LSP_BUILTIN_DOCS = [
+    ('abs', 'abs(x) — absolute value'),
+    ('min', 'min(a,b) — smaller value'),
+    ('max', 'max(a,b) — larger value'),
+    ('sqrt', 'sqrt(x):f — square root'),
+    ('pow', 'pow(a,b):f — a raised to b'),
+    ('floor', 'floor(x):f — round down'),
+    ('ceil', 'ceil(x):f — round up'),
+    ('sort', 'sort(a) — sort ai/af/as/ab in place, returns a'),
+    ('rev', 'rev(a) — reverse array in place, returns a'),
+    ('sum', 'sum(a) — sum of numeric array'),
+    ('pop', 'pop(a) — remove and return last element'),
+    ('sp', 'sp(s,sep):as — split string (sep "" = chars... note: empty sep does not split)'),
+    ('jn', 'jn(a,sep):s — join string array'),
+    ('rd', 'rd():s — read one stdin line (loads all stdin)'),
+    ('rdi', 'rdi():i — read int from stdin'),
+    ('rdf', 'rdf():f — read float from stdin'),
+    ('eof', 'eof():b — stdin exhausted?'),
+    ('ti', 'ti(x):i — to int'),
+    ('tf', 'tf(x):f — to float'),
+    ('ts', 'ts(x):s — to string'),
+    ('len', 'len(a):i — length (canonical: |a|)'),
+    ('push', 'push(a,v) — append (canonical: a<<v)'),
+    ('fr', 'fr(path):s — read file, ""+fe() on error'),
+    ('fw', 'fw(path,s):b — write file'),
+    ('fa', 'fa(path,s):b — append to file'),
+    ('fx', 'fx(path):b — file exists?'),
+    ('fe', 'fe():s — last I/O error message, "" if ok'),
+    ('up', 'up(s):s — uppercase'),
+    ('lo', 'lo(s):s — lowercase'),
+    ('tr', 'tr(s):s — trim whitespace'),
+    ('has', 'has(s,sub):b — contains substring'),
+    ('rep', 'rep(s,old,new):s — replace all'),
+    ('pre', 'pre(s,p):b — starts with prefix'),
+    ('suf', 'suf(s,p):b — ends with suffix'),
+    ('map', 'map(a,f) — apply $f to each element'),
+    ('flt', 'flt(a,f) — keep elements where $f(x) is true'),
+    ('red', 'red(a,f,init) — fold/reduce'),
+    ('idx', 'idx(a,v):i — index of v or -1 (also idx(as,s) substring search in strings via has)'),
+    ('args', 'args():as — command-line arguments after --'),
+    ('err', 'err(s) — print to stderr'),
+    ('ord', 'ord(s[,i]):i — byte code at i'),
+    ('chr', 'chr(n):s — one-char string from code'),
+    ('alp', 'alp(c):b — is letter/underscore'),
+    ('dig', 'dig(c):b — is digit'),
+    ('aln', 'aln(c):b — is alphanumeric'),
+    ('spc', 'spc(c):b — is whitespace'),
+    ('sys', 'sys(cmd):i — run shell command, exit code'),
+    ('pid', 'pid():i — process id'),
+    ('cwd', 'cwd():s — current directory'),
+    ('env', 'env(name):s — environment variable'),
+    ('js', 'js(s):b — is valid JSON?'),
+    ('jget', 'jget(json,path):s — value at dotted path a.b.0.c'),
+    ('jnum', 'jnum(json,path):f — numeric value at path'),
+    ('jarr', 'jarr(json,path):as — array elements as strings'),
+    ('jkeys', 'jkeys(json[,path]):as — object keys'),
+    ('jesc', 'jesc(s):s — JSON-escape string contents'),
+    ('jobj', 'jobj(keys:as,vals:as):s — build JSON object'),
+    ('hget', 'hget(url):s — HTTP GET via curl'),
+    ('hpost', 'hpost(url,body):s — HTTP POST via curl'),
+    ('hcode', 'hcode(url):i — HTTP status code'),
+    ('now', 'now():i — unix time seconds'),
+    ('today', 'today():s — YYYY-MM-DD'),
+    ('date', 'date(fmt):s — strftime format'),
+    ('clock', 'clock():f — monotonic seconds'),
+    ('rnd', 'rnd():f — random [0,1)'),
+    ('rndi', 'rndi(lo,hi):i — random int inclusive'),
+    ('seed', 'seed(n) — seed RNG (deterministic)'),
+    ('rxm', 'rxm(s,pat):b — POSIX regex match'),
+    ('rxf', 'rxf(s,pat):s — first regex match or ""'),
+    ('rxr', 'rxr(s,pat,repl):s — regex replace (& = match)'),
+    ('sh', 'sh(cmd):s — shell capture stdout'),
+    ('shc', 'shc(cmd):i — shell exit code'),
+    ('ls', 'ls(dir):as — sorted directory entries'),
+    ('mkd', 'mkd(path):b — mkdir -p'),
+    ('rm', 'rm(path):b — remove file/empty dir'),
+    ('cp', 'cp(src,dst):b — copy file'),
+    ('mv', 'mv(src,dst):b — move/rename'),
+    ('isd', 'isd(path):b — is directory?'),
+    ('base', 'base(path):s — basename'),
+    ('dir', 'dir(path):s — dirname'),
+    ('ext', 'ext(path):s — extension without dot'),
+    ('sin', 'sin(x):f — sine (radians)'),
+    ('cos', 'cos(x):f — cosine'),
+    ('tan', 'tan(x):f — tangent'),
+    ('asin', 'asin(x):f — arc sine'),
+    ('acos', 'acos(x):f — arc cosine'),
+    ('atan', 'atan(x):f — arc tangent'),
+    ('atan2', 'atan2(y,x):f — atan2'),
+    ('log', 'log(x):f — natural log'),
+    ('log10', 'log10(x):f — log base 10'),
+    ('exp', 'exp(x):f — e^x'),
+    ('sinh', 'sinh(x):f — hyperbolic sine'),
+    ('cosh', 'cosh(x):f — hyperbolic cosine'),
+    ('tanh', 'tanh(x):f — hyperbolic tangent'),
+    ('hypot', 'hypot(a,b):f — sqrt(a*a+b*b)'),
+    ('sgn', 'sgn(x):i — sign -1/0/1'),
+    ('clamp', 'clamp(x,lo,hi) — clamp to range'),
+    ('padl', 'padl(s,n,c):s — left-pad to width n'),
+    ('padr', 'padr(s,n,c):s — right-pad to width n'),
+    ('rpt', 'rpt(s,n):s — repeat string'),
+    ('rvs', 'rvs(s):s — reverse string'),
+    ('cap', 'cap(s):s — capitalize'),
+    ('ttl', 'ttl(s):s — title case'),
+    ('cnt', 'cnt(s,sub):i — count occurrences'),
+    ('fsz', 'fsz(path):i — file size, -1 on error'),
+    ('fmtm', 'fmtm(path):i — file mtime, -1 on error'),
+    ('apth', 'apth(path):s — absolute/canonical path'),
+    ('home', 'home():s — home directory'),
+    ('tmpd', 'tmpd():s — temp directory'),
+    ('exe', 'exe():s — argv[0]'),
+    ('slp', 'slp(ms) — sleep milliseconds'),
+    ('hgeth', 'hgeth(url,headers:as):s — GET with headers'),
+    ('hposth', 'hposth(url,body,headers:as):s — POST with headers'),
+    ('hhead', 'hhead(url):s — HEAD response headers'),
+    ('sha256', 'sha256(s):s — hex digest'),
+    ('md5', 'md5(s):s — hex digest'),
+    ('b64e', 'b64e(s):s — base64 encode'),
+    ('b64d', 'b64d(s):s — base64 decode'),
+    ('hex', 'hex(s):s — hex encode'),
+    ('unhex', 'unhex(s):s — hex decode'),
+    ('uuid', 'uuid():s — random UUID v4'),
+    ('thr', 'thr(msg) — throw, catch with ??{ }:{ }'),
+    ('ex', 'ex():s — caught exception message'),
+    ('spn', 'spn(f,arg):i — spawn thread running $f(i):i, returns handle'),
+    ('join', 'join(h):i — join thread, result'),
+    ('nproc', 'nproc():i — CPU count'),
+    ('rln', 'rln():s — read one line interactively (fe()=="eof" at EOF)'),
+    ('tty', 'tty():b — stdin is a terminal?'),
+    ('out', 'out(s) — print without newline, flushed'),
+    ('mhas', 'mhas(m,k):b — map has key'),
+    ('mdel', 'mdel(m,k):b — delete map key'),
+    ('mkeys', 'mkeys(m):as — map keys'),
+    ('mget', 'mget(m,k,default) — map value or default'),
+    ('lnew', 'lnew():i — new errorcheck mutex lock handle'),
+    ('lock', 'lock(h) — acquire lock (R106 on misuse)'),
+    ('unlock', 'unlock(h) — release lock'),
+    ('ltry', 'ltry(h):b — try acquire, false if held'),
+    ('chnew', 'chnew(cap):i — new int channel (0=rendezvous)'),
+    ('chsend', 'chsend(ch,v) — send (blocks; R107 if closed)'),
+    ('chrecv', 'chrecv(ch):i — receive (blocks)'),
+    ('chsendt', 'chsendt(ch,v,ms):b — timed send'),
+    ('chrecvt', 'chrecvt(ch,ms):ai — timed receive [ok,value]'),
+    ('chclose', 'chclose(ch) — close channel'),
+    ('ok', 'ok(v) — Result success value'),
+    ('bad', 'bad(msg) — Result error value (needs expected r<T> type)'),
+    ('trace', 'trace():s — last error stack trace / current stack'),
+    ('rdb', 'rdb(n):s — read exactly n bytes from stdin (fe()=="eof" if short)'),
+]
+
+# --------------------------------------------------------------------------
+# v6.3 LSP server: `kshana lsp` (stdio JSON-RPC). Mirror of self/cli.ksh
+# runlsp: diagnostics from the real parser+analyzer (imports expanded),
+# hover (builtin docs + document symbols), completion, document symbols,
+# formatting. Full-document sync; positions are byte offsets.
+LSP_KEYWORDS = [
+    ("true", "true — boolean literal"), ("false", "false — boolean literal"),
+    ("pi", "pi:f — 3.141592653589793"), ("tau", "tau:f — 6.283185307179586"),
+    ("eu", "eu:f — 2.718281828459045 (Euler)"), ("i", "i — int type"),
+    ("f", "f — float type"), ("s", "s — string type"), ("b", "b — bool type"),
+    ("v", "v — void type"),
+    ("ai", "ai — array of int (recursive: aai, aaPoint, ...)"),
+    ("af", "af — array of float"), ("as", "as — array of string"),
+    ("ab", "ab — array of bool"),
+]
+LSP_SNIPPETS = [
+    ("$fn", "$${1:name}(${2:args}){\n\t$0\n}"),
+    ("?if", "?${1:cond}{\n\t$0\n}"),
+    ("?else", "?${1:cond}{$2}:{$0}"),
+    ("@for", "@${1:i}:${2:1}..${3:10}{\n\t$0\n}"),
+    ("@each", "@${1:x}:${2:arr}{\n\t!$1$0\n}"),
+    ("~while", "~${1:cond}{\n\t$0\n}"),
+    ("!print", "!$0"), ("^ret", "^$0"),
+    ("%struct", "%${1:Name}{\n\t${2:field}:${3:i}\n}"),
+    ("%%iface", "%%${1:Name}{\n\t${2:method}():${3:i}\n}"),
+    ("?=match", "?=${1:x}{\n\t${2:1}{!$3}:{$0}\n}"),
+    ("??try", "??{\n\t$1\n}:{!ex()$0}"),
+    ("&import", '&"${1:mod}.ksh"'),
+    ("arr", "${1:a}:${2:ai}:=[$0]"),
+    ("maplit", '${1:m}:${2:mi}:={"${3:k}":$0}'),
+    ("result", "${1:r}:${2:ri}:=ok($0)"),
+    ("method", "$${1:Type}.${2:method}():${3:i}{\n\t^self.$0\n}"),
+]
+
+
+def _lsp_uripath(uri: str) -> str:
+    if not uri.startswith("file://"):
+        return ""
+    from urllib.parse import unquote
+    path = unquote(uri[7:])
+    if len(path) > 2 and path[2] == ":":
+        path = path[1:]
+    return path
+
+
+def _lsp_diag(line, col, severity, message, code):
+    line = max(line - 1, 0)
+    col = max(col - 1, 0)
+    return {"range": {"start": {"line": line, "character": col},
+                      "end": {"line": line, "character": col + 1}},
+            "severity": severity, "code": code, "source": "kshana",
+            "message": message}
+
+
+def _lsp_diags(uri: str, text: str) -> list:
+    path = _lsp_uripath(uri) or "untitled.ksh"
+    try:
+        _program, analyzer = analyze(text, path)
+    except KshanaError as exc:
+        message = exc.message
+        if exc.hint:
+            message += " — hint: " + exc.hint
+        return [_lsp_diag(exc.line, exc.col, 1, message, exc.code)]
+    return [_lsp_diag(w["line"], w["col"], 2, w["message"], w["code"])
+            for w in analyzer.warnings]
+
+
+def _lsp_symbols(text: str) -> list:
+    """[(name, symbol_kind, line, col, detail)] from top-level defs."""
+    try:
+        program = Parser(Lexer(text, "<lsp>").tokenize(), "<lsp>") \
+            .parse_program()
+    except KshanaError:
+        return []
+    out, seen_vars = [], set()
+    for stmt in program.body:
+        if isinstance(stmt, FuncDef):
+            shown = stmt.params[1:] if "." in stmt.name else stmt.params
+            params = ",".join(
+                name + (f":{_fmt_type(ann)}" if ann else "")
+                for name, ann in shown)
+            ret = (f":{_fmt_type(stmt.return_annotation)}"
+                   if stmt.return_annotation else "")
+            out.append((stmt.name, 6 if "." in stmt.name else 12,
+                        stmt.line, stmt.col,
+                        f"${stmt.name}({params}){ret}"))
+        elif isinstance(stmt, StructDef):
+            name, kind = stmt.name, 23
+            label = "struct"
+            if name.startswith("%"):
+                name, kind, label = name[1:], 11, "interface"
+            fields = []
+            for fname, ftype in stmt.fields:
+                if fname.startswith("+"):
+                    fields.append(fname)
+                elif ">" in ftype:
+                    pstr, _, ret = ftype.partition(">")
+                    fields.append(f"{fname}({pstr}):{_fmt_type(ret)}")
+                else:
+                    fields.append(f"{fname}:{_fmt_type(ftype)}")
+            detail = f"{label} {name}"
+            if fields:
+                detail += " { " + ", ".join(fields) + " }"
+            out.append((name, kind, stmt.line, stmt.col, detail))
+        elif isinstance(stmt, Assign) and stmt.name not in seen_vars:
+            seen_vars.add(stmt.name)
+            detail = f"variable {stmt.name}"
+            if stmt.annotation:
+                detail += f":{_fmt_type(stmt.annotation)}"
+            out.append((stmt.name, 13, stmt.line, stmt.col, detail))
+    return out
+
+
+def _lsp_word(text: str, line: int, char: int) -> str:
+    lines = text.split("\n")
+    if line < 0 or line >= len(lines):
+        return ""
+    text_line = lines[line]
+    char = min(char, len(text_line))
+    start = char
+    while start > 0 and (text_line[start - 1].isalnum()
+                         or text_line[start - 1] in "_."):
+        start -= 1
+    end = char
+    while end < len(text_line) and (text_line[end].isalnum()
+                                    or text_line[end] in "_."):
+        end += 1
+    return text_line[start:end].strip(".")
+
+
+def _lsp_hover(text: str, line: int, char: int):
+    word = _lsp_word(text, line, char)
+    if not word:
+        return None
+    docs = dict(LSP_BUILTIN_DOCS)
+    if word in docs:
+        md = f"```kshana\n{docs[word]}\n```\n\nKSHANA builtin"
+        return {"contents": {"kind": "markdown", "value": md}}
+    for name, doc in LSP_KEYWORDS:
+        if name == word:
+            return {"contents": {"kind": "markdown",
+                                 "value": f"```kshana\n{doc}\n```"}}
+    for name, _kind, sline, _col, detail in _lsp_symbols(text):
+        if name == word or name.endswith("." + word):
+            md = (f"```kshana\n{detail}\n```\n\n"
+                  f"defined at line {sline}")
+            return {"contents": {"kind": "markdown", "value": md}}
+    return None
+
+
+def _lsp_completion(text: str) -> list:
+    items = []
+    for name, doc in LSP_BUILTIN_DOCS:
+        insert = f"{name}($1)" if BUILTINS[name][1] > 0 else f"{name}()"
+        items.append({"label": name, "kind": 3, "detail": doc,
+                      "documentation": {"kind": "markdown", "value": doc},
+                      "insertText": insert, "insertTextFormat": 2})
+    for idx, (name, doc) in enumerate(LSP_KEYWORDS):
+        items.append({"label": name, "kind": 25 if idx >= 5 else 14,
+                      "detail": doc})
+    for label, insert in LSP_SNIPPETS:
+        items.append({"label": label, "kind": 15,
+                      "detail": "KSHANA snippet", "insertText": insert,
+                      "insertTextFormat": 2})
+    kind_map = {12: 3, 6: 2, 23: 22, 11: 8, 13: 6}
+    for name, kind, _line, _col, detail in _lsp_symbols(text):
+        items.append({"label": name, "kind": kind_map.get(kind, 6),
+                      "detail": detail})
+    return items
+
+
+def _lsp_document_symbols(text: str) -> list:
+    symbols = _lsp_symbols(text)
+    nlines = len(text.split("\n"))
+    out = []
+    for idx, (name, kind, line, col, detail) in enumerate(symbols):
+        start_line = max(line - 1, 0)
+        start_col = max(col - 1, 0)
+        end_line = symbols[idx + 1][2] - 2 if idx + 1 < len(symbols) \
+            else nlines - 1
+        end_line = max(end_line, start_line)
+        out.append({
+            "name": name, "detail": detail, "kind": kind,
+            "range": {"start": {"line": start_line, "character": start_col},
+                      "end": {"line": end_line, "character": 0}},
+            "selectionRange": {
+                "start": {"line": start_line, "character": start_col},
+                "end": {"line": start_line,
+                        "character": start_col + len(name)}}})
+    return out
+
+
+def _lsp_format(text: str) -> list:
+    try:
+        program = Parser(Lexer(text, "<lsp>").tokenize(), "<lsp>") \
+            .parse_program()
+    except KshanaError:
+        return []
+    lexer = Lexer(text, "<lsp>")
+    lexer.tokenize()
+    comments, parts, ci = lexer.comments, [], 0
+    for stmt in program.body:
+        while ci < len(comments) and comments[ci][0] < stmt.line:
+            parts.append(comments[ci][1])
+            ci += 1
+        parts.append(_fmt_stmt(stmt))
+    while ci < len(comments):
+        parts.append(comments[ci][1])
+        ci += 1
+    formatted = "\n".join(parts) + "\n"
+    if formatted == text:
+        return []
+    lines = text.split("\n")
+    return [{"range": {"start": {"line": 0, "character": 0},
+                       "end": {"line": len(lines) - 1,
+                               "character": len(lines[-1])}},
+             "newText": formatted}]
+
+
+def run_lsp() -> int:
+    docs: dict[str, str] = {}
+    shutdown = False
+    stream_in, stream_out = sys.stdin.buffer, sys.stdout.buffer
+
+    def send(obj):
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        stream_out.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+        stream_out.flush()
+
+    def publish(uri, text):
+        send({"jsonrpc": "2.0",
+              "method": "textDocument/publishDiagnostics",
+              "params": {"uri": uri,
+                         "diagnostics": _lsp_diags(uri, text)}})
+
+    while True:
+        content_length = -1
+        while True:
+            header = stream_in.readline()
+            if not header:
+                return 0
+            header = header.strip()
+            if not header:
+                break
+            if header.lower().startswith(b"content-length:"):
+                content_length = int(header.split(b":", 1)[1])
+        if content_length < 0:
+            return 0
+        body = stream_in.read(content_length)
+        if len(body) < content_length:
+            return 0
+        try:
+            msg = json.loads(body.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            continue
+        method = msg.get("method", "")
+        msg_id = msg.get("id")
+        params = msg.get("params") or {}
+        text_doc = params.get("textDocument") or {}
+        uri = text_doc.get("uri", "")
+        if method == "exit":
+            return 0 if shutdown else 1
+        elif method == "initialize":
+            send({"jsonrpc": "2.0", "id": msg_id, "result": {
+                "capabilities": {
+                    "positionEncoding": "utf-8",
+                    "textDocumentSync": 1,
+                    "hoverProvider": True,
+                    "completionProvider": {
+                        "triggerCharacters": [".", "$", "%", "&"]},
+                    "documentSymbolProvider": True,
+                    "documentFormattingProvider": True},
+                "serverInfo": {"name": "kshana-lsp", "version": VERSION}}})
+        elif method == "shutdown":
+            shutdown = True
+            send({"jsonrpc": "2.0", "id": msg_id, "result": None})
+        elif method == "textDocument/didOpen":
+            docs[uri] = text_doc.get("text", "")
+            publish(uri, docs[uri])
+        elif method == "textDocument/didChange":
+            changes = params.get("contentChanges") or [{}]
+            docs[uri] = changes[0].get("text", "")
+            publish(uri, docs[uri])
+        elif method == "textDocument/didSave":
+            if params.get("text"):
+                docs[uri] = params["text"]
+                publish(uri, docs[uri])
+        elif method == "textDocument/didClose":
+            docs.pop(uri, None)
+            send({"jsonrpc": "2.0",
+                  "method": "textDocument/publishDiagnostics",
+                  "params": {"uri": uri, "diagnostics": []}})
+        elif method in ("textDocument/hover", "textDocument/completion",
+                        "textDocument/documentSymbol",
+                        "textDocument/formatting"):
+            text = docs.get(uri, "")
+            if not text:
+                path = _lsp_uripath(uri)
+                if path and Path(path).is_file():
+                    text = Path(path).read_text(encoding="utf-8")
+            if method == "textDocument/hover":
+                pos = params.get("position") or {}
+                result = _lsp_hover(text, pos.get("line", 0),
+                                    pos.get("character", 0))
+            elif method == "textDocument/completion":
+                result = _lsp_completion(text)
+            elif method == "textDocument/documentSymbol":
+                result = _lsp_document_symbols(text)
+            else:
+                result = _lsp_format(text)
+            send({"jsonrpc": "2.0", "id": msg_id, "result": result})
+        elif msg_id is not None and method not in (
+                "initialized", "$/cancelRequest", "$/setTrace",
+                "workspace/didChangeConfiguration",
+                "workspace/didChangeWatchedFiles"):
+            send({"jsonrpc": "2.0", "id": msg_id,
+                  "error": {"code": -32601,
+                            "message": f"method not found: {method}"}})
 
 
 def _repl_entry_is_decl(entry: str) -> bool:
@@ -7123,10 +7911,15 @@ def main(argv=None) -> int:
                              "++/--, ->, number underscore sab reject")
     parser.add_argument("--debug", action="store_true",
                         help="debug trace: har line/function entry stderr par")
+    parser.add_argument("--break", dest="breaks", action="append",
+                        default=[], metavar="LINE|FN",
+                        help="interactive debugger breakpoint (run/debug)")
     sub = parser.add_subparsers(dest="command")
 
     for name, help_text in [("build", "compile karke native binary banao"),
                             ("run", "compile karke turant chalao"),
+                            ("debug", "interactive debugger: breakpoints/step/print"),
+                            ("lsp", "language server (stdio JSON-RPC)"),
                             ("check", "static verifier: syntax/type/canonical check"),
                             ("emit-c", "generated C code dikhao"),
                             ("fmt", "canonical symbol form mein badlo"),
@@ -7136,7 +7929,7 @@ def main(argv=None) -> int:
                             ("list", "installed packages dikhao"),
                             ("remove", "package hatao")]:
         p = sub.add_parser(name, help=help_text)
-        p.add_argument("file", nargs="?" if name in ("repl", "list", "install", "update") else None,
+        p.add_argument("file", nargs="?" if name in ("repl", "list", "install", "update", "lsp") else None,
                        help=".ksh source file / package spec")
         p.add_argument("--json-errors", action="store_true", default=argparse.SUPPRESS,
                        help="errors JSON mein do")
@@ -7148,18 +7941,21 @@ def main(argv=None) -> int:
                        default=argparse.SUPPRESS, help="sakht canonical check")
         p.add_argument("--debug", action="store_true", default=argparse.SUPPRESS,
                        help="debug trace on karo")
+        p.add_argument("--break", dest="breaks", action="append",
+                       default=argparse.SUPPRESS, metavar="LINE|FN",
+                       help="debugger breakpoint line/function")
         if name == "build":
             p.add_argument("-o", "--output", help="binary ka naam/path")
             p.add_argument("--keep-c", action="store_true", help="generated .c file rakho")
             p.add_argument("--json", action="store_true",
                            help='structured output: {"ok":true,"binary":...}')
-        if name == "run":
+        if name in ("run", "debug"):
             p.add_argument("--json", action="store_true",
                            help='structured output: {"ok":..,"exit_code":..,"stdout":..,"stderr":..}')
         if name == "check":
             p.add_argument("--json", action="store_true",
                            help='structured output: {"ok":true} ya error JSON')
-        if name in ("build", "run"):
+        if name in ("build", "run", "debug"):
             p.add_argument("--cc", default=None,
                            help="C compiler (default: $CC, else first of cc/gcc/clang)")
             p.add_argument("--no-cache", action="store_true",
@@ -7198,6 +7994,14 @@ def main(argv=None) -> int:
     json_errors = getattr(args, "json_errors", False) or getattr(args, "json", False)
     if args.command == "repl":
         return run_repl(json_errors=json_errors)
+    if args.command == "lsp":
+        return run_lsp()
+    breaks = getattr(args, "breaks", []) or []
+    interactive = args.command == "debug" or bool(breaks)
+    if interactive:
+        args.debug = True
+        if args.command == "debug":
+            args.command = "run"
     if args.command == "list":
         return pkg_list()
     if args.command == "install":
@@ -7272,14 +8076,19 @@ def main(argv=None) -> int:
                 binary = build(source_path, Path(td) / "program", cc=args.cc,
                            use_cache=not args.no_cache,
                            debug=getattr(args, "debug", False))
+                run_env = None
+                if interactive:
+                    run_env = dict(os.environ, KSHANA_DBG="1")
+                    if breaks:
+                        run_env["KSHANA_BREAK"] = ",".join(breaks)
                 if getattr(args, "json", False):
-                    result = subprocess.run([str(binary)] + args.prog_args, capture_output=True, text=True)
+                    result = subprocess.run([str(binary)] + args.prog_args, capture_output=True, text=True, env=run_env)
                     print(json.dumps({"ok": result.returncode == 0,
                                       "exit_code": result.returncode,
                                       "stdout": result.stdout,
                                       "stderr": result.stderr}, ensure_ascii=False))
                     return result.returncode
-                result = subprocess.run([str(binary)] + args.prog_args)
+                result = subprocess.run([str(binary)] + args.prog_args, env=run_env)
                 return result.returncode
     except KshanaError as exc:
         _emit_error(exc, json_errors)

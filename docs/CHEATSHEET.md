@@ -1,6 +1,6 @@
 # KSHANA Cheatsheet (one page)
 
-Canonical syntax, v6.2.0 — for AI agents generating KSHANA.
+Canonical syntax, v6.3.0 — for AI agents generating KSHANA.
 Symbols in depth: [SYMBOLS.md](SYMBOLS.md) · Learn it: [TUTORIAL.md](TUTORIAL.md) ·
 Full spec: `SPEC.md` in the repo (github.com/spidertox/kshana).
 
@@ -24,6 +24,9 @@ kshana install user/repo@^1.2.0      # semver package -> ~/.kshana/packages/repo
 kshana install                       # manifest deps + kshana.lock (--locked reproduces)
 kshana list / update / remove repo   # versions shown; &"pkg:repo" imports it
 kshana run --debug file.ksh          # line/function trace + error stack
+kshana debug file.ksh                # interactive debugger: b/c/s/n/p/vars/bt/q
+kshana run --break 12 --break fib f.ksh  # debugger with line/function breakpoints
+kshana lsp                           # language server (stdio JSON-RPC)
 ```
 
 ## Types & literals
@@ -151,7 +154,7 @@ catchable with `??{ }:{ }` and always carry a `"stack"` in JSON.
 Warnings: `W201` unused var · `W202` unused function · `W203` missing return ·
 `W204` unreachable · `W205` shadows global.
 
-## Honest limitations (v6.2.0)
+## Honest limitations (v6.3.0)
 
 No classes/class inheritance (embedding + interfaces instead), lambdas,
 or socket/listen builtin (HTTP client only). Interface signature match
@@ -167,3 +170,8 @@ Package manager has semver/lockfile/local registry index but no hosted
 registry; REPL reruns the session per entry, so earlier side effects
 repeat. Stack trace lines are function definition lines; tail calls are
 not optimized (exact traces), so deep tail recursion can overflow.
+LSP positions are byte offsets, full-document sync only. Debugger
+commands share stdin with the program; `p` shows scalars fully,
+arrays/maps as `<ai len=N>`, structs/interfaces/Results as `<Type>`.
+macOS/Windows are untested (audit + guards only; see README matrix);
+Windows regex builtins error, MSVC unsupported.

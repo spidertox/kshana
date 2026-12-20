@@ -1,8 +1,8 @@
 {
   "name": "vscode-kshana",
   "displayName": "KSHANA",
-  "description": "Syntax highlighting and snippets for KSHANA, the symbol-based language for AI coding agents (.ksh)",
-  "version": "0.1.0",
+  "description": "KSHANA language support: highlighting, snippets, and LSP (diagnostics, hover, completion, symbols, formatting) via `kshana lsp`",
+  "version": "0.2.0",
   "publisher": "kshana-lang",
   "license": "MIT",
   "engines": {
@@ -10,7 +10,9 @@
   },
   "categories": [
     "Programming Languages",
-    "Snippets"
+    "Snippets",
+    "Linters",
+    "Formatters"
   ],
   "keywords": [
     "kshana",
@@ -49,6 +51,36 @@
         "language": "kshana",
         "path": "./snippets/kshana.json"
       }
-    ]
-  }
+    ],
+    "commands": [
+      {
+        "command": "kshana.restartServer",
+        "title": "KSHANA: Restart Language Server"
+      }
+    ],
+    "configuration": {
+      "title": "KSHANA",
+      "properties": {
+        "kshana.serverPath": {
+          "type": "string",
+          "default": "kshana",
+          "description": "Path to the kshana binary (must support `kshana lsp`, v6.3.0+)."
+        },
+        "kshana.serverArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "lsp"
+          ],
+          "description": "Arguments passed to the KSHANA language server."
+        }
+      }
+    }
+  },
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:kshana"
+  ]
 }

@@ -528,6 +528,8 @@ context like a return type or annotation. Read `.ok/.val/.err`
 `.then(f)`, or `.must()` to throw catchable `R108`. Prefer Result for
 expected failures, `??{ }:{ }` for the unexpected.
 
+**LSP + interactive debugger (v6.3).** `kshana lsp` is a stdio JSON-RPC language server (diagnostics/hover/completion/symbols/formatting); the VS Code extension in `vscode-kshana/` connects to it. `kshana debug file.ksh` (or `--break <line|fn>`) stops at breakpoints with `b/c/s/n/p <var>/vars/bt/q` commands.
+
 **Packages, REPL, debugger.** `kshana install user/repo@^1.2.0` resolves
 the highest satisfying semver tag into `~/.kshana/packages/`;
 `&"pkg:name"` imports it. `kshana.json` declares dependencies (installed

@@ -31,7 +31,7 @@ Snippets: type `$fn`, `?if`, `@for`, `@each`, `~while`, `!print`,
 From a `.vsix` file (if one was built next to this folder):
 
 ```bash
-code --install-extension vscode-kshana-0.1.0.vsix
+code --install-extension vscode-kshana-0.2.0.vsix
 ```
 
 Or in VS Code: Extensions view → `...` menu → *Install from VSIX…*
@@ -43,21 +43,30 @@ cd vscode-kshana
 npx @vscode/vsce package
 ```
 
-That produces `vscode-kshana-0.1.0.vsix`. No build step / no
-dependencies — this is a declarative extension (grammar + snippets
-only, no extension-host code).
+That produces `vscode-kshana-0.2.0.vsix`. No build step and no npm
+dependencies — `extension.js` implements the LSP client framing
+directly.
 
 Before publishing to the Marketplace, set a real `publisher` in
 `package.json` (currently the placeholder `kshana-lang`) and add an
 `icon` (128×128 PNG).
 
+## Language server (v0.2.0)
+
+On activation the extension spawns `kshana lsp` (setting
+`kshana.serverPath`, default `kshana` on PATH; `kshana.serverArgs`,
+default `["lsp"]`) and provides, from the real compiler: diagnostics
+(errors with stable codes + hints, warnings), hover (builtin docs +
+document symbols), completion (builtins/keywords/types/snippets/
+symbols), document symbols, and formatting. Command:
+*KSHANA: Restart Language Server*. Requires kshana v6.3.0+.
+
 ## Scope / honest limits
 
-Highlighting + snippets + bracket/comment behaviour only. No language
-server, no diagnostics, no formatter integration yet — `kshana check`
-and `kshana fmt` from the compiler CLI remain the source of truth.
-TextMate highlighting is regex-based, so a sigil inside an unusual
-context can occasionally be coloured as the wrong token; it never
-affects compilation.
+The server uses full-document sync and byte-offset positions
+(canonical KSHANA is ASCII). Formatting formats the open document
+only (imports are not inlined). TextMate highlighting is regex-based,
+so a sigil inside an unusual context can occasionally be coloured as
+the wrong token; it never affects compilation.
 
 KSHANA itself: https://github.com/spidertox/kshana

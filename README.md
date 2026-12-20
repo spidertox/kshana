@@ -105,7 +105,7 @@ tasks:=[Task{"design",true,30},Task{"code",false,90}]
 | `%Rect:Shape{...}` | implements (checked at compile time) | `aShape` | array of interface values |
 | `ri` `ok(v)` `bad("msg")` | Result type (recursive `r<elem>`) | `r.orelse(d)` `r.map(f)` `r.then(f)` `r.must()` | Result ops |
 | `trace()` | last error's stack trace string | `kshana install user/repo@^1.2.0` | semver packages + lockfile |
-| `kshana repl` / `install` / `--debug` | REPL, packages, trace | `self/bootstrap.sh` | fixpoint test |
+| `kshana repl` / `lsp` / `debug` | REPL, language server, interactive debugger | `self/bootstrap.sh` | fixpoint test |
 | `self/` | **compiler written in KSHANA (v5)** | `release/kshana.c` | compiler as single-file C |
 
 ## Agent standard library (v5.1)
@@ -131,6 +131,48 @@ else is quoted/escaped.
 Legacy keyword syntax (Hinglish, English, and Unicode aliases) still
 compiles for backward compatibility, but it is non-canonical; `kshana fmt`
 rewrites any alias form into the canonical symbol form.
+
+## What's new in v6.3.0
+
+An LSP server, a real interactive debugger, and a platform portability
+pass — in both compilers, fixpoint intact. Tests:
+`tests-symbol/run_v63_tests.py` (protocol + debugger + platform audit,
+both compilers).
+
+- **LSP**: `kshana lsp` is a stdio JSON-RPC language server:
+  diagnostics from the real parser+analyzer (imports expanded, stable
+  error codes + hints), hover (all 147 builtins documented, plus
+  document symbols), completion (builtins/keywords/types/snippets/
+  document symbols), document symbols, and formatting. Full-document
+  sync; positions are byte offsets. The VS Code extension in
+  `vscode-kshana/` is now an LSP client for it (no npm dependencies;
+  `kshana.serverPath` setting).
+- **Interactive debugger**: `kshana debug file.ksh` (or
+  `kshana run --break 12 --break fib file.ksh`) stops at entry, then at
+  line/function breakpoints. Commands on stdin, prompt on stderr:
+  `b <line|fn>`, `clear`, `info`, `c`, `s` (step), `n` (next, over
+  calls), `p <var>`, `vars`, `bt`, `q`, `help`. Variable values come
+  from per-frame tables codegen registers in `--debug` builds
+  (params+locals, globals in main). `kshana run --debug` still just
+  traces; a `--debug` binary also honours `KSHANA_DBG=1` /
+  `KSHANA_BREAK=12,fib` at runtime. New builtin `rdb(n):s` reads
+  exactly n stdin bytes (the LSP framing primitive).
+- **Platforms**: Windows portability guards in the generated C
+  (regex stub, `mkdir`/`realpath`/`localtime`/`sysconf`/`HOME`/`TEMP`
+  fallbacks, `.exe` output naming), `_XOPEN_SOURCE`/`_DARWIN_C_SOURCE`
+  so clang no longer errors on implicit `realpath`, and POSIX
+  `getline` replaced with a portable reader. Honest status below.
+
+### Platform matrix (v6.3.0, honest)
+
+| Platform | Status | Evidence |
+|---|---|---|
+| Linux x86_64, gcc | **tested** | full test suites + fixpoint |
+| Linux, clang 23 | **tested** (simulates the macOS compiler family, not macOS) | whole compiler C builds with `-Werror=implicit-function-declaration`; LSP/debugger smoke |
+| Termux/Android, clang | supported by design, not retested in v6.3 | `$TMPDIR` temp files, cc/gcc/clang detection |
+| macOS, clang (arm64/x86_64) | **untested** — no Mac available | audit: every POSIX API used exists on Darwin (`regex.h`, `dirent.h`, `realpath`, `localtime_r`, `nanosleep`, `sysconf`, `popen`); flags (`-fno-optimize-sibling-calls`, `-fwrapv`) are clang-supported; frame-pointer chain layout matches on x86_64/arm64 |
+| Windows, mingw-w64 gcc/clang | **untested** — no mingw toolchain here (cross-compile attempt fails on missing headers) | guards above; `.exe` naming simulated via `OS=Windows_NT` on Linux; regex builtins return an error value (no `regex.h` in mingw); needs winpthreads for pthread/`clock_gettime`/`nanosleep` |
+| Windows, MSVC / native cmd | **unsupported** | generated C uses GNU statement expressions; the CLI shells out with POSIX quoting, so use MSYS2/Git Bash |
 
 ## What's new in v6.2.0
 
@@ -254,9 +296,8 @@ a:=spn(sq,7);b:=spn(sq,8);!join(a),join(b)
   `~/.kshana/packages/`; `&"pkg:name"` imports it. `list`/`remove`
   included; no version resolution yet.
 - **Debugger**: `kshana run --debug` traces every line + function entry
-  to stderr and puts the call stack into runtime-error JSON. Tracking is
-  compiled in only for `--debug`/`??` programs — always-on tracking
-  measured fib(35) 24ms -> ~300ms, so normal builds pay nothing.
+  to stderr. Since v6.3.0 `kshana debug` / `--break` adds interactive
+  breakpoints, step/next, and variable printing (see above).
 - **`--strict-canonical`**: `--canonical` plus single-quote strings,
   `++`/`--`, `->`, and number underscores rejected.
 - **Formatter** preserves comments (own line before the next statement)
@@ -267,7 +308,7 @@ a:=spn(sq,7);b:=spn(sq,8);!join(a),join(b)
 Requirements: any C compiler (`cc`/`gcc`/`clang`). **Python is not needed** —
 the compiler ships as a single generated C file, `release/kshana.c`
 (the KSHANA-written compiler from `self/`, emitted as C), and one command
-builds the native `kshana-bin` (427 KB on linux-x86_64):
+builds the native `kshana-bin` (484 KB on linux-x86_64):
 
 ```bash
 ./install.sh                          # build ./kshana-bin, no Python
@@ -286,6 +327,9 @@ builds the native `kshana-bin` (427 KB on linux-x86_64):
 ./kshana install --locked             # reproduce lockfile exactly
 ./kshana update                       # re-resolve installed packages
 ./kshana run --debug file.ksh         # line/function trace + error stack
+./kshana debug file.ksh               # interactive debugger (b/c/s/n/p/bt)
+./kshana run --break 12 --break fib file.ksh  # debugger with breakpoints
+./kshana lsp                          # language server (stdio JSON-RPC)
 ./kshana run examples/app.ksh         # structs + modules + file I/O demo
 ./demo                                # run the binary directly, no Python needed
 ```
@@ -324,7 +368,8 @@ kshana run examples/data.ksh
 - [playground/index.html](playground/index.html) — browser playground
   (JavaScript subset interpreter, not the full compiler; open the file)
 - [vscode-kshana/](vscode-kshana/README.md) — VS Code extension source
-  (syntax highlighting + snippets; build the `.vsix` with `vsce package`)
+  (highlighting + snippets + LSP client for `kshana lsp`; build the
+  `.vsix` with `vsce package`)
 - [termux/kshana/](termux/kshana/SUBMIT.md) — Termux package files
   (`build.sh` + submission guide; not yet submitted upstream)
 
@@ -405,6 +450,7 @@ python3 tests-symbol/run_tests.py        # 37 canonical tests (structs, match, m
 python3 tests-symbol/run_fmt_tests.py    # 45 formatter idempotence checks
 python3 tests-symbol/run_v6_tests.py     # 13 REPL/package/strict/debug/HTTP-header checks
 KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v62_tests.py  # 54 embedding/iface/Result/trace/package checks (both compilers)
+KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v63_tests.py  # 50 LSP/debugger/platform checks (both compilers)
 python3 self/compare_lexer.py            # KSHANA lexer vs Python lexer, token-for-token
 python3 self/compare_expr.py             # KSHANA expression parser vs Python parser
 python3 self/compare_ast.py             # KSHANA parser vs Python parser, AST-for-AST
@@ -414,11 +460,12 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 ```
 
 Every test program is compiled to a native binary and verified against its
-expected output. Latest run (v6.2.0): **8/8 legacy, 37/37 canonical,
+expected output. Latest run (v6.3.0): **8/8 legacy, 37/37 canonical,
 45/45 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
-lexer 74/74, expr 23/23, AST 74/74, fixpoint identical
-(Python/stage1/stage2 emit byte-identical C, 16,717 lines), 119/119
-under the self-compiler with emit-c byte-identical 68/68**.
+50/50 v6.3 LSP/debugger/platform (both compilers; mingw cross-compile
+skipped, no toolchain), lexer 75/75, expr 23/23, AST 75/75, fixpoint
+identical (Python/stage1/stage2 emit byte-identical C, 18,079 lines),
+120/120 under the self-compiler with emit-c byte-identical 69/69**.
 fib(35) is ~75ms on the development machine with the always-on stack
 trace (24ms without trace support; see Benchmarks).
 
@@ -515,7 +562,7 @@ SELF-HOSTING.md           self-hosting stages, gaps, verification
 bootstrap/                Python seed compiler + first prototype (history only)
 docs/                     tutorial, symbols, cheatsheet, grammar (GBNF/schema), real examples
 playground/               browser playground (JS subset interpreter, single HTML file)
-vscode-kshana/            VS Code extension source (highlighting + snippets)
+vscode-kshana/            VS Code extension (highlighting + snippets + LSP client)
 termux/                   Termux package files (build.sh + submission guide)
 ```
 
