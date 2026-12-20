@@ -132,6 +132,47 @@ Legacy keyword syntax (Hinglish, English, and Unicode aliases) still
 compiles for backward compatibility, but it is non-canonical; `kshana fmt`
 rewrites any alias form into the canonical symbol form.
 
+## What's new in v6.8.0
+
+Generics complete, string futures, TLS, SQLite, test framework,
+profiling/coverage. Both compilers, fixpoint intact.
+Full notes: `docs/releases/v6.8.0.md`.
+
+- **Generics complete**: return-context inference (`xs:as:=empty()`,
+  `$mk():ai{^empty()}`, annotated arguments — expected type flows into
+  generic calls, deferred across expansion rounds), generic methods
+  (`$Point.pick<T>(v:T):T`), generic structs (`%Box<T>{v:T}` with
+  `Box{42}`, `c:Box<s>`, `aBox<i>`, methods `$Box<T>.get():T` and
+  generic methods on them `$Box<T>.pick<U>(v:U):U`, generic functions
+  over `Box<T>`). Monomorphized identically in both compilers.
+- **String futures**: `futs(f,arg):us` starts `$f(s):s` on a thread;
+  `awaits`, `awaitts(f,ms):as` (`["1",v]`/`["0",""]`), `futdone`
+  (ui or us), `futsall(fs:aus):as`, `futsrace(fs:aus):s`.
+  `examples/async_http.ksh` fetches URLs in parallel.
+- **Generic HTTP**: `hreq(method,url,body,headers:as):s` — any method,
+  body and headers via curl (joins `hget/hpost/hgeth/hposth/hhead`).
+- **TLS/HTTPS**: `tlslisten(port,cert,key)`, `tlsaccept/tlsacceptt`,
+  `tlsconnect` (no cert verify — dev/self-signed), `tlsconnectv`
+  (CA + hostname verify), `tlssend/tlsrecv/tlsclose/tlsport/tlserr`.
+  OpenSSL is loaded at runtime via `dlopen` (libssl.so.3/.so/.1.1,
+  .dylib) — no link-time dependency; missing library = -1 +
+  `tlserr()`. `examples/tls_echo.ksh`. POSIX; Windows stubs error.
+- **SQLite**: `sqlopen(path)` (`":memory:"` ok), `sqlexec(db,sql)`,
+  `sqlquery(db,sql):as` (rows, columns tab-joined, NULL = ""),
+  `sqlclose`, `sqlerr()`. libsqlite3 via `dlopen`, error-as-value.
+  No parameter binding yet — escape values yourself. `stdlib/kkv.ksh`
+  is a no-library file-backed KV store in pure KSHANA.
+- **Test framework**: `assert(cond)`/`assertm(cond,msg)` builtins
+  (catchable `R112`), `kshana test [file|dir]` discovers
+  `*_test.ksh`/`test_*.ksh` recursively, runs each `$test_*()` in a
+  try/catch, PASS/FAIL per test + summary, `--json`, exit code.
+  Files without `$test_*` run as-is (top-level asserts).
+  `examples/math_test.ksh`.
+- **Profiling/coverage**: `kshana prof file.ksh` (or `--prof`) prints
+  per-function call counts + inclusive total_ms to stderr;
+  `--coverage` prints statement-line coverage + uncovered lines.
+  Both combine; `main` included.
+
 ## What's new in v6.7.0
 
 Sockets, futures, Unicode, generics. Both compilers, fixpoint intact.
@@ -618,8 +659,8 @@ freed at process exit; out-of-memory is a structured `R102` error.
 
 ```bash
 python3 tests/run_tests.py               # 8 legacy-syntax tests
-python3 tests-symbol/run_tests.py        # 40 canonical tests (structs, match, modules, v6, maps, stdlib, ...)
-python3 tests-symbol/run_fmt_tests.py    # 48 formatter idempotence checks
+python3 tests-symbol/run_tests.py        # 41 canonical tests (structs, match, modules, v6, maps, stdlib, ...)
+python3 tests-symbol/run_fmt_tests.py    # 49 formatter idempotence checks
 node playground/test_playground.js       # 44 playground subset checks (node)
 python3 scripts/check_version.py         # version strings consistent
 python3 tests-symbol/run_v6_tests.py     # 13 REPL/package/strict/debug/HTTP-header checks
@@ -628,6 +669,7 @@ KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v63_tests.py  # 50 LSP/de
 KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v64_tests.py  # 70 fuzz-regression/security/memory checks (both compilers)
 KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v66_tests.py  # 44 fast/channels/int-maps/hush/LSP/guard checks (both compilers)
 KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v67_tests.py  # 41 sockets/futures/UTF-8/generics/LSP-rename/docs checks (both compilers)
+KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v68_tests.py  # 42 generics/string-futures/assert/test-framework/TLS/SQLite/hreq/prof checks (both compilers)
 python3 tests-symbol/fuzz_compiler.py --cases 5000  # seeded mutation fuzzing (add KSHANA_BIN + --self-cases for the self compiler)
 python3 self/compare_lexer.py            # KSHANA lexer vs Python lexer, token-for-token
 python3 self/compare_expr.py             # KSHANA expression parser vs Python parser
@@ -638,17 +680,18 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 ```
 
 Every test program is compiled to a native binary and verified against its
-expected output. Latest run (v6.7.0): **8/8 legacy, 40/40 canonical,
-48/48 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
+expected output. Latest run (v6.8.0): **8/8 legacy, 41/41 canonical,
+49/49 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
 50/50 v6.3 LSP/debugger/platform (both compilers; mingw cross-compile
 skipped, no toolchain), 70/70 v6.4 fuzz-regression/security/memory
 (both compilers), 44/44 v6.6 fast/channels/int-maps/hush-REPL/LSP/
 stack-guard (both compilers), 41/41 v6.7 sockets/futures/UTF-8/
-generics/LSP-rename/docs-site (both compilers), lexer 90/90, expr
-23/23, AST 90/90, fixpoint identical (Python/stage1/stage2 emit
-byte-identical C, 20,524 lines), 138/138 under the self-compiler with
-emit-c byte-identical 84/84, playground 44/44 under node, version
-check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through
+generics/LSP-rename/docs-site (both compilers), 42/42 v6.8 generics/
+string-futures/TLS/SQLite/test-framework/prof (both compilers),
+lexer 96/96, expr 23/23, AST 96/96, fixpoint identical
+(Python/stage1/stage2 emit byte-identical C, 23,272 lines), 145/145
+under the self-compiler with emit-c byte-identical 90/90, playground
+44/44 under node, version check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through
 the Python compiler, 2,400 through the self-hosted compiler under
 ASan/UBSan, zero crashes/hangs; v6.6.0 smoke re-run 3,000 + 200x3,
 zero bugs. fib(35) is ~73ms on the development machine with the

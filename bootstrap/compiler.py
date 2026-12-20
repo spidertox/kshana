@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-VERSION = "6.7.0"
+VERSION = "6.8.0"
 # Deeply nested (but valid) programs recurse in parser/analyzer/codegen;
 # CPython frames are heap-allocated, so a generous limit is safe and
 # matches the self-hosted compiler, which handles thousands of levels.
@@ -58,6 +58,7 @@ ARRAY_TYPES = {"ai", "af", "as", "ab"}
 ELEM_TYPE = {"ai": "int", "af": "float", "as": "string", "ab": "bool",
              "mi": "int", "mf": "float", "ms": "string", "mb": "bool",
              "ni": "int", "nf": "float", "ns": "string", "nb": "bool", "ui": "int",
+             "us": "string",
              "ri": "int", "rf": "float", "rs": "string", "rb": "bool"}
 TYPE_CODE = {"int": "i", "float": "f", "string": "s", "bool": "b", "void": "v",
              "ai": "ai", "af": "af", "as": "as", "ab": "ab"}
@@ -126,7 +127,18 @@ BUILTINS = {"abs": (1, 1), "min": (2, 2), "max": (2, 2), "sqrt": (1, 1),
             "ulen": (1, 1), "uat": (2, 2), "ucode": (2, 2), "uchr": (1, 1),
             "uslice": (3, 3), "uvalid": (1, 1),
             "fut": (2, 2), "await": (1, 1), "awaitt": (2, 2),
-            "futdone": (1, 1), "futall": (1, 1), "futrace": (1, 1)}
+            "futdone": (1, 1), "futall": (1, 1), "futrace": (1, 1),
+            # v6.8: string futures (us), assert, generic HTTP, TLS (dlopen
+            # libssl), SQLite (dlopen libsqlite3) -- error-as-value
+            "futs": (2, 2), "awaits": (1, 1), "awaitts": (2, 2),
+            "futsall": (1, 1), "futsrace": (1, 1),
+            "assert": (1, 1), "assertm": (2, 2), "hreq": (4, 4),
+            "tlslisten": (3, 3), "tlsaccept": (1, 1), "tlsacceptt": (2, 2),
+            "tlsconnect": (2, 2), "tlsconnectv": (2, 2),
+            "tlssend": (2, 2), "tlsrecv": (2, 2), "tlsclose": (1, 1),
+            "tlsport": (1, 1), "tlserr": (0, 0),
+            "sqlopen": (1, 1), "sqlexec": (2, 2), "sqlquery": (2, 2),
+            "sqlclose": (1, 1), "sqlerr": (0, 0)}
 # Math constants (predefined float names, shadowable): pi, tau, eu.
 CONSTANTS = {"pi": "3.141592653589793", "tau": "6.283185307179586",
              "eu": "2.718281828459045"}
@@ -683,7 +695,33 @@ class Parser:
         ann = TYPE_ALIASES.get(t.value, t.value)
         if not _valid_type_word(t.value):
             self.error(f"unknown type {t.value!r}; i/f/s/b/ai/aai/mi/mai ya StructName use karo", t)
+        if self.cur.kind == "<":
+            # Generic struct type: Box<T> / Box<i> / aBox<s> (v6.8)
+            self.advance()
+            inners = [self._parse_type(what)]
+            while self.match(","):
+                inners.append(self._parse_type(what))
+            self.expect(">", "generic type ke baad '>'")
+            ann = ann + "<" + ",".join(inners) + ">"
         return ann
+
+    def _parse_tps(self):
+        # cur is '<': generic type parameters, single Capital letters
+        self.advance()
+        tps = []
+        while True:
+            tp = self.expect("NAME", "generic type parameter (T, U, ...)")
+            if len(tp.value) != 1 or not tp.value.isupper():
+                self.error("generic type parameter ek Capital letter "
+                           "hona chahiye (T, U, ...)", tp)
+            if tp.value in tps:
+                self.error(f"generic type parameter '{tp.value}' "
+                           "do baar hai", tp)
+            tps.append(tp.value)
+            if not self.match(","):
+                break
+        self.expect(">", "generic type parameters ke baad '>'")
+        return tps
 
     # -- program / statements ---------------------------------------------
     def parse_program(self) -> Program:
@@ -927,33 +965,25 @@ class Parser:
     def parse_funcdef(self):
         tok = self.expect("KAAM")
         name = self.expect("NAME", "kaam ke baad function ka naam").value
+        # Generic function (v6.7): $id<T>(x:T):T{...}; generic method
+        # (v6.8): $Point.pick<T>(x:T):T; generic-struct method:
+        # $Box<T>.get():T / $Box<T>.pick<U>(x:U):U. Type params are
+        # single Capital letters, encoded in the name so the AST shape
+        # stays unchanged. Monomorphized in _expand_generics.
+        tps = []
         if self.cur.kind == "<":
-            # Generic function (v6.7): $id<T>(x:T):T{...} -- type params
-            # are single Capital letters; encoded in the name like struct
-            # implements-clauses so the AST shape stays unchanged.
-            # Monomorphized before analysis (see _expand_generics).
-            self.advance()
-            tps = []
-            while True:
-                tp = self.expect("NAME", "generic type parameter (T, U, ...)")
-                if len(tp.value) != 1 or not tp.value.isupper():
-                    self.error("generic type parameter ek Capital letter "
-                               "hona chahiye (T, U, ...)", tp)
-                if tp.value in tps:
-                    self.error(f"generic type parameter '{tp.value}' "
-                               "do baar hai", tp)
-                tps.append(tp.value)
-                if not self.match(","):
-                    break
-            self.expect(">", "generic type parameters ke baad '>'")
+            tps = self._parse_tps()
             name = name + "<" + ",".join(tps) + ">"
         params = []
         if self.cur.kind == "." and self.peek().kind == "NAME":
             # Struct method: $Point.dist(args):i{...} -- implicit self:Point
             self.advance()
             mname = self.advance().value
-            params.append(("self", name))
+            params.append(("self", name.split("<")[0]))
             name = name + "." + mname
+            if self.cur.kind == "<":
+                mtps = self._parse_tps()
+                name = name + "<" + ",".join(mtps) + ">"
         self.expect("(", "function naam ke baad '('")
         if self.cur.kind != ")":
             while True:
@@ -974,7 +1004,7 @@ class Parser:
         if (return_ann is None and self.cur.kind == ":"
                 and self.peek().kind == "NAME"
                 and self._is_type_name(self.peek().value)
-                and self.peek(2).kind == "{"):
+                and self.peek(2).kind in ("{", "<")):
             self.advance()  # canonical $name(args):i{...}
             return_ann = self._parse_type("return type")
         if self.cur.kind != "{":
@@ -997,13 +1027,17 @@ class Parser:
         if not name_tok.value[:1].isupper():
             self.error("struct ka naam Capital letter se shuru hona chahiye", name_tok)
         name = ("%" if is_iface else "") + name_tok.value
+        if not is_iface and self.cur.kind == "<":
+            # Generic struct (v6.8): %Box<T>{v:T}
+            tps = self._parse_tps()
+            name = name_tok.value + "<" + ",".join(tps) + ">"
         if not is_iface and self.cur.kind == ":":
             self.advance()
             impls = [self.expect("NAME", "implements ke baad InterfaceName").value]
             while self.match(","):
                 impls.append(self.expect(
                     "NAME", "implements ke baad InterfaceName").value)
-            name = name_tok.value + ":" + ",".join(impls)
+            name = name + ":" + ",".join(impls)
         self.expect("{", "struct naam ke baad '{field:type,...}'")
         fields = []
         while self.cur.kind != "}":
@@ -1354,10 +1388,10 @@ class Parser:
 # Type inference + semantic checks
 # --------------------------------------------------------------------------
 C_TYPES = {"int": "long long", "float": "double", "string": "const char *",
-           "bool": "int", "void": "void", "ui": "long long",
+           "bool": "int", "void": "void", "ui": "long long", "us": "long long",
            "ai": "kshana_arr_i *", "af": "kshana_arr_f *",
            "as": "kshana_arr_s *", "ab": "kshana_arr_b *"}
-C_DEFAULTS = {"int": "0", "float": "0.0", "string": '""', "bool": "0", "ui": "-1",
+C_DEFAULTS = {"int": "0", "float": "0.0", "string": '""', "bool": "0", "ui": "-1", "us": "-1",
               "ai": "NULL", "af": "NULL", "as": "NULL", "ab": "NULL"}
 
 
@@ -1432,8 +1466,8 @@ class Analyzer:
         return "int" if self.is_imap(t) else "string"
 
     def is_future(self, t) -> bool:
-        # u<val> = future (v6.7); only ui (future int, from fut()) exists
-        return t == "ui"
+        # u<val> = future: ui (future int, fut()) + us (future string, futs())
+        return t in ("ui", "us")
 
     def is_result(self, t) -> bool:
         return isinstance(t, str) and t[:1] == "r" \
@@ -2089,6 +2123,14 @@ class Analyzer:
             return "as"
         if name == "fut":
             return "ui"
+        if name == "futs":
+            return "us"
+        if name == "awaitts":
+            return "as"
+        if name == "futsall":
+            return "as"
+        if name == "sqlquery":
+            return "as"
         if name == "awaitt":
             return "ai"
         if name == "futall":
@@ -2105,21 +2147,25 @@ class Analyzer:
                     "home", "tmpd", "exe", "hhead", "sha256", "md5", "b64e",
                     "b64d", "hex", "unhex", "uuid", "ex", "padl", "padr",
                     "rpt", "hgeth", "hposth", "rln", "rdb", "chrecvs",
-                    "tcprecv", "tcperr", "uat", "uchr", "uslice"):
+                    "tcprecv", "tcperr", "uat", "uchr", "uslice", "awaits",
+                    "futsrace", "hreq", "tlsrecv", "tlserr", "sqlerr"):
             return "string"
         if name in ("rdi", "ti", "len", "ord", "sys", "pid", "hcode", "now",
                     "rndi", "shc", "cnt", "fsz", "fmtm", "sgn", "join",
                     "nproc", "spn", "lnew", "chnew", "chrecv", "chnews",
                     "tcplisten", "tcpaccept", "tcpacceptt", "tcpconnect",
                     "tcpsend", "tcpport", "ulen", "ucode", "await",
-                    "futrace"):
+                    "futrace", "tlslisten", "tlsaccept", "tlsacceptt",
+                    "tlsconnect", "tlsconnectv", "tlssend", "tlsport",
+                    "sqlopen"):
             return "int"
         if name in ("tf", "jnum", "clock", "rnd"):
             return "float"
         if name in ("eof", "fw", "fa", "fx", "has", "pre", "suf", "alp", "dig",
                     "aln", "spc", "js", "rxm", "mkd", "rm", "cp", "mv", "isd",
                     "tty", "mhas", "mdel", "ltry", "chsendt", "chsendts",
-                    "hush", "tcpclose", "uvalid", "futdone"):
+                    "hush", "tcpclose", "uvalid", "futdone", "assert", "assertm",
+                    "tlsclose", "sqlexec", "sqlclose"):
             return "bool"
         if name in ("fr", "fe", "up", "lo", "tr", "rep"):
             return "string"
@@ -2373,7 +2419,7 @@ class Analyzer:
         check_args = expr.args
         if name in ("map", "flt", "red"):
             check_args = expr.args[:-1]
-        elif name in ("spn", "fut"):
+        elif name in ("spn", "fut", "futs"):
             check_args = expr.args[1:]
         for a in check_args:
             self._check_expr(a, scope)
@@ -2575,13 +2621,64 @@ class Analyzer:
                  and self._compatible_exact("int", fn.return_type),
                  f"fut function '{fn.name}' ko (int)->int hona chahiye")
             need(arg_t[1] in ("int", "bool"), "fut(f, int arg) chahiye")
-        elif name in ("await", "futdone"):
-            need(arg_t[0] == "ui", f"{name}(ui future) chahiye")
+        elif name == "await":
+            need(arg_t[0] == "ui", "await(ui future) chahiye")
+        elif name == "futdone":
+            need(arg_t[0] in ("ui", "us"), "futdone(ui/us future) chahiye")
         elif name == "awaitt":
             need(arg_t[0] == "ui" and arg_t[1] in ("int", "bool"),
                  "awaitt(ui future, int timeout_ms) chahiye")
         elif name in ("futall", "futrace"):
             need(arg_t[0] == "aui", f"{name}(aui futures) chahiye")
+        elif name == "futs":
+            fn_arg = expr.args[0]
+            if not isinstance(fn_arg, Name) or fn_arg.id not in self.functions:
+                self.error("builtin 'futs' ka pehla argument $function ka naam "
+                           "hona chahiye", expr,
+                           hint="Define $f(x:s):s{...} first, then futs(f,arg).")
+            fn = self.functions[fn_arg.id]
+            need(len(fn.params) == 1
+                 and fn.param_types[0] == "string"
+                 and fn.return_type == "string",
+                 f"futs function '{fn.name}' ko (string)->string hona chahiye")
+            need(arg_t[1] == "string", "futs(f, string arg) chahiye")
+        elif name == "awaits":
+            need(arg_t[0] == "us", "awaits(us future) chahiye")
+        elif name == "awaitts":
+            need(arg_t[0] == "us" and arg_t[1] in ("int", "bool"),
+                 "awaitts(us future, int timeout_ms) chahiye")
+        elif name in ("futsall", "futsrace"):
+            need(arg_t[0] == "aus", f"{name}(aus futures) chahiye")
+        elif name == "assert":
+            need(arg_t[0] in ("bool", "int"), "assert(bool condition) chahiye")
+        elif name == "assertm":
+            need(arg_t[0] in ("bool", "int") and arg_t[1] == "string",
+                 "assertm(bool condition, string message) chahiye")
+        elif name == "hreq":
+            need(arg_t == ["string", "string", "string", "as"],
+                 "hreq(method, url, body, as headers) chahiye")
+        elif name == "tlslisten":
+            need(arg_t[0] in ("int", "bool") and arg_t[1] == "string"
+                 and arg_t[2] == "string",
+                 "tlslisten(port:int, cert_path, key_path) chahiye")
+        elif name in ("tlsaccept", "tlsclose", "tlsport"):
+            need(arg_t[0] in ("int", "bool"), f"{name}(int handle) chahiye")
+        elif name in ("tlsacceptt", "tlsrecv"):
+            need(arg_t[0] in ("int", "bool") and arg_t[1] in ("int", "bool"),
+                 f"{name}(int, int) chahiye")
+        elif name in ("tlsconnect", "tlsconnectv"):
+            need(arg_t[0] == "string" and arg_t[1] in ("int", "bool"),
+                 f"{name}(host:string, port:int) chahiye")
+        elif name == "tlssend":
+            need(arg_t[0] in ("int", "bool") and arg_t[1] == "string",
+                 "tlssend(handle:int, data:string) chahiye")
+        elif name == "sqlopen":
+            need(arg_t == ["string"], "sqlopen(path) chahiye")
+        elif name in ("sqlexec", "sqlquery"):
+            need(arg_t[0] in ("int", "bool") and arg_t[1] == "string",
+                 f"{name}(db:int, sql:string) chahiye")
+        elif name == "sqlclose":
+            need(arg_t[0] in ("int", "bool"), "sqlclose(db:int) chahiye")
         elif name in ("map", "flt", "red"):
             self._check_higher_order(expr, scope, arg_t)
 
@@ -2640,7 +2737,7 @@ class Analyzer:
                 if node.func in ("map", "flt", "red") and node.args \
                         and isinstance(node.args[-1], Name):
                     called.add(node.args[-1].id)
-                if node.func in ("spn", "fut") and node.args \
+                if node.func in ("spn", "fut", "futs") and node.args \
                         and isinstance(node.args[0], Name):
                     called.add(node.args[0].id)
             for v in vars(node).values() if hasattr(node, "__dict__") else []:
@@ -3024,7 +3121,7 @@ def c_escape(text: str) -> str:
 
 class CodeGen:
     def __init__(self, program: Program, analyzer: Analyzer, debug=False,
-                 fast=False):
+                 fast=False, prof=False, cov=False):
         self.program, self.an = program, analyzer
         self.lines: list[str] = []
         self.scope: dict[str, str] = {}
@@ -3035,6 +3132,37 @@ class CodeGen:
         # --fast (v6.6): user fns may inline / tail-call; stack traces
         # become approximate. Default keeps exact frame-walk traces.
         self.fast = fast
+        # v6.8: --prof wraps each user function with call/time counters;
+        # --coverage emits a hit counter per statement line. Both report
+        # to stderr at exit (atexit), keeping program stdout clean.
+        self.prof = prof
+        self.cov = cov
+        self.prof_idx = {name: i for i, name in enumerate(analyzer.functions)}
+        self.cov_lines = []
+        if cov:
+            seen = set()
+            def cov_walk(node):
+                if isinstance(node, (Assign, Print, If, While, ForRange,
+                                     ForEach, Return, Break, Continue, Exit,
+                                     ExprStmt, PushStmt, IndexAssign,
+                                     FieldAssign, Try, Match)):
+                    if node.line not in seen:
+                        seen.add(node.line)
+                        self.cov_lines.append(node.line)
+                for v in vars(node).values() if hasattr(node, "__dict__") else []:
+                    if isinstance(v, Node):
+                        cov_walk(v)
+                    elif isinstance(v, list):
+                        for item in v:
+                            if isinstance(item, Node):
+                                cov_walk(item)
+                            elif isinstance(item, tuple):
+                                for sub in item:
+                                    if isinstance(sub, Node):
+                                        cov_walk(sub)
+            for stmt in program.body:
+                cov_walk(stmt)
+            self.cov_lines.sort()
         # Stack trace is always on, but via the frame-pointer chain at
         # error time (zero per-call cost; measured fib(35) 24ms both
         # ways, vs 156ms for the old per-call tracking). The tracked
@@ -5172,7 +5300,9 @@ class CodeGen:
         e('    if (kshana_hush_flag) { kshana_rt_file_err = "hush: future not started"; return -1; }')
         e('    return kshana_spn(fn, arg);')
         e('}')
+        e('static int kshana_futsdone(long long id);')
         e('static int kshana_futdone(long long id) {')
+        e('    if (id >= 1000000) return kshana_futsdone(id);')
         e('    if (id < 0 || id >= 256 || !kshana_spn_slots[id].used) return 0;')
         e('    return kshana_spn_slots[id].done ? 1 : 0;')
         e('}')
@@ -5436,6 +5566,639 @@ class CodeGen:
         e('static const char *kshana_tcprecv(long long fd, long long max) { (void)fd; (void)max; kshana_tcp_stub(); return ""; }')
         e('static int kshana_tcpclose(long long fd) { (void)fd; kshana_tcp_stub(); return 0; }')
         e('#endif')
+        e('/* ---- v6.8: assert, string futures (us), generic HTTP request, TLS via')
+        e('   dlopen(libssl), SQLite via dlopen(libsqlite3), profiling + coverage.')
+        e('   dlopen keeps the generated binary free of link-time -lssl/-lsqlite3:')
+        e('   the libraries are loaded only when a tls/sql builtin is first used,')
+        e('   and a missing library is an error-as-value (-1/false + tlserr/sqlerr),')
+        e('   never a link failure. hush: no threads/sockets/db/http side effects. ---- */')
+        e('static long long kshana_assert_count = 0;')
+        e('static int kshana_assert(long long cond, int line) {')
+        e('    if (kshana_hush_flag) return 1;')
+        e('    if (!cond) kshana_rt_error("R112", "assert failed", line);')
+        e('    kshana_assert_count++;')
+        e('    return 1;')
+        e('}')
+        e('static int kshana_assertm(long long cond, const char *msg, int line) {')
+        e('    if (kshana_hush_flag) return 1;')
+        e('    if (!cond) kshana_rt_error("R112", msg && msg[0] ? msg : "assert failed", line);')
+        e('    kshana_assert_count++;')
+        e('    return 1;')
+        e('}')
+        e('static const char *kshana_hreq(const char *method, const char *url, const char *body, kshana_arr_s *headers) {')
+        e('    if (kshana_hush_flag) { kshana_rt_file_err = ""; return ""; }')
+        e('    for (const char *p = method; *p; p++) {')
+        e('        int ok = (*p >= \'A\' && *p <= \'Z\') || (*p >= \'a\' && *p <= \'z\') || *p == \'-\';')
+        e('        if (!ok) { kshana_rt_file_err = "invalid HTTP method"; return ""; }')
+        e('    }')
+        e('    if (!method[0]) { kshana_rt_file_err = "invalid HTTP method"; return ""; }')
+        e('    kshana_sb b = {0, 0, 0};')
+        e('    kshana_sb_puts(&b, "curl -g -sS -L -m 30 --proto \'=http,https\' --proto-redir \'=http,https\' -X ");')
+        e('    kshana_sb_puts(&b, method);')
+        e('    if (headers) {')
+        e('        for (long long k = 0; k < headers->len; k++) {')
+        e('            if (strchr(headers->data[k], 13) || strchr(headers->data[k], 10)) {')
+        e('                kshana_rt_file_err = "invalid header (CR/LF)"; return ""; }')
+        e('            kshana_sb_puts(&b, " -H ");')
+        e('            kshana_sb_puts(&b, kshana_shq(headers->data[k]));')
+        e('        }')
+        e('    }')
+        e('    if (body && body[0]) {')
+        e('        kshana_sb_puts(&b, " --data-raw ");')
+        e('        kshana_sb_puts(&b, kshana_shq(body));')
+        e('    }')
+        e('    kshana_sb_puts(&b, " -- ");')
+        e('    kshana_sb_puts(&b, kshana_shq(url));')
+        e('    kshana_sb_puts(&b, " 2>/dev/null");')
+        e('    long long code = 0;')
+        e('    const char *out = kshana_capture(kshana_sb_done(&b), &code);')
+        e('    kshana_rt_file_err = code == 0 ? "" : "http request failed (curl missing or network error)";')
+        e('    return out;')
+        e('}')
+        e('typedef const char *(*kshana_strfn)(const char *);')
+        e('typedef struct { pthread_t th; int used; volatile int done; kshana_strfn fn; const char *arg; const char *result; } kshana_futs_slot;')
+        e('static kshana_futs_slot kshana_futs_slots[256];')
+        e('static pthread_mutex_t kshana_futs_mu = PTHREAD_MUTEX_INITIALIZER;')
+        e('static void *kshana_futs_run(void *vp) {')
+        e('    kshana_futs_slot *s = (kshana_futs_slot *)vp;')
+        e('    s->result = s->fn(s->arg);')
+        e('    s->done = 1;')
+        e('    return NULL;')
+        e('}')
+        e('static long long kshana_futs(void *fn, const char *arg) {')
+        e('    if (kshana_hush_flag) { kshana_rt_file_err = "hush: future not started"; return -1; }')
+        e('    pthread_mutex_lock(&kshana_futs_mu);')
+        e('    long long id = -1;')
+        e('    for (long long k = 0; k < 256; k++) {')
+        e('        if (!kshana_futs_slots[k].used) { id = k; break; }')
+        e('    }')
+        e('    if (id < 0) {')
+        e('        pthread_mutex_unlock(&kshana_futs_mu);')
+        e('        kshana_rt_file_err = "too many string futures (256)";')
+        e('        return -1;')
+        e('    }')
+        e('    kshana_futs_slot *s = &kshana_futs_slots[id];')
+        e('    s->used = 1; s->done = 0; s->fn = (kshana_strfn)fn; s->arg = arg; s->result = "";')
+        e('    pthread_mutex_unlock(&kshana_futs_mu);')
+        e('    if (pthread_create(&s->th, NULL, kshana_futs_run, s) != 0) {')
+        e('        s->used = 0;')
+        e('        kshana_rt_file_err = "cannot start thread";')
+        e('        return -1;')
+        e('    }')
+        e('    kshana_rt_file_err = "";')
+        e('    return id + 1000000;')
+        e('}')
+        e('static int kshana_futsdone(long long id) {')
+        e('    long long k = id - 1000000;')
+        e('    if (k < 0 || k >= 256 || !kshana_futs_slots[k].used) return 0;')
+        e('    return kshana_futs_slots[k].done ? 1 : 0;')
+        e('}')
+        e('static const char *kshana_awaits(long long id) {')
+        e('    long long k = id - 1000000;')
+        e('    if (k < 0 || k >= 256 || !kshana_futs_slots[k].used) {')
+        e('        kshana_rt_file_err = "invalid future";')
+        e('        return "";')
+        e('    }')
+        e('    pthread_join(kshana_futs_slots[k].th, NULL);')
+        e('    const char *r = kshana_futs_slots[k].result;')
+        e('    kshana_futs_slots[k].used = 0;')
+        e('    kshana_rt_file_err = "";')
+        e('    return r ? r : "";')
+        e('}')
+        e('static kshana_arr_s *kshana_awaitts(long long id, long long ms) {')
+        e('    long long waited = 0;')
+        e('    while (!kshana_futsdone(id)) {')
+        e('        long long k = id - 1000000;')
+        e('        if (k < 0 || k >= 256 || !kshana_futs_slots[k].used) {')
+        e('            kshana_rt_file_err = "invalid future";')
+        e('            kshana_arr_s *r = kshana_arr_s_new();')
+        e('            kshana_push_s(r, "0"); kshana_push_s(r, "");')
+        e('            return r;')
+        e('        }')
+        e('        if (waited >= ms) {')
+        e('            kshana_rt_file_err = "timeout";')
+        e('            kshana_arr_s *r = kshana_arr_s_new();')
+        e('            kshana_push_s(r, "0"); kshana_push_s(r, "");')
+        e('            return r;')
+        e('        }')
+        e('        kshana_fut_sleep(1);')
+        e('        waited++;')
+        e('    }')
+        e('    kshana_arr_s *r = kshana_arr_s_new();')
+        e('    kshana_push_s(r, "1");')
+        e('    kshana_push_s(r, kshana_awaits(id));')
+        e('    return r;')
+        e('}')
+        e('static kshana_arr_s *kshana_futsall(void *vp) {')
+        e('    kshana_arr_ll *a = (kshana_arr_ll *)vp;')
+        e('    kshana_arr_s *r = kshana_arr_s_new();')
+        e('    long long n = a ? a->len : 0;')
+        e('    for (long long k = 0; k < n; k++)')
+        e('        kshana_push_s(r, kshana_awaits(a->data[k]));')
+        e('    return r;')
+        e('}')
+        e('static const char *kshana_futsrace(void *vp) {')
+        e('    kshana_arr_ll *a = (kshana_arr_ll *)vp;')
+        e('    long long n = a ? a->len : 0;')
+        e('    if (n == 0) { kshana_rt_file_err = "futsrace: empty futures"; return ""; }')
+        e('    for (;;) {')
+        e('        int any = 0;')
+        e('        for (long long k = 0; k < n; k++) {')
+        e('            long long id = a->data[k];')
+        e('            long long j = id - 1000000;')
+        e('            if (j >= 0 && j < 256 && kshana_futs_slots[j].used) {')
+        e('                any = 1;')
+        e('                if (kshana_futs_slots[j].done) return kshana_awaits(id);')
+        e('            }')
+        e('        }')
+        e('        if (!any) { kshana_rt_file_err = "invalid future"; return ""; }')
+        e('        kshana_fut_sleep(1);')
+        e('    }')
+        e('}')
+        e('static const char *kshana_prof_names[1024];')
+        e('static long long kshana_prof_calls[1024];')
+        e('static long long kshana_prof_ns[1024];')
+        e('static int kshana_prof_n = 0;')
+        e('static long long kshana_prof_now_ns(void) {')
+        e('    struct timespec ts;')
+        e('    clock_gettime(CLOCK_MONOTONIC, &ts);')
+        e('    return (long long)ts.tv_sec * 1000000000LL + (long long)ts.tv_nsec;')
+        e('}')
+        e('static void kshana_prof_name(long long idx, const char *name) {')
+        e('    if (idx < 0 || idx >= 1024) return;')
+        e('    kshana_prof_names[idx] = name;')
+        e('    if (idx >= kshana_prof_n) kshana_prof_n = (int)idx + 1;')
+        e('}')
+        e('static long long kshana_prof_enter(long long idx) {')
+        e('    if (idx < 0 || idx >= 1024) return 0;')
+        e('    kshana_prof_calls[idx]++;')
+        e('    return kshana_prof_now_ns();')
+        e('}')
+        e('static void kshana_prof_exit(long long idx, long long start) {')
+        e('    if (idx < 0 || idx >= 1024 || start <= 0) return;')
+        e('    kshana_prof_ns[idx] += kshana_prof_now_ns() - start;')
+        e('}')
+        e('static void kshana_prof_report(void) {')
+        e('    int order[1024];')
+        e('    int m = 0;')
+        e('    for (int k = 0; k < kshana_prof_n; k++)')
+        e('        if (kshana_prof_names[k]) order[m++] = k;')
+        e('    for (int a = 0; a < m; a++)')
+        e('        for (int b = a + 1; b < m; b++)')
+        e('            if (kshana_prof_ns[order[b]] > kshana_prof_ns[order[a]]) {')
+        e('                int t = order[a]; order[a] = order[b]; order[b] = t;')
+        e('            }')
+        e('    fprintf(stderr, "prof: function calls total_ms (inclusive)\\n");')
+        e('    for (int k = 0; k < m; k++) {')
+        e('        int j = order[k];')
+        e('        fprintf(stderr, "prof: %s calls=%lld total_ms=%.3f\\n",')
+        e('                kshana_prof_names[j], kshana_prof_calls[j],')
+        e('                (double)kshana_prof_ns[j] / 1000000.0);')
+        e('    }')
+        e('}')
+        e('static unsigned char kshana_cov_reg[100000];')
+        e('static unsigned char kshana_cov_hit_map[100000];')
+        e('static void kshana_cov_add(long long line) {')
+        e('    if (line > 0 && line < 100000) kshana_cov_reg[line] = 1;')
+        e('}')
+        e('static void kshana_cov_hit(long long line) {')
+        e('    if (line > 0 && line < 100000) kshana_cov_hit_map[line] = 1;')
+        e('}')
+        e('static void kshana_cov_report(void) {')
+        e('    long long total = 0;')
+        e('    long long hit = 0;')
+        e('    for (long long k = 1; k < 100000; k++) {')
+        e('        if (kshana_cov_reg[k]) {')
+        e('            total++;')
+        e('            if (kshana_cov_hit_map[k]) hit++;')
+        e('        }')
+        e('    }')
+        e('    double pct = total ? 100.0 * (double)hit / (double)total : 100.0;')
+        e('    fprintf(stderr, "coverage: %lld/%lld lines (%.1f%%)\\n", hit, total, pct);')
+        e('    if (hit < total) {')
+        e('        fprintf(stderr, "coverage: uncovered lines:");')
+        e('        long long shown = 0;')
+        e('        for (long long k = 1; k < 100000 && shown < 50; k++) {')
+        e('            if (kshana_cov_reg[k] && !kshana_cov_hit_map[k]) {')
+        e('                fprintf(stderr, " %lld", k);')
+        e('                shown++;')
+        e('            }')
+        e('        }')
+        e('        if (total - hit > shown) fprintf(stderr, " ...");')
+        e('        fprintf(stderr, "\\n");')
+        e('    }')
+        e('}')
+        e('static _Thread_local const char *kshana_rt_tls_err = "";')
+        e('static _Thread_local const char *kshana_rt_sql_err = "";')
+        e('static const char *kshana_tlserr(void) { return kshana_rt_tls_err; }')
+        e('static const char *kshana_sqlerr(void) { return kshana_rt_sql_err; }')
+        e('#ifndef _WIN32')
+        e('typedef void *(*kshana_ssl_method_fn)(void);')
+        e('typedef void *(*kshana_ssl_ctx_new_fn)(void *);')
+        e('typedef int (*kshana_ssl_ctx_file_fn)(void *, const char *, int);')
+        e('typedef int (*kshana_ssl_ctx_check_fn)(void *);')
+        e('typedef void *(*kshana_ssl_new_fn)(void *);')
+        e('typedef int (*kshana_ssl_setfd_fn)(void *, int);')
+        e('typedef int (*kshana_ssl_io_fn)(void *);')
+        e('typedef int (*kshana_ssl_write_fn)(void *, const void *, int);')
+        e('typedef int (*kshana_ssl_read_fn)(void *, void *, int);')
+        e('typedef void (*kshana_ssl_free_fn)(void *);')
+        e('typedef long (*kshana_ssl_ctrl_fn)(void *, int, long, void *);')
+        e('typedef int (*kshana_ssl_host_fn)(void *, const char *);')
+        e('typedef long (*kshana_ssl_verify_fn)(void *);')
+        e('typedef int (*kshana_ssl_ctx_paths_fn)(void *);')
+        e('typedef void (*kshana_ssl_ctx_verify_fn)(void *, int, void *);')
+        e('typedef unsigned long (*kshana_err_get_fn)(void);')
+        e('typedef void (*kshana_err_str_fn)(unsigned long, char *, size_t);')
+        e('static void *kshana_ssl_lib = NULL;')
+        e('static int kshana_ssl_tried = 0;')
+        e('static kshana_ssl_method_fn ks_TLS_server_method = NULL;')
+        e('static kshana_ssl_method_fn ks_TLS_client_method = NULL;')
+        e('static kshana_ssl_ctx_new_fn ks_SSL_CTX_new = NULL;')
+        e('static kshana_ssl_ctx_file_fn ks_SSL_CTX_use_certificate_file = NULL;')
+        e('static kshana_ssl_ctx_file_fn ks_SSL_CTX_use_PrivateKey_file = NULL;')
+        e('static kshana_ssl_ctx_check_fn ks_SSL_CTX_check_private_key = NULL;')
+        e('static kshana_ssl_new_fn ks_SSL_new = NULL;')
+        e('static kshana_ssl_setfd_fn ks_SSL_set_fd = NULL;')
+        e('static kshana_ssl_io_fn ks_SSL_accept = NULL;')
+        e('static kshana_ssl_io_fn ks_SSL_connect = NULL;')
+        e('static kshana_ssl_io_fn ks_SSL_shutdown = NULL;')
+        e('static kshana_ssl_write_fn ks_SSL_write = NULL;')
+        e('static kshana_ssl_read_fn ks_SSL_read = NULL;')
+        e('static kshana_ssl_free_fn ks_SSL_free = NULL;')
+        e('static kshana_ssl_free_fn ks_SSL_CTX_free = NULL;')
+        e('static kshana_ssl_ctrl_fn ks_SSL_ctrl = NULL;')
+        e('static kshana_ssl_host_fn ks_SSL_set1_host = NULL;')
+        e('static kshana_ssl_verify_fn ks_SSL_get_verify_result = NULL;')
+        e('static kshana_ssl_ctx_paths_fn ks_SSL_CTX_set_default_verify_paths = NULL;')
+        e('static kshana_ssl_ctx_verify_fn ks_SSL_CTX_set_verify = NULL;')
+        e('static kshana_err_get_fn ks_ERR_get_error = NULL;')
+        e('static kshana_err_str_fn ks_ERR_error_string_n = NULL;')
+        e('static int kshana_tls_load(void) {')
+        e('    if (kshana_ssl_lib) return 1;')
+        e('    if (kshana_ssl_tried) return 0;')
+        e('    kshana_ssl_tried = 1;')
+        e('    const char *names[4] = {"libssl.so.3", "libssl.so", "libssl.so.1.1", "libssl.dylib"};')
+        e('    for (int k = 0; k < 4 && !kshana_ssl_lib; k++)')
+        e('        kshana_ssl_lib = dlopen(names[k], RTLD_NOW);')
+        e('    if (!kshana_ssl_lib) {')
+        e('        kshana_rt_tls_err = "libssl not found (install OpenSSL runtime)";')
+        e('        kshana_rt_file_err = kshana_rt_tls_err;')
+        e('        return 0;')
+        e('    }')
+        e('    ks_TLS_server_method = (kshana_ssl_method_fn)dlsym(kshana_ssl_lib, "TLS_server_method");')
+        e('    ks_TLS_client_method = (kshana_ssl_method_fn)dlsym(kshana_ssl_lib, "TLS_client_method");')
+        e('    ks_SSL_CTX_new = (kshana_ssl_ctx_new_fn)dlsym(kshana_ssl_lib, "SSL_CTX_new");')
+        e('    ks_SSL_CTX_use_certificate_file = (kshana_ssl_ctx_file_fn)dlsym(kshana_ssl_lib, "SSL_CTX_use_certificate_file");')
+        e('    ks_SSL_CTX_use_PrivateKey_file = (kshana_ssl_ctx_file_fn)dlsym(kshana_ssl_lib, "SSL_CTX_use_PrivateKey_file");')
+        e('    ks_SSL_CTX_check_private_key = (kshana_ssl_ctx_check_fn)dlsym(kshana_ssl_lib, "SSL_CTX_check_private_key");')
+        e('    ks_SSL_new = (kshana_ssl_new_fn)dlsym(kshana_ssl_lib, "SSL_new");')
+        e('    ks_SSL_set_fd = (kshana_ssl_setfd_fn)dlsym(kshana_ssl_lib, "SSL_set_fd");')
+        e('    ks_SSL_accept = (kshana_ssl_io_fn)dlsym(kshana_ssl_lib, "SSL_accept");')
+        e('    ks_SSL_connect = (kshana_ssl_io_fn)dlsym(kshana_ssl_lib, "SSL_connect");')
+        e('    ks_SSL_shutdown = (kshana_ssl_io_fn)dlsym(kshana_ssl_lib, "SSL_shutdown");')
+        e('    ks_SSL_write = (kshana_ssl_write_fn)dlsym(kshana_ssl_lib, "SSL_write");')
+        e('    ks_SSL_read = (kshana_ssl_read_fn)dlsym(kshana_ssl_lib, "SSL_read");')
+        e('    ks_SSL_free = (kshana_ssl_free_fn)dlsym(kshana_ssl_lib, "SSL_free");')
+        e('    ks_SSL_CTX_free = (kshana_ssl_free_fn)dlsym(kshana_ssl_lib, "SSL_CTX_free");')
+        e('    ks_SSL_ctrl = (kshana_ssl_ctrl_fn)dlsym(kshana_ssl_lib, "SSL_ctrl");')
+        e('    ks_SSL_set1_host = (kshana_ssl_host_fn)dlsym(kshana_ssl_lib, "SSL_set1_host");')
+        e('    ks_SSL_get_verify_result = (kshana_ssl_verify_fn)dlsym(kshana_ssl_lib, "SSL_get_verify_result");')
+        e('    ks_SSL_CTX_set_default_verify_paths = (kshana_ssl_ctx_paths_fn)dlsym(kshana_ssl_lib, "SSL_CTX_set_default_verify_paths");')
+        e('    ks_SSL_CTX_set_verify = (kshana_ssl_ctx_verify_fn)dlsym(kshana_ssl_lib, "SSL_CTX_set_verify");')
+        e('    ks_ERR_get_error = (kshana_err_get_fn)dlsym(kshana_ssl_lib, "ERR_get_error");')
+        e('    ks_ERR_error_string_n = (kshana_err_str_fn)dlsym(kshana_ssl_lib, "ERR_error_string_n");')
+        e('    if (!ks_TLS_server_method || !ks_TLS_client_method || !ks_SSL_CTX_new || !ks_SSL_new || !ks_SSL_accept || !ks_SSL_connect) {')
+        e('        kshana_rt_tls_err = "libssl symbols missing (OpenSSL 1.1+ chahiye)";')
+        e('        kshana_rt_file_err = kshana_rt_tls_err;')
+        e('        return 0;')
+        e('    }')
+        e('    return 1;')
+        e('}')
+        e('static long long kshana_tls_fail(const char *fallback) {')
+        e('    char buf[256];')
+        e('    buf[0] = 0;')
+        e('    if (ks_ERR_get_error && ks_ERR_error_string_n) {')
+        e('        unsigned long e = ks_ERR_get_error();')
+        e('        if (e) ks_ERR_error_string_n(e, buf, sizeof(buf));')
+        e('    }')
+        e('    if (!buf[0]) snprintf(buf, sizeof(buf), "%s", fallback);')
+        e('    kshana_rt_tls_err = kshana_strdup_n(buf, strlen(buf));')
+        e('    kshana_rt_file_err = kshana_rt_tls_err;')
+        e('    return -1;')
+        e('}')
+        e('typedef struct { void *ssl; void *ctx; int fd; int used; } kshana_tls_slot;')
+        e('static kshana_tls_slot kshana_tls_slots[64];')
+        e('static long long kshana_tls_slot_new(void *ssl, void *ctx, int fd) {')
+        e('    for (long long k = 0; k < 64; k++) {')
+        e('        if (!kshana_tls_slots[k].used) {')
+        e('            kshana_tls_slots[k].ssl = ssl;')
+        e('            kshana_tls_slots[k].ctx = ctx;')
+        e('            kshana_tls_slots[k].fd = fd;')
+        e('            kshana_tls_slots[k].used = 1;')
+        e('            return k;')
+        e('        }')
+        e('    }')
+        e('    kshana_rt_tls_err = "too many TLS handles (64)";')
+        e('    kshana_rt_file_err = kshana_rt_tls_err;')
+        e('    return -1;')
+        e('}')
+        e('static kshana_tls_slot *kshana_tls_at(long long h) {')
+        e('    if (h < 0 || h >= 64 || !kshana_tls_slots[h].used) return NULL;')
+        e('    return &kshana_tls_slots[h];')
+        e('}')
+        e('static long long kshana_tlslisten(long long port, const char *cert, const char *key) {')
+        e('    if (kshana_hush_flag) { kshana_rt_tls_err = "hush: TLS not opened"; return -1; }')
+        e('    if (!kshana_tls_load()) return -1;')
+        e('    void *ctx = ks_SSL_CTX_new(ks_TLS_server_method());')
+        e('    if (!ctx) return kshana_tls_fail("SSL_CTX_new failed");')
+        e('    if (ks_SSL_CTX_use_certificate_file(ctx, cert, 1) != 1 ||')
+        e('        ks_SSL_CTX_use_PrivateKey_file(ctx, key, 1) != 1 ||')
+        e('        ks_SSL_CTX_check_private_key(ctx) != 1) {')
+        e('        long long r = kshana_tls_fail("TLS certificate/key load failed (PEM paths check karo)");')
+        e('        ks_SSL_CTX_free(ctx);')
+        e('        return r;')
+        e('    }')
+        e('    long long fd = kshana_tcplisten(port);')
+        e('    if (fd < 0) {')
+        e('        kshana_rt_tls_err = kshana_rt_tcp_err;')
+        e('        ks_SSL_CTX_free(ctx);')
+        e('        return -1;')
+        e('    }')
+        e('    long long h = kshana_tls_slot_new(NULL, ctx, (int)fd);')
+        e('    if (h < 0) { close((int)fd); ks_SSL_CTX_free(ctx); return -1; }')
+        e('    kshana_rt_tls_err = "";')
+        e('    return h;')
+        e('}')
+        e('static long long kshana_tlsport(long long h) {')
+        e('    kshana_tls_slot *s = kshana_tls_at(h);')
+        e('    if (!s) { kshana_rt_tls_err = "invalid TLS handle"; return -1; }')
+        e('    long long p = kshana_tcpport(s->fd);')
+        e('    kshana_rt_tls_err = p < 0 ? kshana_rt_tcp_err : "";')
+        e('    return p;')
+        e('}')
+        e('static long long kshana_tlsacceptt(long long h, long long ms) {')
+        e('    if (kshana_hush_flag) { kshana_rt_tls_err = "hush: TLS not opened"; return -1; }')
+        e('    kshana_tls_slot *srv = kshana_tls_at(h);')
+        e('    if (!srv || !srv->ctx) { kshana_rt_tls_err = "invalid TLS server handle"; return -1; }')
+        e('    long long fd = ms < 0 ? kshana_tcpaccept(srv->fd) : kshana_tcpacceptt(srv->fd, ms);')
+        e('    if (fd < 0) { kshana_rt_tls_err = kshana_rt_tcp_err; return -1; }')
+        e('    void *ssl = ks_SSL_new(srv->ctx);')
+        e('    if (!ssl) { close((int)fd); return kshana_tls_fail("SSL_new failed"); }')
+        e('    ks_SSL_set_fd(ssl, (int)fd);')
+        e('    if (ks_SSL_accept(ssl) != 1) {')
+        e('        long long r = kshana_tls_fail("TLS handshake failed (accept)");')
+        e('        ks_SSL_free(ssl);')
+        e('        close((int)fd);')
+        e('        return r;')
+        e('    }')
+        e('    long long nh = kshana_tls_slot_new(ssl, NULL, (int)fd);')
+        e('    if (nh < 0) { ks_SSL_free(ssl); close((int)fd); return -1; }')
+        e('    kshana_rt_tls_err = "";')
+        e('    return nh;')
+        e('}')
+        e('static long long kshana_tlsaccept(long long h) { return kshana_tlsacceptt(h, -1); }')
+        e('static long long kshana_tlsconnect2(const char *host, long long port, int verify) {')
+        e('    if (kshana_hush_flag) { kshana_rt_tls_err = "hush: TLS not opened"; return -1; }')
+        e('    if (!kshana_tls_load()) return -1;')
+        e('    long long fd = kshana_tcpconnect(host, port);')
+        e('    if (fd < 0) { kshana_rt_tls_err = kshana_rt_tcp_err; return -1; }')
+        e('    void *ctx = ks_SSL_CTX_new(ks_TLS_client_method());')
+        e('    if (!ctx) { close((int)fd); return kshana_tls_fail("SSL_CTX_new failed"); }')
+        e('    if (verify) {')
+        e('        if (ks_SSL_CTX_set_default_verify_paths) ks_SSL_CTX_set_default_verify_paths(ctx);')
+        e('        if (ks_SSL_CTX_set_verify) ks_SSL_CTX_set_verify(ctx, 1, NULL);')
+        e('    }')
+        e('    void *ssl = ks_SSL_new(ctx);')
+        e('    if (!ssl) { close((int)fd); ks_SSL_CTX_free(ctx); return kshana_tls_fail("SSL_new failed"); }')
+        e('    ks_SSL_set_fd(ssl, (int)fd);')
+        e('    if (ks_SSL_ctrl) ks_SSL_ctrl(ssl, 55, 0, (void *)host);')
+        e('    if (verify && ks_SSL_set1_host) ks_SSL_set1_host(ssl, host);')
+        e('    if (ks_SSL_connect(ssl) != 1) {')
+        e('        long long r = kshana_tls_fail("TLS handshake failed (connect)");')
+        e('        ks_SSL_free(ssl);')
+        e('        ks_SSL_CTX_free(ctx);')
+        e('        close((int)fd);')
+        e('        return r;')
+        e('    }')
+        e('    if (verify && ks_SSL_get_verify_result && ks_SSL_get_verify_result(ssl) != 0) {')
+        e('        kshana_rt_tls_err = "TLS certificate verification failed";')
+        e('        kshana_rt_file_err = kshana_rt_tls_err;')
+        e('        ks_SSL_free(ssl);')
+        e('        ks_SSL_CTX_free(ctx);')
+        e('        close((int)fd);')
+        e('        return -1;')
+        e('    }')
+        e('    long long h = kshana_tls_slot_new(ssl, ctx, (int)fd);')
+        e('    if (h < 0) { ks_SSL_free(ssl); ks_SSL_CTX_free(ctx); close((int)fd); return -1; }')
+        e('    kshana_rt_tls_err = "";')
+        e('    return h;')
+        e('}')
+        e('static long long kshana_tlsconnect(const char *host, long long port) {')
+        e('    return kshana_tlsconnect2(host, port, 0);')
+        e('}')
+        e('static long long kshana_tlsconnectv(const char *host, long long port) {')
+        e('    return kshana_tlsconnect2(host, port, 1);')
+        e('}')
+        e('static long long kshana_tlssend(long long h, const char *data) {')
+        e('    if (kshana_hush_flag) return (long long)strlen(data);')
+        e('    kshana_tls_slot *s = kshana_tls_at(h);')
+        e('    if (!s || !s->ssl) { kshana_rt_tls_err = "invalid TLS handle"; return -1; }')
+        e('    size_t n = strlen(data);')
+        e('    size_t sent = 0;')
+        e('    while (sent < n) {')
+        e('        int r = ks_SSL_write(s->ssl, data + sent, (int)(n - sent));')
+        e('        if (r <= 0) return kshana_tls_fail("TLS write failed");')
+        e('        sent += (size_t)r;')
+        e('    }')
+        e('    kshana_rt_tls_err = "";')
+        e('    return (long long)sent;')
+        e('}')
+        e('static const char *kshana_tlsrecv(long long h, long long max) {')
+        e('    kshana_tls_slot *s = kshana_tls_at(h);')
+        e('    if (!s || !s->ssl) { kshana_rt_tls_err = "invalid TLS handle"; return ""; }')
+        e('    if (max <= 0) max = 65536;')
+        e('    char *buf = (char *)kshana_alloc_raw((size_t)max + 1);')
+        e('    int r = ks_SSL_read(s->ssl, buf, (int)max);')
+        e('    if (r <= 0) {')
+        e('        kshana_rt_tls_err = "closed";')
+        e('        kshana_rt_file_err = "closed";')
+        e('        return "";')
+        e('    }')
+        e('    buf[r] = 0;')
+        e('    kshana_rt_tls_err = "";')
+        e('    return kshana_strdup_n(buf, (size_t)r);')
+        e('}')
+        e('static int kshana_tlsclose(long long h) {')
+        e('    kshana_tls_slot *s = kshana_tls_at(h);')
+        e('    if (!s) return 0;')
+        e('    if (s->ssl) {')
+        e('        if (ks_SSL_shutdown) ks_SSL_shutdown(s->ssl);')
+        e('        ks_SSL_free(s->ssl);')
+        e('    }')
+        e('    if (s->fd >= 0) close(s->fd);')
+        e('    if (s->ctx) ks_SSL_CTX_free(s->ctx);')
+        e('    s->ssl = NULL; s->ctx = NULL; s->fd = -1; s->used = 0;')
+        e('    kshana_rt_tls_err = "";')
+        e('    return 1;')
+        e('}')
+        e('typedef int (*kshana_sql_open_fn)(const char *, void **);')
+        e('typedef int (*kshana_sql_close_fn)(void *);')
+        e('typedef int (*kshana_sql_exec_fn)(void *, const char *, void *, void *, char **);')
+        e('typedef int (*kshana_sql_prepare_fn)(void *, const char *, int, void **, const char **);')
+        e('typedef int (*kshana_sql_step_fn)(void *);')
+        e('typedef int (*kshana_sql_cols_fn)(void *);')
+        e('typedef const unsigned char *(*kshana_sql_text_fn)(void *, int);')
+        e('typedef int (*kshana_sql_finalize_fn)(void *);')
+        e('typedef const char *(*kshana_sql_errmsg_fn)(void *);')
+        e('typedef void (*kshana_sql_free_fn)(void *);')
+        e('static void *kshana_sql_lib = NULL;')
+        e('static int kshana_sql_tried = 0;')
+        e('static kshana_sql_open_fn ks_sqlite3_open = NULL;')
+        e('static kshana_sql_close_fn ks_sqlite3_close = NULL;')
+        e('static kshana_sql_exec_fn ks_sqlite3_exec = NULL;')
+        e('static kshana_sql_prepare_fn ks_sqlite3_prepare_v2 = NULL;')
+        e('static kshana_sql_step_fn ks_sqlite3_step = NULL;')
+        e('static kshana_sql_cols_fn ks_sqlite3_column_count = NULL;')
+        e('static kshana_sql_text_fn ks_sqlite3_column_text = NULL;')
+        e('static kshana_sql_finalize_fn ks_sqlite3_finalize = NULL;')
+        e('static kshana_sql_errmsg_fn ks_sqlite3_errmsg = NULL;')
+        e('static kshana_sql_free_fn ks_sqlite3_free = NULL;')
+        e('static void *kshana_sql_dbs[64];')
+        e('static int kshana_sql_load(void) {')
+        e('    if (kshana_sql_lib) return 1;')
+        e('    if (kshana_sql_tried) return 0;')
+        e('    kshana_sql_tried = 1;')
+        e('    const char *names[4] = {"libsqlite3.so.0", "libsqlite3.so", "libsqlite3.dylib", "/usr/lib/libsqlite3.dylib"};')
+        e('    for (int k = 0; k < 4 && !kshana_sql_lib; k++)')
+        e('        kshana_sql_lib = dlopen(names[k], RTLD_NOW);')
+        e('    if (!kshana_sql_lib) {')
+        e('        kshana_rt_sql_err = "libsqlite3 not found (install SQLite runtime)";')
+        e('        kshana_rt_file_err = kshana_rt_sql_err;')
+        e('        return 0;')
+        e('    }')
+        e('    ks_sqlite3_open = (kshana_sql_open_fn)dlsym(kshana_sql_lib, "sqlite3_open");')
+        e('    ks_sqlite3_close = (kshana_sql_close_fn)dlsym(kshana_sql_lib, "sqlite3_close");')
+        e('    ks_sqlite3_exec = (kshana_sql_exec_fn)dlsym(kshana_sql_lib, "sqlite3_exec");')
+        e('    ks_sqlite3_prepare_v2 = (kshana_sql_prepare_fn)dlsym(kshana_sql_lib, "sqlite3_prepare_v2");')
+        e('    ks_sqlite3_step = (kshana_sql_step_fn)dlsym(kshana_sql_lib, "sqlite3_step");')
+        e('    ks_sqlite3_column_count = (kshana_sql_cols_fn)dlsym(kshana_sql_lib, "sqlite3_column_count");')
+        e('    ks_sqlite3_column_text = (kshana_sql_text_fn)dlsym(kshana_sql_lib, "sqlite3_column_text");')
+        e('    ks_sqlite3_finalize = (kshana_sql_finalize_fn)dlsym(kshana_sql_lib, "sqlite3_finalize");')
+        e('    ks_sqlite3_errmsg = (kshana_sql_errmsg_fn)dlsym(kshana_sql_lib, "sqlite3_errmsg");')
+        e('    ks_sqlite3_free = (kshana_sql_free_fn)dlsym(kshana_sql_lib, "sqlite3_free");')
+        e('    if (!ks_sqlite3_open || !ks_sqlite3_exec || !ks_sqlite3_prepare_v2) {')
+        e('        kshana_rt_sql_err = "libsqlite3 symbols missing";')
+        e('        kshana_rt_file_err = kshana_rt_sql_err;')
+        e('        return 0;')
+        e('    }')
+        e('    return 1;')
+        e('}')
+        e('static void kshana_sql_seterr(void *db) {')
+        e('    const char *m = db && ks_sqlite3_errmsg ? ks_sqlite3_errmsg(db) : "sqlite error";')
+        e('    if (!m) m = "sqlite error";')
+        e('    kshana_rt_sql_err = kshana_strdup_n(m, strlen(m));')
+        e('    kshana_rt_file_err = kshana_rt_sql_err;')
+        e('}')
+        e('static long long kshana_sqlopen(const char *path) {')
+        e('    if (kshana_hush_flag) { kshana_rt_sql_err = "hush: database not opened"; return -1; }')
+        e('    if (!kshana_sql_load()) return -1;')
+        e('    void *db = NULL;')
+        e('    int rc = ks_sqlite3_open(path, &db);')
+        e('    if (rc != 0 || !db) {')
+        e('        kshana_sql_seterr(db);')
+        e('        if (db && ks_sqlite3_close) ks_sqlite3_close(db);')
+        e('        return -1;')
+        e('    }')
+        e('    for (long long k = 0; k < 64; k++) {')
+        e('        if (!kshana_sql_dbs[k]) {')
+        e('            kshana_sql_dbs[k] = db;')
+        e('            kshana_rt_sql_err = "";')
+        e('            return k;')
+        e('        }')
+        e('    }')
+        e('    ks_sqlite3_close(db);')
+        e('    kshana_rt_sql_err = "too many open databases (64)";')
+        e('    return -1;')
+        e('}')
+        e('static void *kshana_sql_at(long long h) {')
+        e('    if (h < 0 || h >= 64) return NULL;')
+        e('    return kshana_sql_dbs[h];')
+        e('}')
+        e('static int kshana_sqlexec(long long h, const char *sql) {')
+        e('    if (kshana_hush_flag) return 1;')
+        e('    void *db = kshana_sql_at(h);')
+        e('    if (!db) { kshana_rt_sql_err = "invalid database handle"; return 0; }')
+        e('    char *emsg = NULL;')
+        e('    int rc = ks_sqlite3_exec(db, sql, NULL, NULL, &emsg);')
+        e('    if (rc != 0) {')
+        e('        if (emsg) {')
+        e('            kshana_rt_sql_err = kshana_strdup_n(emsg, strlen(emsg));')
+        e('            kshana_rt_file_err = kshana_rt_sql_err;')
+        e('            if (ks_sqlite3_free) ks_sqlite3_free(emsg);')
+        e('        } else kshana_sql_seterr(db);')
+        e('        return 0;')
+        e('    }')
+        e('    kshana_rt_sql_err = "";')
+        e('    return 1;')
+        e('}')
+        e('static kshana_arr_s *kshana_sqlquery(long long h, const char *sql) {')
+        e('    kshana_arr_s *rows = kshana_arr_s_new();')
+        e('    void *db = kshana_sql_at(h);')
+        e('    if (!db) { kshana_rt_sql_err = "invalid database handle"; return rows; }')
+        e('    void *stmt = NULL;')
+        e('    int rc = ks_sqlite3_prepare_v2(db, sql, -1, &stmt, NULL);')
+        e('    if (rc != 0 || !stmt) {')
+        e('        kshana_sql_seterr(db);')
+        e('        if (stmt) ks_sqlite3_finalize(stmt);')
+        e('        return rows;')
+        e('    }')
+        e('    while ((rc = ks_sqlite3_step(stmt)) == 100) {')
+        e('        int cols = ks_sqlite3_column_count(stmt);')
+        e('        kshana_sb b = {0, 0, 0};')
+        e('        for (int c = 0; c < cols; c++) {')
+        e('            if (c) kshana_sb_putc(&b, 9);')
+        e('            const unsigned char *t = ks_sqlite3_column_text(stmt, c);')
+        e('            if (t) kshana_sb_puts(&b, (const char *)t);')
+        e('        }')
+        e('        kshana_push_s(rows, kshana_sb_done(&b));')
+        e('    }')
+        e('    ks_sqlite3_finalize(stmt);')
+        e('    if (rc != 101) {')
+        e('        kshana_sql_seterr(db);')
+        e('        return kshana_arr_s_new();')
+        e('    }')
+        e('    kshana_rt_sql_err = "";')
+        e('    return rows;')
+        e('}')
+        e('static int kshana_sqlclose(long long h) {')
+        e('    void *db = kshana_sql_at(h);')
+        e('    if (!db) return 0;')
+        e('    kshana_sql_dbs[h] = NULL;')
+        e('    if (ks_sqlite3_close) ks_sqlite3_close(db);')
+        e('    kshana_rt_sql_err = "";')
+        e('    return 1;')
+        e('}')
+        e('#else')
+        e('static long long kshana_tls_stub(void) {')
+        e('    kshana_rt_tls_err = "TLS is not supported on Windows yet";')
+        e('    kshana_rt_file_err = kshana_rt_tls_err;')
+        e('    return -1;')
+        e('}')
+        e('static long long kshana_tlslisten(long long port, const char *cert, const char *key) { (void)port; (void)cert; (void)key; return kshana_tls_stub(); }')
+        e('static long long kshana_tlsport(long long h) { (void)h; return kshana_tls_stub(); }')
+        e('static long long kshana_tlsaccept(long long h) { (void)h; return kshana_tls_stub(); }')
+        e('static long long kshana_tlsacceptt(long long h, long long ms) { (void)h; (void)ms; return kshana_tls_stub(); }')
+        e('static long long kshana_tlsconnect(const char *host, long long port) { (void)host; (void)port; return kshana_tls_stub(); }')
+        e('static long long kshana_tlsconnectv(const char *host, long long port) { (void)host; (void)port; return kshana_tls_stub(); }')
+        e('static long long kshana_tlssend(long long h, const char *data) { (void)h; (void)data; return kshana_tls_stub(); }')
+        e('static const char *kshana_tlsrecv(long long h, long long max) { (void)h; (void)max; kshana_tls_stub(); return ""; }')
+        e('static int kshana_tlsclose(long long h) { (void)h; kshana_tls_stub(); return 0; }')
+        e('static long long kshana_sqlopen(const char *path) { (void)path; kshana_rt_sql_err = "SQLite is not supported on Windows yet"; return -1; }')
+        e('static int kshana_sqlexec(long long h, const char *sql) { (void)h; (void)sql; kshana_rt_sql_err = "SQLite is not supported on Windows yet"; return 0; }')
+        e('static kshana_arr_s *kshana_sqlquery(long long h, const char *sql) { (void)h; (void)sql; kshana_rt_sql_err = "SQLite is not supported on Windows yet"; return kshana_arr_s_new(); }')
+        e('static int kshana_sqlclose(long long h) { (void)h; return 0; }')
+        e('#endif')
         e('static void kshana_rt_end(void) { }')
         e()
         e('/* kshana:runtime-end */')
@@ -5484,6 +6247,7 @@ class CodeGen:
         self.emit("#include <arpa/inet.h>")
         self.emit("#include <netdb.h>")
         self.emit("#include <poll.h>")
+        self.emit("#include <dlfcn.h>")
         self.emit("#endif")
         self.emit()
         self.emit("static void kshana_rt_begin(void) { }")
@@ -6095,8 +6859,9 @@ class CodeGen:
         self.loop_try = []
         params = ", ".join(f"{self.c_type(t)} ku_{p}"
                            for (p, _), t in zip(fn.params, fn.param_types)) or "void"
+        impl_suffix = "__profimpl" if self.prof else ""
         self.emit(f"static KS_NOINLINE {self.c_type(fn.return_type)} "
-                  f"kf_{fn.name.replace('.', '_')}({params}) {{")
+                  f"kf_{fn.name.replace('.', '_')}{impl_suffix}({params}) {{")
         param_names = {p for p, _ in fn.params}
         for name, t in self.scope.items():
             if name not in param_names:
@@ -6122,6 +6887,22 @@ class CodeGen:
         if fn.return_type != "void":
             self.emit(f"return {self.default_expr(fn.return_type)};", 1)
         self.emit("}")
+        if self.prof:
+            idx = self.prof_idx[fn.name]
+            args = ", ".join(f"ku_{p}" for p, _ in fn.params)
+            self.emit(f"static {self.c_type(fn.return_type)} "
+                      f"kf_{fn.name.replace('.', '_')}({params}) {{")
+            self.emit(f"long long kshana_prof_start = "
+                      f"kshana_prof_enter({idx});", 1)
+            if fn.return_type != "void":
+                self.emit(f"{self.c_type(fn.return_type)} kshana_prof_r = "
+                          f"kf_{fn.name.replace('.', '_')}__profimpl({args});", 1)
+                self.emit(f"kshana_prof_exit({idx}, kshana_prof_start);", 1)
+                self.emit("return kshana_prof_r;", 1)
+            else:
+                self.emit(f"kf_{fn.name.replace('.', '_')}__profimpl({args});", 1)
+                self.emit(f"kshana_prof_exit({idx}, kshana_prof_start);", 1)
+            self.emit("}")
         self.emit()
         self.in_function = False
 
@@ -6143,6 +6924,17 @@ class CodeGen:
         self.emit("kshana_guard_install();", 1)
         if self.debug:
             self.emit("kshana_rt_debug = 1;", 1)
+        if self.cov:
+            for line in self.cov_lines:
+                self.emit(f"kshana_cov_add({line});", 1)
+            self.emit("atexit(kshana_cov_report);", 1)
+        if self.prof:
+            for name, idx in self.prof_idx.items():
+                self.emit(f'kshana_prof_name({idx}, "{name}");', 1)
+            self.emit(f'kshana_prof_name({len(self.prof_idx)}, "main");', 1)
+            self.emit("atexit(kshana_prof_report);", 1)
+            self.emit(f"long long kshana_prof_start = "
+                      f"kshana_prof_enter({len(self.prof_idx)});", 1)
         if self.fn_has_try:
             self.emit("int kshana_try_save = kshana_try_depth;", 1)
         if self.track:
@@ -6161,6 +6953,9 @@ class CodeGen:
             self.emit("kshana_dbg_pop();", 1)
             self.emit("if (kshana_rt_stack_depth > 0) "
                       "kshana_rt_stack_depth--;", 1)
+        if self.prof:
+            self.emit(f"kshana_prof_exit({len(self.prof_idx)}, "
+                      f"kshana_prof_start);", 1)
         self.emit("return 0;", 1)
         self.emit("}")
 
@@ -6336,6 +7131,8 @@ class CodeGen:
             return
         if self.debug:
             self.emit(f"kshana_trace_line({stmt.line});", indent)
+        if self.cov:
+            self.emit(f"kshana_cov_hit({stmt.line});", indent)
         if isinstance(stmt, Try):
             self.emit("if (setjmp(kshana_try_stack[kshana_try_depth]) == 0) {",
                       indent)
@@ -6862,8 +7659,21 @@ class CodeGen:
             return f"kshana_{name}({args[0]}, {args[1]})"
         if name == "uslice":
             return f"kshana_uslice({args[0]}, {args[1]}, {args[2]})"
-        if name in ("futall", "futrace"):
-            return f"kshana_{name}({args[0]})"
+        if name in ("futall", "futrace", "futsall", "futsrace", "awaits",
+                    "tlsaccept", "tlsclose", "tlsport", "tlserr",
+                    "sqlopen", "sqlclose", "sqlerr"):
+            return f"kshana_{name}({', '.join(args)})"
+        if name in ("awaitts", "tlsacceptt", "tlsconnect", "tlsconnectv",
+                    "tlssend", "tlsrecv", "sqlexec", "sqlquery"):
+            return f"kshana_{name}({args[0]}, {args[1]})"
+        if name == "tlslisten":
+            return f"kshana_tlslisten({args[0]}, {args[1]}, {args[2]})"
+        if name == "hreq":
+            return f"kshana_hreq({args[0]}, {args[1]}, {args[2]}, {args[3]})"
+        if name == "assert":
+            return f"kshana_assert({args[0]}, {expr.line})"
+        if name == "assertm":
+            return f"kshana_assertm({args[0]}, {args[1]}, {expr.line})"
         if name == "push":
             # Only valid as a statement; ExprStmt emits it with ';' and the
             # assignment back to the variable happens here via the Name.
@@ -6894,6 +7704,8 @@ class CodeGen:
             return f"kshana_spn((void *)kf_{expr.args[0].id}, {args[1]})"
         if name == "fut":
             return f"kshana_fut((void *)kf_{expr.args[0].id}, {args[1]})"
+        if name == "futs":
+            return f"kshana_futs((void *)kf_{expr.args[0].id}, {args[1]})"
         if name == "fe":
             return "kshana_fe()"
         if name == "args":
@@ -7014,6 +7826,10 @@ def _fmt_block(body) -> str:
 
 
 def _fmt_type(t) -> str:
+    if "<" in t and t.endswith(">"):
+        base, _, inner = t.partition("<")
+        return base + "<" + ",".join(
+            _fmt_type(x) for x in _split_type_args(inner[:-1])) + ">"
     return TYPE_CODE.get(t, t)
 
 
@@ -7212,16 +8028,19 @@ def load_program(source: str, filename: str) -> Program:
 
 
 # --------------------------------------------------------------------------
-# Generics (v6.7): $id<T>(x:T):T{...} monomorphization.
-# Templates are cloned per call-site type set before analysis; the
-# template itself is removed (never type-checked or codegen'd, like a
-# C++ template that is never instantiated). Type arguments are inferred
-# syntactically from the call arguments: literals, array/map literals,
-# annotated variables/parameters, struct literals, index/length, and
-# calls to annotated functions or known-return builtins. If a type
-# parameter cannot be inferred that way, annotate the argument variable
-# (x:ai:=[...]) -- that is the documented v1 limit. Mangled names are
-# id__i / id__as / id__Point; clones are appended in discovery order.
+# Generics: $id<T>(x:T):T monomorphization (v6.7), extended in v6.8 with
+# return-context inference, generic methods ($Point.pick<T>), generic
+# structs (%Box<T>{v:T}, Box<i> types, $Box<T>.get():T methods).
+# Templates are cloned per instantiation before analysis; the template
+# itself is removed (never type-checked or codegen'd, like a C++ template
+# that is never instantiated). Type arguments are inferred syntactically
+# from call arguments (literals, array/map/struct literals, annotated
+# variables/parameters, index/field, calls to annotated functions or
+# known-return builtins) and, when that is not enough, from the expected
+# type at the use site: an annotated assignment (xs:as:=empty()), a
+# return statement in an annotated function, or an argument passed to an
+# annotated parameter. Mangled names are id__i / first__as / Box__i /
+# Point_pick__i; clones are appended in discovery order (children first).
 # The self-hosted compiler mirrors this exactly (analyze.ksh).
 # --------------------------------------------------------------------------
 _GENERIC_BUILTIN_RET = {
@@ -7231,11 +8050,58 @@ _GENERIC_BUILTIN_RET = {
     "futall": "ai", "ts": "string", "ti": "int", "tf": "float",
     "fr": "string", "rd": "string", "rln": "string", "sp": "as",
     "args": "as", "ls": "as", "jarr": "as", "jkeys": "as",
+    "futs": "us", "awaits": "string", "awaitts": "as", "futsall": "as",
+    "futsrace": "string", "sqlquery": "as", "hreq": "string",
+    "tlsrecv": "string", "tlserr": "string", "sqlerr": "string",
+    "assert": "bool", "assertm": "bool",
 }
 
 
+def _split_type_args(s: str) -> list:
+    """Split 'int,Box<string>,ai' at top-level commas."""
+    out, depth, cur = [], 0, ""
+    for ch in s:
+        if ch == "<":
+            depth += 1
+        elif ch == ">":
+            depth -= 1
+        if ch == "," and depth == 0:
+            out.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    if cur:
+        out.append(cur)
+    return out
+
+
+def _gen_code(t: str) -> str:
+    """Mangle a type for clone names: int->i, Box<int>->Box__i, ai->ai."""
+    if "<" in t and t.endswith(">"):
+        base, _, inner = t.partition("<")
+        return base + "__" + "_".join(
+            _gen_code(x) for x in _split_type_args(inner[:-1]))
+    return TYPE_CODE.get(t, t)
+
+
 def _gen_elem(t: str) -> str:
-    return ELEM_TYPE.get(t, t[1:] if len(t) >= 2 else "unknown")
+    if t in ELEM_TYPE:
+        return ELEM_TYPE[t]
+    return t[1:] if len(t) >= 2 else "unknown"
+
+
+def _gen_resolved(t) -> bool:
+    """True when no generic type parameter (single Capital) remains."""
+    if not t:
+        return True
+    if len(t) == 1 and t.isupper():
+        return False
+    if "<" in t and t.endswith(">"):
+        inner = t.partition("<")[2][:-1]
+        return all(_gen_resolved(x) for x in _split_type_args(inner))
+    if len(t) >= 2 and t[0] in ("a", "m", "n", "r", "u"):
+        return _gen_resolved(_gen_elem(t))
+    return True
 
 
 def _gen_subst_type(t, subst: dict):
@@ -7243,15 +8109,27 @@ def _gen_subst_type(t, subst: dict):
         return t
     if t in subst:
         return subst[t]
+    if "<" in t and t.endswith(">"):
+        base, _, inner = t.partition("<")
+        inners = [_gen_subst_type(x, subst)
+                  for x in _split_type_args(inner[:-1])]
+        if all(_gen_resolved(x) for x in inners):
+            return base + "__" + "_".join(_gen_code(x) for x in inners)
+        return base + "<" + ",".join(inners) + ">"
     if len(t) >= 2 and t[0] in ("a", "m", "n", "r", "u"):
         inner = _gen_subst_type(_gen_elem(t), subst)
         if inner == _gen_elem(t):
             return t
-        return t[0] + TYPE_CODE.get(inner, inner)
+        return t[0] + _gen_code(inner)
     return t
 
 
-def _gen_match(pattern, actual, tps, subst, node, filename):
+def _gen_decode_code(code: str) -> str:
+    return {"i": "int", "f": "float", "s": "string", "b": "bool",
+            "v": "void"}.get(code, code)
+
+
+def _gen_match(pattern, actual, tps, subst, node, filename, clones=None):
     if not pattern or not actual or actual == "unknown":
         return
     if pattern in tps:
@@ -7263,28 +8141,74 @@ def _gen_match(pattern, actual, tps, subst, node, filename):
                 "hi type hona chahiye.")
         subst[pattern] = actual
         return
+    if "<" in pattern and pattern.endswith(">"):
+        base, _, inner = pattern.partition("<")
+        inners = _split_type_args(inner[:-1])
+        actual_inners = None
+        if clones and actual in clones and clones[actual][0] == base:
+            actual_inners = list(clones[actual][1])
+        elif actual.startswith(base + "__"):
+            codes = actual[len(base) + 2:].split("_")
+            if len(codes) == len(inners):
+                actual_inners = [_gen_decode_code(c) for c in codes]
+        elif "<" in actual and actual.endswith(">") \
+                and actual.partition("<")[0] == base:
+            actual_inners = _split_type_args(
+                actual.partition("<")[2][:-1])
+        if actual_inners is not None:
+            for p_in, a_in in zip(inners, actual_inners):
+                _gen_match(p_in, a_in, tps, subst, node, filename, clones)
+        return
     if len(pattern) >= 2 and pattern[0] in ("a", "m", "n", "r", "u") \
             and len(actual) >= 2 and actual[0] == pattern[0]:
         _gen_match(_gen_elem(pattern), _gen_elem(actual), tps, subst,
-                   node, filename)
+                   node, filename, clones)
 
 
 def _expand_generics(program: Program, filename: str) -> Program:
-    templates = {}
+    import copy as _copy
+    templates: dict[str, FuncDef] = {}       # base -> generic fn/method
+    struct_templates: dict[str, StructDef] = {}
+    gstruct_methods: list = []               # $Box<T>.get():T templates
     for stmt in program.body:
         if isinstance(stmt, FuncDef) and "<" in stmt.name:
+            if "." in stmt.name and "<" in stmt.name.split(".", 1)[0]:
+                gstruct_methods.append(stmt)
+                continue
             base = stmt.name.split("<", 1)[0]
             if base in templates:
                 raise KshanaError(
                     f"generic function '{base}' do baar define hua hai",
                     stmt.line, stmt.col, filename)
             templates[base] = stmt
-    if not templates:
+        elif isinstance(stmt, StructDef) and "<" in stmt.name \
+                and not stmt.name.startswith("%"):
+            base = stmt.name.split("<", 1)[0]
+            if base in struct_templates:
+                raise KshanaError(
+                    f"generic struct '{base}' do baar define hua hai",
+                    stmt.line, stmt.col, filename)
+            struct_templates[base] = stmt
+    if not templates and not struct_templates and not gstruct_methods:
         return program
-    # Syntactic type environment: annotated vars/params (last wins, in
-    # body order) + annotated function returns. Mirrored in analyze.ksh.
+
+    def tps_of(name: str) -> list:
+        inner = name[name.rindex("<") + 1:-1] if name.endswith(">") else ""
+        return _split_type_args(inner) if inner else []
+
+    def is_template(stmt) -> bool:
+        return (isinstance(stmt, FuncDef) and "<" in stmt.name) or \
+            (isinstance(stmt, StructDef) and "<" in stmt.name
+             and not stmt.name.startswith("%"))
+
     var_ann: dict[str, str] = {}
     fn_ret: dict[str, str] = {}
+    fn_params: dict[str, list] = {}
+    struct_fields: dict[str, list] = {}
+    struct_clones: dict[str, tuple] = {}     # Box__i -> (Box, [int])
+    fn_clones: set = set()
+    deferred: list = []
+    changed = [False]
 
     def walk(node):
         yield node
@@ -7300,18 +8224,73 @@ def _expand_generics(program: Program, filename: str) -> Program:
                             if isinstance(sub, Node):
                                 yield from walk(sub)
 
-    for stmt in program.body:
-        if isinstance(stmt, FuncDef) and "<" not in stmt.name \
-                and stmt.return_annotation:
-            fn_ret[stmt.name] = stmt.return_annotation
-        for node in walk(stmt):
-            if isinstance(node, Assign) and node.annotation:
-                var_ann[node.name] = node.annotation
-    for stmt in program.body:
-        if isinstance(stmt, FuncDef) and "<" not in stmt.name:
-            for pname, pann in stmt.params:
-                if pann:
-                    var_ann[pname] = pann
+    def normalize_ann(t, node=None):
+        """Box<int> -> Box__i (instantiating the struct clone);
+        aBox<int> -> aBox__i. Unresolved Box<T> stays as-is."""
+        if not t or "<" not in t or not _gen_resolved(t):
+            return t
+        if t[0] in ("a", "m", "n", "r", "u") and not t[0].isupper() \
+                and "<" in t[1:]:
+            return t[0] + _gen_code(normalize_ann(t[1:], node))
+        base, _, inner = t.partition("<")
+        inners = [normalize_ann(x, node)
+                  for x in _split_type_args(inner[:-1])]
+        if base in struct_templates:
+            return instantiate_struct(base, inners, node)
+        return base + "__" + "_".join(_gen_code(x) for x in inners)
+
+    def instantiate_struct(base, types, node):
+        clone = base + "__" + "_".join(_gen_code(x) for x in types)
+        if clone in struct_clones:
+            return clone
+        tmpl = struct_templates[base]
+        tps = _split_type_args(
+            tmpl.name.split("<", 1)[1].split(">", 1)[0])
+        subst = dict(zip(tps, types))
+        struct_clones[clone] = (base, list(types))
+        clone_def = _copy.deepcopy(tmpl)
+        impl = tmpl.name.partition(">:")[2]
+        clone_def.name = clone + (":" + impl if impl else "")
+        clone_def.fields = [
+            (f, ft if f.startswith("+")
+             else normalize_ann(_gen_subst_type(ft, subst), node))
+            for f, ft in tmpl.fields]
+        program.body.append(clone_def)
+        struct_fields[clone] = clone_def.fields
+        changed[0] = True
+        # Methods defined on the generic struct clone along with it.
+        for m in list(gstruct_methods):
+            owner_part, _, method_part = m.name.partition(".")
+            if owner_part.split("<", 1)[0] != base:
+                continue
+            mname = method_part.split("<", 1)[0]
+            clone_fn = _copy.deepcopy(m)
+            clone_fn.params = [
+                (pn, clone if pn == "self"
+                 else normalize_ann(_gen_subst_type(pa, subst), node)
+                 if pa else pa)
+                for pn, pa in m.params]
+            clone_fn.return_annotation = normalize_ann(
+                _gen_subst_type(m.return_annotation, subst), node) \
+                if m.return_annotation else None
+            for sub in walk(clone_fn):
+                if isinstance(sub, Assign) and sub.annotation:
+                    sub.annotation = normalize_ann(
+                        _gen_subst_type(sub.annotation, subst), node)
+                elif isinstance(sub, StructLit) and sub.name == base:
+                    sub.name = clone
+            clone_fn.return_type = "unknown"
+            clone_fn.param_types = []
+            if "<" in method_part:
+                clone_fn.name = clone + "." + method_part
+                templates[clone + "." + mname] = clone_fn
+            else:
+                clone_fn.name = clone + "." + mname
+                program.body.append(clone_fn)
+                fn_params[clone_fn.name] = [pa for _, pa in clone_fn.params]
+                if clone_fn.return_annotation:
+                    fn_ret[clone_fn.name] = clone_fn.return_annotation
+        return clone
 
     def syntactic_type(expr) -> str:
         if isinstance(expr, Literal):
@@ -7319,7 +8298,40 @@ def _expand_generics(program: Program, filename: str) -> Program:
         if isinstance(expr, Name):
             return var_ann.get(expr.id, "unknown")
         if isinstance(expr, StructLit):
+            if expr.name in struct_templates:
+                tmpl = struct_templates[expr.name]
+                tps = _split_type_args(
+                    tmpl.name.split("<", 1)[1].split(">", 1)[0])
+                subst: dict = {}
+                try:
+                    for (_f, ft), arg in zip(tmpl.fields, expr.values):
+                        _gen_match(ft, syntactic_type(arg), tps, subst,
+                                   expr, filename, struct_clones)
+                except KshanaError:
+                    return "unknown"
+                if all(t in subst for t in tps):
+                    return expr.name + "__" + "_".join(
+                        _gen_code(subst[t]) for t in tps)
+                return "unknown"
             return expr.name
+        if isinstance(expr, Field):
+            bt = syntactic_type(expr.base)
+            fields = None
+            if bt in struct_clones:
+                base, types = struct_clones[bt]
+                tmpl = struct_templates[base]
+                tps = _split_type_args(
+                    tmpl.name.split("<", 1)[1].split(">", 1)[0])
+                subst = dict(zip(tps, types))
+                fields = [(f, _gen_subst_type(ft, subst))
+                          for f, ft in tmpl.fields]
+            elif bt in struct_fields:
+                fields = struct_fields[bt]
+            if fields:
+                for fname, ftype in fields:
+                    if fname == expr.field_name:
+                        return normalize_ann(ftype, expr)
+            return "unknown"
         if isinstance(expr, Length):
             return "int"
         if isinstance(expr, ArrayLit):
@@ -7331,7 +8343,7 @@ def _expand_generics(program: Program, filename: str) -> Program:
                     return "unknown"
             if elem == "unknown":
                 return "unknown"
-            return "a" + TYPE_CODE.get(elem, elem)
+            return "a" + _gen_code(elem)
         if isinstance(expr, MapLit):
             if not expr.values:
                 return "unknown"
@@ -7342,8 +8354,7 @@ def _expand_generics(program: Program, filename: str) -> Program:
             if val == "unknown":
                 return "unknown"
             kt = syntactic_type(expr.keys[0]) if expr.keys else "string"
-            return ("n" if kt in ("int", "bool") else "m") \
-                + TYPE_CODE.get(val, val)
+            return ("n" if kt in ("int", "bool") else "m") + _gen_code(val)
         if isinstance(expr, Index):
             bt = syntactic_type(expr.base)
             if len(bt) >= 2 and bt[0] in ("a", "m", "n", "r"):
@@ -7352,22 +8363,18 @@ def _expand_generics(program: Program, filename: str) -> Program:
         if isinstance(expr, Slice):
             return syntactic_type(expr.base)
         if isinstance(expr, Call):
+            if expr.func.startswith(".") and expr.args:
+                owner = syntactic_type(expr.args[0])
+                key = owner + expr.func
+                if key in fn_ret:
+                    return fn_ret[key]
+                if key in templates:
+                    return generic_call_type(templates[key], expr.args)
+                return "unknown"
             if expr.func in fn_ret:
                 return fn_ret[expr.func]
             if expr.func in templates:
-                tmpl = templates[expr.func]
-                tps = tmpl.name.split("<", 1)[1].rstrip(">").split(",")
-                subst = {}
-                try:
-                    for (_pn, pann), arg in zip(tmpl.params, expr.args):
-                        _gen_match(pann, syntactic_type(arg), tps, subst,
-                                   expr, filename)
-                except KshanaError:
-                    return "unknown"
-                if all(t in subst for t in tps) \
-                        and tmpl.return_annotation:
-                    return _gen_subst_type(tmpl.return_annotation, subst)
-                return "unknown"
+                return generic_call_type(templates[expr.func], expr.args)
             return _GENERIC_BUILTIN_RET.get(expr.func, "unknown")
         if isinstance(expr, BinOp):
             lt, rt = syntactic_type(expr.left), syntactic_type(expr.right)
@@ -7386,8 +8393,38 @@ def _expand_generics(program: Program, filename: str) -> Program:
             return syntactic_type(expr.operand)
         return "unknown"
 
-    # Unannotated assignments with a syntactic type (p:=Point{3,4},
-    # xs:=[1,2]) also feed inference, without overriding annotations.
+    def generic_call_type(tmpl, args) -> str:
+        tps = tps_of(tmpl.name)
+        subst: dict = {}
+        try:
+            for (_pn, pann), arg in zip(tmpl.params, args):
+                _gen_match(pann, syntactic_type(arg), tps, subst,
+                           tmpl, filename, struct_clones)
+        except KshanaError:
+            return "unknown"
+        if all(t in subst for t in tps) and tmpl.return_annotation:
+            return normalize_ann(
+                _gen_subst_type(tmpl.return_annotation, subst), tmpl)
+        return "unknown"
+
+    # Syntactic environment: annotated vars/params + annotated returns.
+    for stmt in program.body:
+        if isinstance(stmt, StructDef) and not stmt.name.startswith("%"):
+            base = stmt.name.split("<", 1)[0].split(":", 1)[0]
+            struct_fields[base if "<" in stmt.name
+                          else stmt.name.split(":", 1)[0]] = stmt.fields
+        if isinstance(stmt, FuncDef) and not is_template(stmt):
+            fn_params[stmt.name] = [pa for _, pa in stmt.params]
+            if stmt.return_annotation:
+                fn_ret[stmt.name] = stmt.return_annotation
+        for node in walk(stmt):
+            if isinstance(node, Assign) and node.annotation:
+                var_ann[node.name] = normalize_ann(node.annotation, node)
+    for stmt in program.body:
+        if isinstance(stmt, FuncDef) and not is_template(stmt):
+            for pname, pann in stmt.params:
+                if pann:
+                    var_ann[pname] = normalize_ann(pann, stmt)
     for stmt in program.body:
         for node in walk(stmt):
             if isinstance(node, Assign) and not node.annotation \
@@ -7396,74 +8433,248 @@ def _expand_generics(program: Program, filename: str) -> Program:
                 if t != "unknown":
                     var_ann[node.name] = t
 
-    import copy as _copy
-    clones: dict[str, FuncDef] = {}
-    # Scan concrete code only (not template bodies); clones appended to
-    # the body are scanned in later rounds for nested generic calls.
+    def clone_function(tmpl, subst, mangled, node):
+        if mangled in fn_clones:
+            return
+        fn_clones.add(mangled)
+        clone = _copy.deepcopy(tmpl)
+        clone.name = mangled
+        clone.params = [(pn, normalize_ann(
+            _gen_subst_type(pa, subst), node) if pa else pa)
+            for pn, pa in tmpl.params]
+        clone.return_annotation = normalize_ann(
+            _gen_subst_type(tmpl.return_annotation, subst), node) \
+            if tmpl.return_annotation else None
+        for sub in walk(clone):
+            if isinstance(sub, Assign) and sub.annotation:
+                sub.annotation = normalize_ann(
+                    _gen_subst_type(sub.annotation, subst), node)
+        clone.return_type = "unknown"
+        clone.param_types = []
+        program.body.append(clone)
+        fn_params[mangled] = [pa for _, pa in clone.params]
+        if clone.return_annotation:
+            fn_ret[mangled] = clone.return_annotation
+        changed[0] = True
+
+    def expand_call(node, expected):
+        is_method = node.func.startswith(".") and bool(node.args)
+        if is_method:
+            owner = syntactic_type(node.args[0])
+            base = owner + node.func
+        else:
+            base = node.func
+        tmpl = templates.get(base)
+        if tmpl is None:
+            return
+        tps = tps_of(tmpl.name)
+        if len(node.args) != len(tmpl.params):
+            shown = len(node.args) - 1 if is_method else len(node.args)
+            want = len(tmpl.params) - 1 if is_method else len(tmpl.params)
+            raise KshanaError(
+                f"generic function '{base}' ko {want} argument chahiye, "
+                f"{shown} diye", node.line, node.col, filename)
+        subst: dict = {}
+        for (_pn, pann), arg in zip(tmpl.params, node.args):
+            _gen_match(pann, syntactic_type(arg), tps, subst,
+                       node, filename, struct_clones)
+        missing = [t for t in tps if t not in subst]
+        if missing and expected and tmpl.return_annotation:
+            _gen_match(tmpl.return_annotation, expected, tps, subst,
+                       node, filename, struct_clones)
+            missing = [t for t in tps if t not in subst]
+        if missing:
+            deferred.append(("fn", node, base, missing))
+            return
+        mangled = base.replace(".", "_") + "__" + "_".join(
+            _gen_code(subst[t]) for t in tps)
+        node.func = mangled
+        changed[0] = True
+        clone_function(tmpl, subst, mangled, node)
+
+    def expand_structlit(node, expected):
+        if node.name not in struct_templates:
+            return
+        tmpl = struct_templates[node.name]
+        tps = _split_type_args(
+            tmpl.name.split("<", 1)[1].split(">", 1)[0])
+        subst: dict = {}
+        for (_f, ft), arg in zip(tmpl.fields, node.values):
+            _gen_match(ft, syntactic_type(arg), tps, subst,
+                       node, filename, struct_clones)
+        missing = [t for t in tps if t not in subst]
+        if missing and expected:
+            _gen_match(node.name + "<" + ",".join(tps) + ">", expected,
+                       tps, subst, node, filename, struct_clones)
+            missing = [t for t in tps if t not in subst]
+        if missing:
+            deferred.append(("struct", node, node.name, missing))
+            return
+        node.name = instantiate_struct(
+            node.name, [subst[t] for t in tps], node)
+        changed[0] = True
+
+    def param_anns_for(node):
+        if node.func.startswith(".") and node.args:
+            owner = syntactic_type(node.args[0])
+            key = owner + node.func
+            if key in fn_params:
+                return fn_params[key]
+            if key in templates:
+                return [pa for _, pa in templates[key].params]
+            return []
+        if node.func in fn_params:
+            return fn_params[node.func]
+        if node.func in templates:
+            return [pa for _, pa in templates[node.func].params]
+        return []
+
+    def walk_node(node, expected="", cur_ret=""):
+        if isinstance(node, Assign):
+            exp = node.annotation or var_ann.get(node.name, "")
+            if exp:
+                exp = normalize_ann(exp, node)
+            walk_node(node.value, exp, cur_ret)
+            if node.annotation:
+                ann = normalize_ann(node.annotation, node)
+                if ann in struct_templates and \
+                        isinstance(node.value, StructLit) and \
+                        node.value.name.startswith(ann + "__"):
+                    ann = node.value.name
+                if ann != node.annotation:
+                    node.annotation = ann
+                    changed[0] = True
+                var_ann[node.name] = ann
+            return
+        if isinstance(node, Return):
+            if node.value is not None:
+                walk_node(node.value, cur_ret, cur_ret)
+            return
+        if isinstance(node, Call):
+            anns = param_anns_for(node)
+            for i, arg in enumerate(node.args):
+                pann = anns[i] if i < len(anns) else ""
+                walk_node(arg, pann if pann and _gen_resolved(pann)
+                          else "", cur_ret)
+            expand_call(node, expected)
+            return
+        if isinstance(node, StructLit):
+            fields = struct_fields.get(node.name, [])
+            for i, arg in enumerate(node.values):
+                ft = fields[i][1] if i < len(fields) else ""
+                walk_node(arg, ft if ft and _gen_resolved(ft) else "",
+                          cur_ret)
+            expand_structlit(node, expected)
+            return
+        if isinstance(node, ArrayLit):
+            elem_exp = _gen_elem(expected) if len(expected) >= 2 \
+                and expected[0] == "a" else ""
+            for e in node.elements:
+                walk_node(e, elem_exp, cur_ret)
+            return
+        if isinstance(node, MapLit):
+            val_exp = _gen_elem(expected) if len(expected) >= 2 \
+                and expected[0] in ("m", "n") else ""
+            for k in node.keys:
+                walk_node(k, "", cur_ret)
+            for v in node.values:
+                walk_node(v, val_exp, cur_ret)
+            return
+        if isinstance(node, BinOp):
+            walk_node(node.left, expected if node.op == "+" else "",
+                      cur_ret)
+            walk_node(node.right, expected if node.op == "+" else "",
+                      cur_ret)
+            return
+        for v in vars(node).values() if hasattr(node, "__dict__") else []:
+            if isinstance(v, Node):
+                walk_node(v, "", cur_ret)
+            elif isinstance(v, list):
+                for item in v:
+                    if isinstance(item, Node):
+                        walk_node(item, "", cur_ret)
+                    elif isinstance(item, tuple):
+                        for sub in item:
+                            if isinstance(sub, Node):
+                                walk_node(sub, "", cur_ret)
+
     for _round in range(64):
-        changed = False
+        changed[0] = False
+        deferred.clear()
         for stmt in list(program.body):
-            if isinstance(stmt, FuncDef) and "<" in stmt.name:
+            if is_template(stmt):
                 continue
-            # Scope-local syntactic types for this statement: its params
-            # and annotated locals win while scanning it (clones of the
-            # same template with different types must not pollute).
             if isinstance(stmt, FuncDef):
+                new_params = [(pn, normalize_ann(pa, stmt) if pa else pa)
+                              for pn, pa in stmt.params]
+                if new_params != stmt.params:
+                    stmt.params = new_params
+                    changed[0] = True
+                if stmt.return_annotation:
+                    rann = normalize_ann(stmt.return_annotation, stmt)
+                    if rann != stmt.return_annotation:
+                        stmt.return_annotation = rann
+                        changed[0] = True
                 for pn, pa in stmt.params:
                     if pa:
                         var_ann[pn] = pa
                 for sub in walk(stmt):
                     if isinstance(sub, Assign) and sub.annotation:
-                        var_ann[sub.name] = sub.annotation
-            for node in walk(stmt):
-                if not isinstance(node, Call) or node.func not in templates:
-                    continue
-                tmpl = templates[node.func]
-                tps = tmpl.name.split("<", 1)[1].rstrip(">").split(",")
-                if len(node.args) != len(tmpl.params):
-                    raise KshanaError(
-                        f"generic function '{node.func}' ko "
-                        f"{len(tmpl.params)} argument chahiye, "
-                        f"{len(node.args)} diye", node.line, node.col,
-                        filename)
-                subst: dict[str, str] = {}
-                for (_pn, pann), arg in zip(tmpl.params, node.args):
-                    _gen_match(pann, syntactic_type(arg), tps, subst,
-                               node, filename)
-                missing = [t for t in tps if t not in subst]
-                if missing:
-                    raise KshanaError(
-                        f"generic function '{node.func}' ka type parameter "
-                        f"{', '.join(missing)} infer nahi hua",
-                        node.line, node.col, filename,
-                        hint="Argument ko annotate karo (x:ai:=[...]) ya "
-                        "literal do, taaki type syntactic roop se mile.")
-                mangled = node.func + "__" + "_".join(
-                    TYPE_CODE.get(subst[t], subst[t]) for t in tps)
-                node.func = mangled
-                changed = True
-                if mangled not in clones:
-                    clone = _copy.deepcopy(tmpl)
-                    clone.name = mangled
-                    clone.params = [(pn, _gen_subst_type(pa, subst))
-                                    for pn, pa in tmpl.params]
-                    clone.return_annotation = _gen_subst_type(
-                        tmpl.return_annotation, subst)
-                    for sub in walk(clone):
-                        if isinstance(sub, Assign) and sub.annotation:
-                            sub.annotation = _gen_subst_type(
-                                sub.annotation, subst)
-                    clone.return_type = "unknown"
-                    clone.param_types = []
-                    clones[mangled] = clone
-                    program.body.append(clone)
-                    if clone.return_annotation:
-                        fn_ret[mangled] = clone.return_annotation
-        if not changed:
+                        var_ann[sub.name] = normalize_ann(
+                            sub.annotation, sub)
+                for sub in stmt.body:
+                    walk_node(sub, "", stmt.return_annotation or "")
+            elif isinstance(stmt, StructDef):
+                if not stmt.name.startswith("%"):
+                    new_fields = [
+                        (f, normalize_ann(ft, stmt)
+                         if not f.startswith("+") else ft)
+                        for f, ft in stmt.fields]
+                    if new_fields != stmt.fields:
+                        stmt.fields = new_fields
+                        changed[0] = True
+                        struct_fields[stmt.name.split(":", 1)[0]] = \
+                            new_fields
+            else:
+                walk_node(stmt)
+        if not changed[0]:
             break
-    program.body = [s for s in program.body
-                    if not (isinstance(s, FuncDef) and "<" in s.name)]
+    if deferred:
+        kind, node, base, missing = deferred[0]
+        if kind == "struct":
+            raise KshanaError(
+                f"generic struct '{base}' ka type parameter "
+                f"{', '.join(missing)} infer nahi hua",
+                node.line, node.col, filename,
+                hint=f"Field value annotate karo ya type likho, "
+                     f"jaise x:{base}<i>:={base}{{...}}.")
+        raise KshanaError(
+            f"generic function '{base}' ka type parameter "
+            f"{', '.join(missing)} infer nahi hua",
+            node.line, node.col, filename,
+            hint="Argument ko annotate karo (x:ai:=[...]), literal do, "
+                 "ya expected type do (xs:as:=f()).")
+    # Bare generic-struct annotation with no instantiation context.
+    for stmt in program.body:
+        if is_template(stmt):
+            continue
+        anns = []
+        if isinstance(stmt, FuncDef):
+            anns = [pa for _, pa in stmt.params if pa]
+            if stmt.return_annotation:
+                anns.append(stmt.return_annotation)
+        for node in walk(stmt):
+            if isinstance(node, Assign) and node.annotation:
+                anns.append(node.annotation)
+        for ann in anns:
+            if ann in struct_templates:
+                raise KshanaError(
+                    f"generic struct '{ann}' ka type parameter "
+                    "infer nahi hua", stmt.line, stmt.col, filename,
+                    hint=f"Type likho, jaise {ann}<i> ya {ann}<s>.")
+    program.body = [s for s in program.body if not is_template(s)]
     return program
+
 
 def analyze(source: str, filename: str):
     program = _expand_generics(load_program(source, filename), filename)
@@ -7576,9 +8787,11 @@ def canonical_violations(source: str, filename: str,
 # Driver / CLI
 # --------------------------------------------------------------------------
 def compile_to_c(source: str, filename: str, debug: bool = False,
-                 fast: bool = False) -> str:
+                 fast: bool = False, prof: bool = False,
+                 cov: bool = False) -> str:
     program, analyzer = analyze(source, filename)
-    return CodeGen(program, analyzer, debug=debug, fast=fast).generate()
+    return CodeGen(program, analyzer, debug=debug, fast=fast,
+                   prof=prof, cov=cov).generate()
 
 
 def default_cc() -> str:
@@ -7684,11 +8897,13 @@ def _cc_run(cc: str, args) -> None:
 def build(source_path: Path, output: Optional[Path] = None,
           keep_c: bool = False, cc: Optional[str] = None,
           use_cache: bool = True, debug: bool = False,
-          fast: bool = False) -> Path:
+          fast: bool = False, prof: bool = False,
+          cov: bool = False) -> Path:
     cc = cc or default_cc()
     flags = CC_FLAGS_FAST if fast else CC_FLAGS
     source = _read_source(source_path)
-    c_code = compile_to_c(source, str(source_path), debug=debug, fast=fast)
+    c_code = compile_to_c(source, str(source_path), debug=debug, fast=fast,
+                          prof=prof, cov=cov)
     output = output or source_path.with_suffix("")
     if str(output) == str(source_path):
         output = source_path.with_name(source_path.name + ".out")
@@ -7925,6 +9140,29 @@ LSP_BUILTIN_DOCS = [
     ('futdone', 'futdone(f):b — future finished? (peek, does not consume)'),
     ('futall', 'futall(fs:aui):ai — await all futures in order'),
     ('futrace', 'futrace(fs:aui):i — await first future to finish'),
+    ('futs', 'futs(f,arg):us — start $f(s):s on a thread, string future handle'),
+    ('awaits', 'awaits(f):s — join string future, result (consumes it)'),
+    ('awaitts', 'awaitts(f,ms):as — timed await ["1",value]/["0",""]'),
+    ('futsall', 'futsall(fs:aus):as — await all string futures in order'),
+    ('futsrace', 'futsrace(fs:aus):s — await first string future to finish'),
+    ('assert', 'assert(cond):b — R112 error if false (catchable, test framework)'),
+    ('assertm', 'assertm(cond,msg):b — assert with message'),
+    ('hreq', 'hreq(method,url,body,headers:as):s — generic HTTP request via curl'),
+    ('tlslisten', 'tlslisten(port,cert,key):i — TLS server handle (PEM files), -1+tlserr()'),
+    ('tlsaccept', 'tlsaccept(srv):i — accept TLS client (blocks), handle or -1'),
+    ('tlsacceptt', 'tlsacceptt(srv,ms):i — accept TLS client with timeout'),
+    ('tlsconnect', 'tlsconnect(host,port):i — TLS connect (no cert verify), handle or -1'),
+    ('tlsconnectv', 'tlsconnectv(host,port):i — TLS connect with CA+hostname verify'),
+    ('tlssend', 'tlssend(h,data):i — send over TLS, bytes or -1'),
+    ('tlsrecv', 'tlsrecv(h,max):s — receive over TLS, "" on close/error'),
+    ('tlsclose', 'tlsclose(h):b — close TLS handle'),
+    ('tlsport', 'tlsport(h):i — bound local port of TLS server'),
+    ('tlserr', 'tlserr():s — last TLS error, "" when ok'),
+    ('sqlopen', 'sqlopen(path):i — open SQLite db (":memory:" ok), -1+sqlerr()'),
+    ('sqlexec', 'sqlexec(db,sql):b — execute SQL statement(s)'),
+    ('sqlquery', 'sqlquery(db,sql):as — rows, columns tab-joined'),
+    ('sqlclose', 'sqlclose(db):b — close SQLite db'),
+    ('sqlerr', 'sqlerr():s — last SQLite error, "" when ok'),
 ]
 
 # --------------------------------------------------------------------------
@@ -7942,6 +9180,7 @@ LSP_KEYWORDS = [
     ("af", "af — array of float"), ("as", "as — array of string"),
     ("ab", "ab — array of bool"),
     ("ui", "ui — future of int (fut/await); aui = array of futures"),
+    ("us", "us — future of string (futs/awaits); aus = array of string futures"),
 ]
 LSP_SNIPPETS = [
     ("$fn", "$${1:name}(${2:args}){\n\t$0\n}"),
@@ -9045,6 +10284,100 @@ def pkg_remove(name: str) -> int:
     return 0
 
 
+def run_tests(path: str, json_out: bool = False) -> int:
+    """kshana test [file|dir]: discover *_test.ksh / test_*.ksh files,
+    run each $test_*() function in isolation (try/catch per test, assert
+    failures are caught), print PASS/FAIL per test + summary. A file with
+    no $test_* functions runs as-is (top-level asserts). Exit 0 = all pass.
+    """
+    import re as _re
+    root = Path(path or ".")
+    if root.is_file():
+        files = [root]
+    elif root.is_dir():
+        files = sorted(
+            f for f in list(root.rglob("*_test.ksh"))
+            + list(root.rglob("test_*.ksh"))
+            if ".git" not in f.parts)
+    else:
+        _emit_error(KshanaError(f"file nahi mili: {root}",
+                                filename=str(root)), json_out)
+        return 1
+    passed = failed = 0
+    results = []
+    for f in files:
+        source = _read_source(f)
+        names = _re.findall(r"^\$(test_\w+)\s*\(", source, _re.M)
+        if names:
+            wrapper = source + "\n" + "\n".join(
+                f'??{{{n}();!"PASS {n}"}}:{{!"FAIL {n}: "+ex()}}'
+                for n in names) + "\n"
+        else:
+            wrapper = source
+            names = [f.name]
+        tmp = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                    "w", suffix=".ksh", dir=str(f.parent),
+                    prefix=".kshana-test-", delete=False,
+                    encoding="utf-8") as fh:
+                fh.write(wrapper)
+                tmp = Path(fh.name)
+            with tempfile.TemporaryDirectory(prefix="kshana-test-") as td:
+                binary = build(tmp, Path(td) / "program")
+                result = subprocess.run([str(binary)], capture_output=True,
+                                        text=True, timeout=120)
+            seen = {}
+            for line in result.stdout.splitlines():
+                if line.startswith("PASS "):
+                    seen[line[5:].strip()] = (True, "")
+                elif line.startswith("FAIL "):
+                    rest = line[5:]
+                    seen[rest.split(":")[0].strip()] = (False, rest)
+            for n in names:
+                if names == [f.name] and not _re.search(
+                        r"^\$test_\w+\s*\(", source, _re.M):
+                    ok = result.returncode == 0
+                    detail = "" if ok else (result.stderr.strip()
+                                             or result.stdout.strip())
+                elif n in seen:
+                    ok, detail = seen[n]
+                else:
+                    ok = False
+                    detail = (f"{n}: no result (exit {result.returncode}) "
+                              + result.stderr.strip())
+                results.append({"file": str(f), "test": n, "ok": ok,
+                                "detail": detail})
+                if ok:
+                    passed += 1
+                else:
+                    failed += 1
+                if not json_out:
+                    print(f"{f}: {'PASS' if ok else 'FAIL'} {n}"
+                          + ("" if ok else f" -- {detail}"))
+        except KshanaError as exc:
+            failed += len(names)
+            for n in names:
+                results.append({"file": str(f), "test": n, "ok": False,
+                                "detail": str(exc)})
+                if not json_out:
+                    print(f"{f}: FAIL {n} -- {exc}")
+        except subprocess.TimeoutExpired:
+            failed += len(names)
+            if not json_out:
+                print(f"{f}: FAIL timeout (120s)")
+        finally:
+            if tmp is not None and tmp.exists():
+                tmp.unlink()
+    if json_out:
+        print(json.dumps({"ok": failed == 0 and passed > 0,
+                          "passed": passed, "failed": failed,
+                          "results": results}, ensure_ascii=False))
+    else:
+        print(f"test: {passed} passed, {failed} failed")
+    return 0 if failed == 0 and passed > 0 else 1
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         prog="kshana",
@@ -9065,6 +10398,10 @@ def main(argv=None) -> int:
     parser.add_argument("--fast", action="store_true",
                         help="fast mode: inline/tail-call allowed, stack "
                              "trace approximate (default: exact trace)")
+    parser.add_argument("--prof", action="store_true",
+                        help="profiling: function calls/time report (stderr)")
+    parser.add_argument("--coverage", action="store_true",
+                        help="coverage: statement-line hit report (stderr)")
     parser.add_argument("--break", dest="breaks", action="append",
                         default=[], metavar="LINE|FN",
                         help="interactive debugger breakpoint (run/debug)")
@@ -9078,12 +10415,14 @@ def main(argv=None) -> int:
                             ("emit-c", "generated C code dikhao"),
                             ("fmt", "canonical symbol form mein badlo"),
                             ("repl", "interactive line-by-line REPL"),
+                            ("test", "test framework: *_test.ksh discovery, $test_*() + assert"),
+                            ("prof", "profile: function calls/time (+ --coverage lines)"),
                             ("install", "package install karo (user/repo[@^1.2.0][#branch])"),
                             ("update", "installed packages update karo"),
                             ("list", "installed packages dikhao"),
                             ("remove", "package hatao")]:
         p = sub.add_parser(name, help=help_text)
-        p.add_argument("file", nargs="?" if name in ("repl", "list", "install", "update", "lsp") else None,
+        p.add_argument("file", nargs="?" if name in ("repl", "list", "install", "update", "lsp", "test") else None,
                        help=".ksh source file / package spec")
         p.add_argument("--json-errors", action="store_true", default=argparse.SUPPRESS,
                        help="errors JSON mein do")
@@ -9097,6 +10436,11 @@ def main(argv=None) -> int:
                        help="debug trace on karo")
         p.add_argument("--fast", action="store_true", default=argparse.SUPPRESS,
                        help="fast mode (approximate stack trace)")
+        p.add_argument("--prof", action="store_true", default=argparse.SUPPRESS,
+                       help="profiling report (stderr)")
+        p.add_argument("--coverage", action="store_true",
+                       default=argparse.SUPPRESS,
+                       help="coverage report (stderr)")
         p.add_argument("--break", dest="breaks", action="append",
                        default=argparse.SUPPRESS, metavar="LINE|FN",
                        help="debugger breakpoint line/function")
@@ -9105,13 +10449,13 @@ def main(argv=None) -> int:
             p.add_argument("--keep-c", action="store_true", help="generated .c file rakho")
             p.add_argument("--json", action="store_true",
                            help='structured output: {"ok":true,"binary":...}')
-        if name in ("run", "debug"):
+        if name in ("run", "debug", "test"):
             p.add_argument("--json", action="store_true",
                            help='structured output: {"ok":..,"exit_code":..,"stdout":..,"stderr":..}')
         if name == "check":
             p.add_argument("--json", action="store_true",
                            help='structured output: {"ok":true} ya error JSON')
-        if name in ("build", "run", "debug"):
+        if name in ("build", "run", "debug", "prof", "test"):
             p.add_argument("--cc", default=None,
                            help="C compiler (default: $CC, else first of cc/gcc/clang)")
             p.add_argument("--no-cache", action="store_true",
@@ -9158,6 +10502,12 @@ def main(argv=None) -> int:
         args.debug = True
         if args.command == "debug":
             args.command = "run"
+    if args.command == "test":
+        return run_tests(args.file or ".",
+                         json_out=getattr(args, "json", False))
+    if args.command == "prof":
+        args.command = "run"
+        args.prof = True
     if args.command == "list":
         return pkg_list()
     if args.command == "install":
@@ -9218,13 +10568,17 @@ def main(argv=None) -> int:
         elif args.command == "emit-c":
             print(compile_to_c(source, str(source_path),
                                debug=getattr(args, "debug", False),
-                               fast=getattr(args, "fast", False)), end="")
+                               fast=getattr(args, "fast", False),
+                               prof=getattr(args, "prof", False),
+                               cov=getattr(args, "coverage", False)), end="")
         elif args.command == "build":
             out = build(source_path, Path(args.output) if args.output else None,
                         keep_c=args.keep_c, cc=args.cc,
                         use_cache=not args.no_cache,
                         debug=getattr(args, "debug", False),
-                        fast=getattr(args, "fast", False))
+                        fast=getattr(args, "fast", False),
+                        prof=getattr(args, "prof", False),
+                        cov=getattr(args, "coverage", False))
             if getattr(args, "json", False):
                 print(json.dumps({"ok": True, "binary": str(out)}))
             else:
@@ -9234,7 +10588,9 @@ def main(argv=None) -> int:
                 binary = build(source_path, Path(td) / "program", cc=args.cc,
                            use_cache=not args.no_cache,
                            debug=getattr(args, "debug", False),
-                           fast=getattr(args, "fast", False))
+                           fast=getattr(args, "fast", False),
+                           prof=getattr(args, "prof", False),
+                           cov=getattr(args, "coverage", False))
                 run_env = None
                 if interactive:
                     run_env = dict(os.environ, KSHANA_DBG="1")

@@ -250,4 +250,22 @@ h1,h2,h3{color:#16213e}
 <p>both compilers; inference is syntactic and its failure mode is an</p>
 <p>actionable error (&quot;annotate the argument&quot;), not a guess. LSP rename/</p>
 <p>references are document-local and skip strings/comments. Full</p>
-<p>semantics: SPEC.md section 15.</p></body></html>
+<p>semantics: SPEC.md section 15.</p>
+<h2>v6.8 additions (generics complete, string futures, TLS, SQLite, test, prof)</h2>
+<p>Agent-facing summary: generics now infer from expected-type context</p>
+<p>(<code>xs:as:=empty()</code>), support generic methods (<code>$Point.pick&lt;T&gt;</code>) and</p>
+<p>generic structs (<code>%Box&lt;T&gt;{v:T}</code>, <code>Box{42}</code>, <code>Box&lt;s&gt;</code>, <code>aBox&lt;i&gt;</code>,</p>
+<p>clone methods) — still one spelling, monomorphized identically in</p>
+<p>both compilers, inference failure is an actionable annotate error.</p>
+<p>String futures (<code>us</code>/<code>aus</code>, <code>futs/awaits/futsall</code>) mirror the int</p>
+<p>futures agents already know and make parallel HTTP a three-liner</p>
+<p>(<code>examples/async_http.ksh</code>); <code>hreq</code> covers any method/headers. TLS</p>
+<p>and SQLite are error-as-value with <code>tlserr()</code>/<code>sqlerr()</code>, loaded via</p>
+<p>dlopen so generated C never gains a link dependency and a missing</p>
+<p>library degrades to -1, not a build failure; <code>tlsconnect</code> skips cert</p>
+<p>verification (dev), <code>tlsconnectv</code> verifies CA + hostname — agents</p>
+<p>must pick deliberately. SQLite has no parameter binding: escape</p>
+<p>values. <code>assert</code>/<code>assertm</code> + <code>kshana test</code> discovery give agents a</p>
+<p>verify loop inside the language; <code>kshana prof</code>/<code>--coverage</code> report</p>
+<p>calls+inclusive ms and statement-line coverage on stderr. Full</p>
+<p>semantics: SPEC.md section 16.</p></body></html>

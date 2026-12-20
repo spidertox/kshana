@@ -5,7 +5,7 @@
 &"analyze.ksh"
 &"codegen.ksh"
 &"fmtlib.ksh"
-VERSION:s:="6.7.0"
+VERSION:s:="6.8.0"
 clifile:s:=""
 jsonerr:b:=false
 $classify(msg:s):as{
@@ -1319,9 +1319,9 @@ lspsline:ai:=[]
 lspscol:ai:=[]
 lspsdetail:as:=[]
 lspkw:as:=["true","false","pi","tau","eu","i","f","s","b","v","ai","af","as","ab","ui"]
-lspkwdoc:as:=["true — boolean literal","false — boolean literal","pi:f — 3.141592653589793","tau:f — 6.283185307179586","eu:f — 2.718281828459045 (Euler)","i — int type","f — float type","s — string type","b — bool type","v — void type","ai — array of int (recursive: aai, aaPoint, ...)","af — array of float","as — array of string","ab — array of bool","ui — future of int (fut/await); aui = array of futures"]
-lspbname:as:=["abs","min","max","sqrt","pow","floor","ceil","sort","rev","sum","pop","sp","jn","rd","rdi","rdf","eof","ti","tf","ts","len","push","fr","fw","fa","fx","fe","up","lo","tr","has","rep","pre","suf","map","flt","red","idx","args","err","ord","chr","alp","dig","aln","spc","sys","pid","cwd","env","js","jget","jnum","jarr","jkeys","jesc","jobj","hget","hpost","hcode","now","today","date","clock","rnd","rndi","seed","rxm","rxf","rxr","sh","shc","ls","mkd","rm","cp","mv","isd","base","dir","ext","sin","cos","tan","asin","acos","atan","atan2","log","log10","exp","sinh","cosh","tanh","hypot","sgn","clamp","padl","padr","rpt","rvs","cap","ttl","cnt","fsz","fmtm","apth","home","tmpd","exe","slp","hgeth","hposth","hhead","sha256","md5","b64e","b64d","hex","unhex","uuid","thr","ex","spn","join","nproc","rln","tty","out","mhas","mdel","mkeys","mget","lnew","lock","unlock","ltry","chnew","chsend","chrecv","chsendt","chrecvt","chclose","ok","bad","trace","rdb","chnews","chsends","chrecvs","chsendts","chrecvts","hush","tcplisten","tcpaccept","tcpacceptt","tcpconnect","tcpsend","tcprecv","tcpclose","tcpport","tcperr","ulen","uat","ucode","uchr","uslice","uvalid","fut","await","awaitt","futdone","futall","futrace"]
-lspbdoc:as:=["abs(x) — absolute value","min(a,b) — smaller value","max(a,b) — larger value","sqrt(x):f — square root","pow(a,b):f — a raised to b","floor(x):f — round down","ceil(x):f — round up","sort(a) — sort ai/af/as/ab in place, returns a","rev(a) — reverse array in place, returns a","sum(a) — sum of numeric array","pop(a) — remove and return last element","sp(s,sep):as — split string (sep \"\" = chars... note: empty sep does not split)","jn(a,sep):s — join string array","rd():s — read one stdin line (loads all stdin)","rdi():i — read int from stdin","rdf():f — read float from stdin","eof():b — stdin exhausted?","ti(x):i — to int","tf(x):f — to float","ts(x):s — to string","len(a):i — length (canonical: |a|)","push(a,v) — append (canonical: a<<v)","fr(path):s — read file, \"\"+fe() on error","fw(path,s):b — write file","fa(path,s):b — append to file","fx(path):b — file exists?","fe():s — last I/O error message, \"\" if ok","up(s):s — uppercase","lo(s):s — lowercase","tr(s):s — trim whitespace","has(s,sub):b — contains substring","rep(s,old,new):s — replace all","pre(s,p):b — starts with prefix","suf(s,p):b — ends with suffix","map(a,f) — apply $f to each element","flt(a,f) — keep elements where $f(x) is true","red(a,f,init) — fold/reduce","idx(a,v):i — index of v or -1 (also idx(as,s) substring search in strings via has)","args():as — command-line arguments after --","err(s) — print to stderr","ord(s[,i]):i — byte code at i","chr(n):s — one-char string from code","alp(c):b — is letter/underscore","dig(c):b — is digit","aln(c):b — is alphanumeric","spc(c):b — is whitespace","sys(cmd):i — run shell command, exit code","pid():i — process id","cwd():s — current directory","env(name):s — environment variable","js(s):b — is valid JSON?","jget(json,path):s — value at dotted path a.b.0.c","jnum(json,path):f — numeric value at path","jarr(json,path):as — array elements as strings","jkeys(json[,path]):as — object keys","jesc(s):s — JSON-escape string contents","jobj(keys:as,vals:as):s — build JSON object","hget(url):s — HTTP GET via curl","hpost(url,body):s — HTTP POST via curl","hcode(url):i — HTTP status code","now():i — unix time seconds","today():s — YYYY-MM-DD","date(fmt):s — strftime format","clock():f — monotonic seconds","rnd():f — random [0,1)","rndi(lo,hi):i — random int inclusive","seed(n) — seed RNG (deterministic)","rxm(s,pat):b — POSIX regex match","rxf(s,pat):s — first regex match or \"\"","rxr(s,pat,repl):s — regex replace (& = match)","sh(cmd):s — shell capture stdout","shc(cmd):i — shell exit code","ls(dir):as — sorted directory entries","mkd(path):b — mkdir -p","rm(path):b — remove file/empty dir","cp(src,dst):b — copy file","mv(src,dst):b — move/rename","isd(path):b — is directory?","base(path):s — basename","dir(path):s — dirname","ext(path):s — extension without dot","sin(x):f — sine (radians)","cos(x):f — cosine","tan(x):f — tangent","asin(x):f — arc sine","acos(x):f — arc cosine","atan(x):f — arc tangent","atan2(y,x):f — atan2","log(x):f — natural log","log10(x):f — log base 10","exp(x):f — e^x","sinh(x):f — hyperbolic sine","cosh(x):f — hyperbolic cosine","tanh(x):f — hyperbolic tangent","hypot(a,b):f — sqrt(a*a+b*b)","sgn(x):i — sign -1/0/1","clamp(x,lo,hi) — clamp to range","padl(s,n,c):s — left-pad to width n","padr(s,n,c):s — right-pad to width n","rpt(s,n):s — repeat string","rvs(s):s — reverse string","cap(s):s — capitalize","ttl(s):s — title case","cnt(s,sub):i — count occurrences","fsz(path):i — file size, -1 on error","fmtm(path):i — file mtime, -1 on error","apth(path):s — absolute/canonical path","home():s — home directory","tmpd():s — temp directory","exe():s — argv[0]","slp(ms) — sleep milliseconds","hgeth(url,headers:as):s — GET with headers","hposth(url,body,headers:as):s — POST with headers","hhead(url):s — HEAD response headers","sha256(s):s — hex digest","md5(s):s — hex digest","b64e(s):s — base64 encode","b64d(s):s — base64 decode","hex(s):s — hex encode","unhex(s):s — hex decode","uuid():s — random UUID v4","thr(msg) — throw, catch with ??{ }:{ }","ex():s — caught exception message","spn(f,arg):i — spawn thread running $f(i):i, returns handle","join(h):i — join thread, result","nproc():i — CPU count","rln():s — read one line interactively (fe()==\"eof\" at EOF)","tty():b — stdin is a terminal?","out(s) — print without newline, flushed","mhas(m,k):b — map has key","mdel(m,k):b — delete map key","mkeys(m):as — map keys","mget(m,k,default) — map value or default","lnew():i — new errorcheck mutex lock handle","lock(h) — acquire lock (R106 on misuse)","unlock(h) — release lock","ltry(h):b — try acquire, false if held","chnew(cap):i — new int channel (0=rendezvous)","chsend(ch,v) — send (blocks; R107 if closed)","chrecv(ch):i — receive (blocks)","chsendt(ch,v,ms):b — timed send","chrecvt(ch,ms):ai — timed receive [ok,value]","chclose(ch) — close channel","ok(v) — Result success value","bad(msg) — Result error value (needs expected r<T> type)","trace():s — last error stack trace / current stack","rdb(n):s — read exactly n bytes from stdin (fe()==\"eof\" if short)","chnews(cap):i — new string channel (0=rendezvous)","chsends(ch,s) — send string (blocks; R107 closed, R111 wrong kind)","chrecvs(ch):s — receive string (blocks)","chsendts(ch,s,ms):b — timed string send","chrecvts(ch,ms):as — timed string receive [\"1\",value]/[\"0\",\"\"]","hush(b):b — dry-run mode: suppress !/out/err, side-effect builtins no-op; returns previous","tcplisten(port):i — TCP listen socket fd, -1+tcperr() on error (port 0 = ephemeral)","tcpaccept(srv):i — accept one client (blocks), fd or -1","tcpacceptt(srv,ms):i — accept with timeout, -1 + tcperr()==\"timeout\"","tcpconnect(host,port):i — connect to host:port, fd or -1+tcperr()","tcpsend(fd,data):i — send all bytes, count or -1","tcprecv(fd,max):s — receive up to max bytes, \"\" on close/error","tcpclose(fd):b — close socket","tcpport(fd):i — bound local port (after tcplisten(0))","tcperr():s — last socket error, \"\" when ok","ulen(s):i — UTF-8 codepoint count (not bytes)","uat(s,i):s — codepoint string at index i (negative from end), \"\" out of range","ucode(s,i):i — codepoint value at index i, -1 out of range","uchr(cp):s — one-codepoint UTF-8 string, \"\" if invalid","uslice(s,lo,hi):s — codepoint slice [lo,hi), clamped","uvalid(s):b — strict UTF-8 validity","fut(f,arg):ui — start $f(i):i on a thread, future handle","await(f):i — join future, result (consumes it)","awaitt(f,ms):ai — timed await [1,value]/[0,0]","futdone(f):b — future finished? (peek, does not consume)","futall(fs:aui):ai — await all futures in order","futrace(fs:aui):i — await first future to finish"]
+lspkwdoc:as:=["true — boolean literal","false — boolean literal","pi:f — 3.141592653589793","tau:f — 6.283185307179586","eu:f — 2.718281828459045 (Euler)","i — int type","f — float type","s — string type","b — bool type","v — void type","ai — array of int (recursive: aai, aaPoint, ...)","af — array of float","as — array of string","ab — array of bool","ui — future of int (fut/await); aui = array of futures","us — future of string (futs/awaits); aus = array of string futures"]
+lspbname:as:=["abs","min","max","sqrt","pow","floor","ceil","sort","rev","sum","pop","sp","jn","rd","rdi","rdf","eof","ti","tf","ts","len","push","fr","fw","fa","fx","fe","up","lo","tr","has","rep","pre","suf","map","flt","red","idx","args","err","ord","chr","alp","dig","aln","spc","sys","pid","cwd","env","js","jget","jnum","jarr","jkeys","jesc","jobj","hget","hpost","hcode","now","today","date","clock","rnd","rndi","seed","rxm","rxf","rxr","sh","shc","ls","mkd","rm","cp","mv","isd","base","dir","ext","sin","cos","tan","asin","acos","atan","atan2","log","log10","exp","sinh","cosh","tanh","hypot","sgn","clamp","padl","padr","rpt","rvs","cap","ttl","cnt","fsz","fmtm","apth","home","tmpd","exe","slp","hgeth","hposth","hhead","sha256","md5","b64e","b64d","hex","unhex","uuid","thr","ex","spn","join","nproc","rln","tty","out","mhas","mdel","mkeys","mget","lnew","lock","unlock","ltry","chnew","chsend","chrecv","chsendt","chrecvt","chclose","ok","bad","trace","rdb","chnews","chsends","chrecvs","chsendts","chrecvts","hush","tcplisten","tcpaccept","tcpacceptt","tcpconnect","tcpsend","tcprecv","tcpclose","tcpport","tcperr","ulen","uat","ucode","uchr","uslice","uvalid","fut","await","awaitt","futdone","futall","futrace","futs","awaits","awaitts","futsall","futsrace","assert","assertm","hreq","tlslisten","tlsaccept","tlsacceptt","tlsconnect","tlsconnectv","tlssend","tlsrecv","tlsclose","tlsport","tlserr","sqlopen","sqlexec","sqlquery","sqlclose","sqlerr"]
+lspbdoc:as:=["abs(x) — absolute value","min(a,b) — smaller value","max(a,b) — larger value","sqrt(x):f — square root","pow(a,b):f — a raised to b","floor(x):f — round down","ceil(x):f — round up","sort(a) — sort ai/af/as/ab in place, returns a","rev(a) — reverse array in place, returns a","sum(a) — sum of numeric array","pop(a) — remove and return last element","sp(s,sep):as — split string (sep \"\" = chars... note: empty sep does not split)","jn(a,sep):s — join string array","rd():s — read one stdin line (loads all stdin)","rdi():i — read int from stdin","rdf():f — read float from stdin","eof():b — stdin exhausted?","ti(x):i — to int","tf(x):f — to float","ts(x):s — to string","len(a):i — length (canonical: |a|)","push(a,v) — append (canonical: a<<v)","fr(path):s — read file, \"\"+fe() on error","fw(path,s):b — write file","fa(path,s):b — append to file","fx(path):b — file exists?","fe():s — last I/O error message, \"\" if ok","up(s):s — uppercase","lo(s):s — lowercase","tr(s):s — trim whitespace","has(s,sub):b — contains substring","rep(s,old,new):s — replace all","pre(s,p):b — starts with prefix","suf(s,p):b — ends with suffix","map(a,f) — apply $f to each element","flt(a,f) — keep elements where $f(x) is true","red(a,f,init) — fold/reduce","idx(a,v):i — index of v or -1 (also idx(as,s) substring search in strings via has)","args():as — command-line arguments after --","err(s) — print to stderr","ord(s[,i]):i — byte code at i","chr(n):s — one-char string from code","alp(c):b — is letter/underscore","dig(c):b — is digit","aln(c):b — is alphanumeric","spc(c):b — is whitespace","sys(cmd):i — run shell command, exit code","pid():i — process id","cwd():s — current directory","env(name):s — environment variable","js(s):b — is valid JSON?","jget(json,path):s — value at dotted path a.b.0.c","jnum(json,path):f — numeric value at path","jarr(json,path):as — array elements as strings","jkeys(json[,path]):as — object keys","jesc(s):s — JSON-escape string contents","jobj(keys:as,vals:as):s — build JSON object","hget(url):s — HTTP GET via curl","hpost(url,body):s — HTTP POST via curl","hcode(url):i — HTTP status code","now():i — unix time seconds","today():s — YYYY-MM-DD","date(fmt):s — strftime format","clock():f — monotonic seconds","rnd():f — random [0,1)","rndi(lo,hi):i — random int inclusive","seed(n) — seed RNG (deterministic)","rxm(s,pat):b — POSIX regex match","rxf(s,pat):s — first regex match or \"\"","rxr(s,pat,repl):s — regex replace (& = match)","sh(cmd):s — shell capture stdout","shc(cmd):i — shell exit code","ls(dir):as — sorted directory entries","mkd(path):b — mkdir -p","rm(path):b — remove file/empty dir","cp(src,dst):b — copy file","mv(src,dst):b — move/rename","isd(path):b — is directory?","base(path):s — basename","dir(path):s — dirname","ext(path):s — extension without dot","sin(x):f — sine (radians)","cos(x):f — cosine","tan(x):f — tangent","asin(x):f — arc sine","acos(x):f — arc cosine","atan(x):f — arc tangent","atan2(y,x):f — atan2","log(x):f — natural log","log10(x):f — log base 10","exp(x):f — e^x","sinh(x):f — hyperbolic sine","cosh(x):f — hyperbolic cosine","tanh(x):f — hyperbolic tangent","hypot(a,b):f — sqrt(a*a+b*b)","sgn(x):i — sign -1/0/1","clamp(x,lo,hi) — clamp to range","padl(s,n,c):s — left-pad to width n","padr(s,n,c):s — right-pad to width n","rpt(s,n):s — repeat string","rvs(s):s — reverse string","cap(s):s — capitalize","ttl(s):s — title case","cnt(s,sub):i — count occurrences","fsz(path):i — file size, -1 on error","fmtm(path):i — file mtime, -1 on error","apth(path):s — absolute/canonical path","home():s — home directory","tmpd():s — temp directory","exe():s — argv[0]","slp(ms) — sleep milliseconds","hgeth(url,headers:as):s — GET with headers","hposth(url,body,headers:as):s — POST with headers","hhead(url):s — HEAD response headers","sha256(s):s — hex digest","md5(s):s — hex digest","b64e(s):s — base64 encode","b64d(s):s — base64 decode","hex(s):s — hex encode","unhex(s):s — hex decode","uuid():s — random UUID v4","thr(msg) — throw, catch with ??{ }:{ }","ex():s — caught exception message","spn(f,arg):i — spawn thread running $f(i):i, returns handle","join(h):i — join thread, result","nproc():i — CPU count","rln():s — read one line interactively (fe()==\"eof\" at EOF)","tty():b — stdin is a terminal?","out(s) — print without newline, flushed","mhas(m,k):b — map has key","mdel(m,k):b — delete map key","mkeys(m):as — map keys","mget(m,k,default) — map value or default","lnew():i — new errorcheck mutex lock handle","lock(h) — acquire lock (R106 on misuse)","unlock(h) — release lock","ltry(h):b — try acquire, false if held","chnew(cap):i — new int channel (0=rendezvous)","chsend(ch,v) — send (blocks; R107 if closed)","chrecv(ch):i — receive (blocks)","chsendt(ch,v,ms):b — timed send","chrecvt(ch,ms):ai — timed receive [ok,value]","chclose(ch) — close channel","ok(v) — Result success value","bad(msg) — Result error value (needs expected r<T> type)","trace():s — last error stack trace / current stack","rdb(n):s — read exactly n bytes from stdin (fe()==\"eof\" if short)","chnews(cap):i — new string channel (0=rendezvous)","chsends(ch,s) — send string (blocks; R107 closed, R111 wrong kind)","chrecvs(ch):s — receive string (blocks)","chsendts(ch,s,ms):b — timed string send","chrecvts(ch,ms):as — timed string receive [\"1\",value]/[\"0\",\"\"]","hush(b):b — dry-run mode: suppress !/out/err, side-effect builtins no-op; returns previous","tcplisten(port):i — TCP listen socket fd, -1+tcperr() on error (port 0 = ephemeral)","tcpaccept(srv):i — accept one client (blocks), fd or -1","tcpacceptt(srv,ms):i — accept with timeout, -1 + tcperr()==\"timeout\"","tcpconnect(host,port):i — connect to host:port, fd or -1+tcperr()","tcpsend(fd,data):i — send all bytes, count or -1","tcprecv(fd,max):s — receive up to max bytes, \"\" on close/error","tcpclose(fd):b — close socket","tcpport(fd):i — bound local port (after tcplisten(0))","tcperr():s — last socket error, \"\" when ok","ulen(s):i — UTF-8 codepoint count (not bytes)","uat(s,i):s — codepoint string at index i (negative from end), \"\" out of range","ucode(s,i):i — codepoint value at index i, -1 out of range","uchr(cp):s — one-codepoint UTF-8 string, \"\" if invalid","uslice(s,lo,hi):s — codepoint slice [lo,hi), clamped","uvalid(s):b — strict UTF-8 validity","fut(f,arg):ui — start $f(i):i on a thread, future handle","await(f):i — join future, result (consumes it)","awaitt(f,ms):ai — timed await [1,value]/[0,0]","futdone(f):b — future finished? (peek, does not consume)","futall(fs:aui):ai — await all futures in order","futrace(fs:aui):i — await first future to finish","futs(f,arg):us — start $f(s):s on a thread, string future handle","awaits(f):s — join string future, result (consumes it)","awaitts(f,ms):as — timed await [\"1\",value]/[\"0\",\"\"]","futsall(fs:aus):as — await all string futures in order","futsrace(fs:aus):s — await first string future to finish","assert(cond):b — R112 error if false (catchable, test framework)","assertm(cond,msg):b — assert with message","hreq(method,url,body,headers:as):s — generic HTTP request via curl","tlslisten(port,cert,key):i — TLS server handle (PEM files), -1+tlserr()","tlsaccept(srv):i — accept TLS client (blocks), handle or -1","tlsacceptt(srv,ms):i — accept TLS client with timeout","tlsconnect(host,port):i — TLS connect (no cert verify), handle or -1","tlsconnectv(host,port):i — TLS connect with CA+hostname verify","tlssend(h,data):i — send over TLS, bytes or -1","tlsrecv(h,max):s — receive over TLS, \"\" on close/error","tlsclose(h):b — close TLS handle","tlsport(h):i — bound local port of TLS server","tlserr():s — last TLS error, \"\" when ok","sqlopen(path):i — open SQLite db (\":memory:\" ok), -1+sqlerr()","sqlexec(db,sql):b — execute SQL statement(s)","sqlquery(db,sql):as — rows, columns tab-joined","sqlclose(db):b — close SQLite db","sqlerr():s — last SQLite error, \"\" when ok"]
 lspsnip:as:=["$fn","?if","?else","@for","@each","~while","!print","^ret","%struct","%%iface","?=match","??try","&import","arr","maplit","result","method"]
 lspsnipins:as:=["$${1:name}(${2:args}){\n\t$0\n}","?${1:cond}{\n\t$0\n}","?${1:cond}{$2}:{$0}","@${1:i}:${2:1}..${3:10}{\n\t$0\n}","@${1:x}:${2:arr}{\n\t!$1$0\n}","~${1:cond}{\n\t$0\n}","!$0","^$0","%${1:Name}{\n\t${2:field}:${3:i}\n}","%%${1:Name}{\n\t${2:method}():${3:i}\n}","?=${1:x}{\n\t${2:1}{!$3}:{$0}\n}","??{\n\t$1\n}:{!ex()$0}","&\"${1:mod}.ksh\"","${1:a}:${2:ai}:=[$0]","${1:m}:${2:mi}:={\"${3:k}\":$0}","${1:r}:${2:ri}:=ok($0)","$${1:Type}.${2:method}():${3:i}{\n\t^self.$0\n}"]
 $lsp_send(body:s){
@@ -1772,8 +1772,108 @@ lsp_send("{\"jsonrpc\":\"2.0\",\"id\":"+idraw+",\"error\":{\"code\":-32601,\"mes
 }
 ^0
 }
+# ---- test framework (v6.8): kshana test [file|dir] -------------------------
+# Discovery: *_test.ksh / test_*.ksh recursively; each $test_*() runs in
+# a try/catch (assert failures caught), PASS/FAIL per test + summary.
+# A file with no $test_* functions runs as-is (top-level asserts).
+$testnames(src:s):as{
+names:as:=[]
+@line:sp(src,"\n"){
+t:=tr(line)
+?pre(t,"$test_"){
+nm:="";k:=1
+~k<|t|&&(aln(t[k])||t[k]=="_"){nm+=t[k];k+=1}
+?idx(names,nm)<0{names<<nm}
+}
+}
+^names
+}
+$discovertests(path:s,outv:as){
+@e:ls(path){
+full:=path+"/"+e
+?isd(full){
+?e!=".git"{discovertests(full,outv)}
+}:?(suf(e,"_test.ksh"))||(pre(e,"test_")&&suf(e,".ksh")){
+outv<<full
+}
+}
+}
+$runtests(path:s,jsonout:b):i{
+files:as:=[]
+?isd(path){
+discovertests(path,files)
+sort(files)
+}:?fx(path){
+files<<path
+}:{
+err("error[E901]: file nahi mili: "+path)
+^1
+}
+passed:=0;failed:=0
+results:as:=[]
+@f:files{
+src:=fr(f)
+names:=testnames(src)
+plain:=|names|==0
+wrapper:=src
+?plain{
+names:=[base(f)]
+}:{
+@nm:names{
+wrapper+="\n??{"+nm+"();!\"PASS "+nm+"\"}:{!\"FAIL "+nm+": \"+ex()}"
+}
+wrapper+="\n"
+}
+tmp:=dirname(f)+"/.kshana-test-"+ts(pid())+".ksh"
+fw(tmp,wrapper)
+outf:=tmp+".out";errf:=tmp+".err"
+selfexe:=exe()
+?fx(abspath(selfexe)){selfexe:=abspath(selfexe)}
+rc:=sys(shquote(selfexe)+" run "+shquote(tmp)+" >"+shquote(outf)+" 2>"+shquote(errf))
+outv:=fr(outf);errv:=fr(errf)
+rm(tmp);rm(outf);rm(errf)
+passnames:as:=[]
+failnames:as:=[]
+faildetails:as:=[]
+@line:sp(outv,"\n"){
+?pre(line,"PASS "){passnames<<tr(line[5:])}
+?pre(line,"FAIL "){
+rest:=line[5:]
+failnames<<tr(sp(rest,":")[0])
+faildetails<<rest
+}
+}
+@nm:names{
+okv:=false;detail:=""
+?plain{
+okv:=rc==0
+?!okv{detail:=tr(errv);?detail==""{detail:=tr(outv)}}
+}:?idx(passnames,nm)>=0{
+okv:=true
+}:?idx(failnames,nm)>=0{
+detail:=faildetails[idx(failnames,nm)]
+}:{
+detail:=nm+": no result (exit "+ts(rc)+") "+tr(errv)
+}
+?okv{passed+=1}:{failed+=1}
+oktxt:="false";?okv{oktxt:="true"}
+results<<"{\"file\":\""+jesc(f)+"\",\"test\":\""+jesc(nm)+"\",\"ok\":"+oktxt+",\"detail\":\""+jesc(detail)+"\"}"
+?!jsonout{
+?okv{!f+": PASS "+nm}:{!f+": FAIL "+nm+" -- "+detail}
+}
+}
+}
+?jsonout{
+oktxt:="false";?(failed==0)&&(passed>0){oktxt:="true"}
+!"{\"ok\":"+oktxt+",\"passed\":"+ts(passed)+",\"failed\":"+ts(failed)+",\"results\":["+jn(results,",")+"]}"
+}:{
+!"test: "+ts(passed)+" passed, "+ts(failed)+" failed"
+}
+?(failed==0)&&(passed>0){^0}
+^1
+}
 $main():i{
-*clifile,jsonerr,cgdebug,cgfast
+*clifile,jsonerr,cgdebug,cgfast,cgprof,cgcov
 a:=args()
 progargs:as:=[]
 cut:=idx(a,"--")
@@ -1783,7 +1883,7 @@ a:=a[0:cut]
 }
 cmd:="";file:="";output:="";cc:=""
 keepc:b:=false;nocache:b:=false;jsonout:b:=false;canonical:b:=false;strict:b:=false;writefmt:b:=false
-strictcanon:b:=false;debug:b:=false;fast:b:=false;force:b:=false;locked:b:=false;savepkg:b:=false;indexpath:s:=""
+strictcanon:b:=false;debug:b:=false;fast:b:=false;prof:b:=false;coverage:b:=false;force:b:=false;locked:b:=false;savepkg:b:=false;indexpath:s:=""
 breaks:as:=[];dbginteractive:b:=false
 k:=0
 ~k<|a|{
@@ -1796,6 +1896,8 @@ x:=a[k]
 "--strict-canonical"{strictcanon:=true}
 "--debug"{debug:=true}
 "--fast"{fast:=true}
+"--prof"{prof:=true}
+"--coverage"{coverage:=true}
 "--break"{k+=1;?k<|a|{breaks<<a[k]}}
 "--force"{force:=true}
 "--locked"{locked:=true}
@@ -1818,7 +1920,7 @@ x:=a[k]
 k+=1
 }
 ?cmd==""||cmd=="help"{
-err("usage: kshana [--json-errors] [--canonical] [--strict] [--strict-canonical] [--debug] [--fast] [--break <line|fn>] <build|run|debug|check|emit-c|fmt|repl|lsp|install|update|list|remove> [file.ksh] [options]")
+err("usage: kshana [--json-errors] [--canonical] [--strict] [--strict-canonical] [--debug] [--fast] [--prof] [--coverage] [--break <line|fn>] <build|run|debug|check|emit-c|fmt|repl|lsp|test|prof|install|update|list|remove> [file.ksh] [options]")
 err("KSHANA -- a programming language designed exclusively for AI coding agents")
 ?cmd=="help"{^0}
 ^2
@@ -1827,6 +1929,11 @@ err("KSHANA -- a programming language designed exclusively for AI coding agents"
 ?cmd=="lsp"{^runlsp()}
 ?cmd=="debug"{cmd:="run";debug:=true;dbginteractive:=true}
 ?|breaks|>0{debug:=true;dbginteractive:=true}
+?cmd=="test"{
+?file==""{file:="."}
+^runtests(file,jsonout)
+}
+?cmd=="prof"{cmd:="run";prof:=true}
 ?cmd=="list"{^pkglist()}
 ?cmd=="install"{
 ^pkginstall(file,force,indexpath,locked,savepkg)
@@ -1892,7 +1999,7 @@ formatted:=fmtprog(root)
 }
 ^0
 }
-cgdebug:=debug;cgfast:=fast
+cgdebug:=debug;cgfast:=fast;cgprof:=prof;cgcov:=coverage
 ccode:=gencode(root)
 ?cmd=="emit-c"{
 !ccode[0:|ccode|-1]

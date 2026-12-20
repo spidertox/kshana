@@ -68,9 +68,9 @@ warnhint:as:=[]
 a_uname:as:=[]
 a_ufn:ai:=[]
 a_cname:as:=[]
-bname:as:=["abs","min","max","sqrt","pow","floor","ceil","sort","rev","sum","pop","sp","jn","rd","rdi","rdf","eof","ti","tf","ts","len","push","fr","fw","fa","fx","fe","up","lo","tr","has","rep","pre","suf","map","flt","red","idx","args","err","ord","chr","alp","dig","aln","spc","sys","pid","cwd","env","js","jget","jnum","jarr","jkeys","jesc","jobj","hget","hpost","hcode","now","today","date","clock","rnd","rndi","seed","rxm","rxf","rxr","sh","shc","ls","mkd","rm","cp","mv","isd","base","dir","ext","sin","cos","tan","asin","acos","atan","atan2","log","log10","exp","sinh","cosh","tanh","hypot","sgn","clamp","padl","padr","rpt","rvs","cap","ttl","cnt","fsz","fmtm","apth","home","tmpd","exe","slp","hgeth","hposth","hhead","sha256","md5","b64e","b64d","hex","unhex","uuid","thr","ex","spn","join","nproc","rln","tty","out","mhas","mdel","mkeys","mget","lnew","lock","unlock","ltry","chnew","chsend","chrecv","chsendt","chrecvt","chclose","ok","bad","trace","rdb","chnews","chsends","chrecvs","chsendts","chrecvts","hush","tcplisten","tcpaccept","tcpacceptt","tcpconnect","tcpsend","tcprecv","tcpclose","tcpport","tcperr","ulen","uat","ucode","uchr","uslice","uvalid","fut","await","awaitt","futdone","futall","futrace"]
-bmin:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,1,1,1,1,1,1,1,0,0,1,1,2,2,2,1,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,1,1,2,1,3,3,3,2,1,1,1,2,1,1,1,0,0,0,1,2,3,1,1,1,1,1,1,1,0,1,0,2,1,0,0,0,1,2,2,1,3,0,1,1,1,1,2,1,3,2,1,1,1,0,1,1,2,1,3,2,1,1,1,2,2,2,2,1,1,0,1,2,2,1,3,1,2,1,2,1,1,1]
-bmax:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,2,1,1,1,1,1,1,0,0,1,1,2,2,2,2,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,1,1,2,1,3,3,3,2,1,1,1,2,1,1,1,0,0,0,1,2,3,1,1,1,1,1,1,1,0,1,0,2,1,0,0,0,1,2,2,1,3,0,1,1,1,1,2,1,3,2,1,1,1,0,1,1,2,1,3,2,1,1,1,2,2,2,2,1,1,0,1,2,2,1,3,1,2,1,2,1,1,1]
+bname:as:=["abs","min","max","sqrt","pow","floor","ceil","sort","rev","sum","pop","sp","jn","rd","rdi","rdf","eof","ti","tf","ts","len","push","fr","fw","fa","fx","fe","up","lo","tr","has","rep","pre","suf","map","flt","red","idx","args","err","ord","chr","alp","dig","aln","spc","sys","pid","cwd","env","js","jget","jnum","jarr","jkeys","jesc","jobj","hget","hpost","hcode","now","today","date","clock","rnd","rndi","seed","rxm","rxf","rxr","sh","shc","ls","mkd","rm","cp","mv","isd","base","dir","ext","sin","cos","tan","asin","acos","atan","atan2","log","log10","exp","sinh","cosh","tanh","hypot","sgn","clamp","padl","padr","rpt","rvs","cap","ttl","cnt","fsz","fmtm","apth","home","tmpd","exe","slp","hgeth","hposth","hhead","sha256","md5","b64e","b64d","hex","unhex","uuid","thr","ex","spn","join","nproc","rln","tty","out","mhas","mdel","mkeys","mget","lnew","lock","unlock","ltry","chnew","chsend","chrecv","chsendt","chrecvt","chclose","ok","bad","trace","rdb","chnews","chsends","chrecvs","chsendts","chrecvts","hush","tcplisten","tcpaccept","tcpacceptt","tcpconnect","tcpsend","tcprecv","tcpclose","tcpport","tcperr","ulen","uat","ucode","uchr","uslice","uvalid","fut","await","awaitt","futdone","futall","futrace","futs","awaits","awaitts","futsall","futsrace","assert","assertm","hreq","tlslisten","tlsaccept","tlsacceptt","tlsconnect","tlsconnectv","tlssend","tlsrecv","tlsclose","tlsport","tlserr","sqlopen","sqlexec","sqlquery","sqlclose","sqlerr"]
+bmin:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,1,1,1,1,1,1,1,0,0,1,1,2,2,2,1,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,1,1,2,1,3,3,3,2,1,1,1,2,1,1,1,0,0,0,1,2,3,1,1,1,1,1,1,1,0,1,0,2,1,0,0,0,1,2,2,1,3,0,1,1,1,1,2,1,3,2,1,1,1,0,1,1,2,1,3,2,1,1,1,2,2,2,2,1,1,0,1,2,2,1,3,1,2,1,2,1,1,1,2,1,2,1,1,1,2,4,3,1,2,2,2,2,2,1,1,0,1,2,2,1,0]
+bmax:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,2,1,1,1,1,1,1,0,0,1,1,2,2,2,2,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,1,1,2,1,3,3,3,2,1,1,1,2,1,1,1,0,0,0,1,2,3,1,1,1,1,1,1,1,0,1,0,2,1,0,0,0,1,2,2,1,3,0,1,1,1,1,2,1,3,2,1,1,1,0,1,1,2,1,3,2,1,1,1,2,2,2,2,1,1,0,1,2,2,1,3,1,2,1,2,1,1,1,2,1,2,1,1,1,2,4,3,1,2,2,2,2,2,1,1,0,1,2,2,1,0]
 
 # ---- chhote helpers -------------------------------------------------------
 $a_fail(msg:s,node:i,hint:s){
@@ -141,11 +141,11 @@ $a_ismap(t:s):b{^(|t|>=1)&&has(" m n "," "+t[0]+" ")&&a_validcomp(t)}
 $a_isimap(t:s):b{^(|t|>=1)&&(t[0]=="n")&&a_validcomp(t)}
 $a_keytype(t:s):s{?a_isimap(t){^"int"}^"string"}
 $a_isresult(t:s):b{^(|t|>=1)&&(t[0]=="r")&&a_validcomp(t)}
-$a_isfuture(t:s):b{^t=="ui"}
+$a_isfuture(t:s):b{^(t=="ui")||(t=="us")}
 $a_iscomp(t:s):b{^(a_isarray(t))||(a_ismap(t))}
 $a_elem(t:s):s{
 ?has(" ai mi ni ri ui "," "+t+" "){^"int"}?has(" af mf nf rf "," "+t+" "){^"float"}
-?has(" as ms ns rs "," "+t+" "){^"string"}?has(" ab mb nb rb "," "+t+" "){^"bool"}
+?has(" as ms ns rs us "," "+t+" "){^"string"}?has(" ab mb nb rb "," "+t+" "){^"bool"}
 ?(a_iscomp(t))||(a_isresult(t))||(a_isfuture(t)){^t[1:]}
 ^"unknown"
 }
@@ -444,6 +444,8 @@ k:=0;~k<na{at<<a_typeof(kidat(node,k),fi);k+=1}
 ?name=="chrecvt"{^"ai"}
 ?name=="chrecvts"{^"as"}
 ?name=="fut"{^"ui"}
+?name=="futs"{^"us"}
+?a_isin(name,"awaitts futsall sqlquery"){^"as"}
 ?a_isin(name,"awaitt futall"){^"ai"}
 ?name=="sum"{
 ?(na>=1)&&(at[0]=="af"){^"float"}
@@ -454,9 +456,9 @@ k:=0;~k<na{at<<a_typeof(kidat(node,k),fi);k+=1}
 ^"unknown"
 }
 ?a_isin(name,"sp args jarr jkeys ls"){^"as"}
-?a_isin(name,"jn rd ts chr fr fe up lo tr rep cwd env jget jesc jobj hget hpost today date rxf rxr sh base dir ext rvs cap ttl apth home tmpd exe hhead sha256 md5 b64e b64d hex unhex uuid ex padl padr rpt hgeth hposth rln rdb chrecvs tcprecv tcperr uat uchr uslice"){^"string"}
-?a_isin(name,"rdi ti len ord sys pid hcode now rndi shc cnt fsz fmtm sgn join nproc spn lnew chnew chrecv chnews tcplisten tcpaccept tcpacceptt tcpconnect tcpsend tcpport ulen ucode await futrace"){^"int"}
-?a_isin(name,"eof fw fa fx has pre suf alp dig aln spc js rxm mkd rm cp mv isd tty mhas mdel ltry chsendt chsendts hush tcpclose uvalid futdone"){^"bool"}
+?a_isin(name,"jn rd ts chr fr fe up lo tr rep cwd env jget jesc jobj hget hpost today date rxf rxr sh base dir ext rvs cap ttl apth home tmpd exe hhead sha256 md5 b64e b64d hex unhex uuid ex padl padr rpt hgeth hposth rln rdb chrecvs tcprecv tcperr uat uchr uslice awaits futsrace hreq tlsrecv tlserr sqlerr"){^"string"}
+?a_isin(name,"rdi ti len ord sys pid hcode now rndi shc cnt fsz fmtm sgn join nproc spn lnew chnew chrecv chnews tcplisten tcpaccept tcpacceptt tcpconnect tcpsend tcpport ulen ucode await futrace tlslisten tlsaccept tlsacceptt tlsconnect tlsconnectv tlssend tlsport sqlopen"){^"int"}
+?a_isin(name,"eof fw fa fx has pre suf alp dig aln spc js rxm mkd rm cp mv isd tty mhas mdel ltry chsendt chsendts hush tcpclose uvalid futdone assert assertm tlsclose sqlexec sqlclose"){^"bool"}
 ?name=="flt"{
 ?(na>=1)&&(a_isarray(at[0])){^at[0]}
 ^"unknown"
@@ -1231,7 +1233,7 @@ a_fail("builtin '"+name+"' ko "+ts(bmin[bi])+" argument chahiye, "+ts(na)+" diye
 }
 lim:=na
 ?a_isin(name,"map flt red"){lim:=na-1}
-k:=0;?a_isin(name,"spn fut"){k:=1}
+k:=0;?a_isin(name,"spn fut futs"){k:=1}
 ~k<lim{
 a_check_expr(kidat(node,k),fi)
 ?aerrmsg!=""{^}
@@ -1403,8 +1405,11 @@ a_need(at[0]=="string",name,name+"(string) chahiye",node);^
 ?name=="uslice"{
 a_need((at[0]=="string")&&(a_isin(at[1],"int bool"))&&(a_isin(at[2],"int bool")),name,"uslice(string, int, int) chahiye",node);^
 }
-?a_isin(name,"await futdone"){
-a_need(at[0]=="ui",name,name+"(ui future) chahiye",node);^
+?name=="await"{
+a_need(at[0]=="ui",name,"await(ui future) chahiye",node);^
+}
+?name=="futdone"{
+a_need(a_isin(at[0],"ui us"),name,"futdone(ui/us future) chahiye",node);^
 }
 ?name=="awaitt"{
 a_need((at[0]=="ui")&&(a_isin(at[1],"int bool")),name,"awaitt(ui future, int timeout_ms) chahiye",node);^
@@ -1412,6 +1417,50 @@ a_need((at[0]=="ui")&&(a_isin(at[1],"int bool")),name,"awaitt(ui future, int tim
 ?a_isin(name,"futall futrace"){
 a_need(at[0]=="aui",name,name+"(aui futures) chahiye",node);^
 }
+?name=="futs"{
+fnarg:=kidat(node,0)
+?(nk[fnarg]!="Name")||(a_fnidx(nv[fnarg])<0){
+a_fail("builtin 'futs' ka pehla argument $function ka naam hona chahiye",node,"Define $f(x:s):s{...} first, then futs(f,arg).");^
+}
+tfi:=a_fnidx(nv[fnarg])
+a_need((a_fpcount[tfi]==1)&&(a_fptype[a_fpstart[tfi]]=="string")&&(fret[tfi]=="string"),name,"futs function '"+fnames[tfi]+"' ko (string)->string hona chahiye",node)
+?aerrmsg!=""{^}
+a_need(at[1]=="string",name,"futs(f, string arg) chahiye",node);^
+}
+?name=="awaits"{a_need(at[0]=="us",name,"awaits(us future) chahiye",node);^}
+?name=="awaitts"{
+a_need((at[0]=="us")&&a_isin(at[1],"int bool"),name,"awaitts(us future, int timeout_ms) chahiye",node);^
+}
+?a_isin(name,"futsall futsrace"){
+a_need(at[0]=="aus",name,name+"(aus futures) chahiye",node);^
+}
+?name=="assert"{a_need(a_isin(at[0],"bool int"),name,"assert(bool condition) chahiye",node);^}
+?name=="assertm"{
+a_need(a_isin(at[0],"bool int")&&(at[1]=="string"),name,"assertm(bool condition, string message) chahiye",node);^
+}
+?name=="hreq"{
+a_need((at[0]=="string")&&(at[1]=="string")&&(at[2]=="string")&&(at[3]=="as"),name,"hreq(method, url, body, as headers) chahiye",node);^
+}
+?name=="tlslisten"{
+a_need(a_isin(at[0],"int bool")&&(at[1]=="string")&&(at[2]=="string"),name,"tlslisten(port:int, cert_path, key_path) chahiye",node);^
+}
+?a_isin(name,"tlsaccept tlsclose tlsport"){
+a_need(a_isin(at[0],"int bool"),name,name+"(int handle) chahiye",node);^
+}
+?a_isin(name,"tlsacceptt tlsrecv"){
+a_need(a_isin(at[0],"int bool")&&a_isin(at[1],"int bool"),name,name+"(int, int) chahiye",node);^
+}
+?a_isin(name,"tlsconnect tlsconnectv"){
+a_need((at[0]=="string")&&a_isin(at[1],"int bool"),name,name+"(host:string, port:int) chahiye",node);^
+}
+?name=="tlssend"{
+a_need(a_isin(at[0],"int bool")&&(at[1]=="string"),name,"tlssend(handle:int, data:string) chahiye",node);^
+}
+?name=="sqlopen"{a_need(at[0]=="string",name,"sqlopen(path) chahiye",node);^}
+?a_isin(name,"sqlexec sqlquery"){
+a_need(a_isin(at[0],"int bool")&&(at[1]=="string"),name,name+"(db:int, sql:string) chahiye",node);^
+}
+?name=="sqlclose"{a_need(a_isin(at[0],"int bool"),name,"sqlclose(db:int) chahiye",node);^}
 ?a_isin(name,"map flt red"){a_check_higher(node,at);^}
 # rd/rdi/rdf/eof/fe/args/cwd/pid: sirf arity check (upar ho gaya)
 }
@@ -1989,7 +2038,7 @@ a_cname<<nv[kidat(node,1)]
 last:=kidat(node,nkids(node)-1)
 ?nk[last]=="Name"{a_cname<<nv[last]}
 }
-?a_isin(nv[node],"spn fut")&&(nkids(node)>0){
+?a_isin(nv[node],"spn fut futs")&&(nkids(node)>0){
 first:=kidat(node,0)
 ?nk[first]=="Name"{a_cname<<nv[first]}
 }
@@ -2143,18 +2192,39 @@ gi+=1
 }
 
 
-# ---- generics (v6.7): $id<T>(x:T):T monomorphization, mirrors
-# compiler.py _expand_generics exactly (discovery order, mangled names,
-# syntactic type inference). Templates are removed after cloning. ----
+# ---- generics: $id<T>(x:T):T monomorphization (v6.7), extended v6.8
+# with return-context inference, generic methods ($Point.pick<T>),
+# generic structs (%Box<T>{v:T}, Box<i> types, $Box<T>.get():T).
+# Mirrors compiler.py _expand_generics exactly (discovery order children
+# first, mangled names, syntactic + expected-type inference). Templates
+# are removed after cloning. ----
 g_tmplname:as:=[]
 g_tmplnode:ai:=[]
+g_stmplname:as:=[]
+g_stmplnode:ai:=[]
+g_gmnode:ai:=[]
 g_vaname:as:=[]
 g_vatype:as:=[]
 g_frname:as:=[]
 g_frtype:as:=[]
+g_pfn:as:=[]
+g_pidx:ai:=[]
+g_pann:as:=[]
+g_sfstruct:as:=[]
+g_sffname:as:=[]
+g_sfftype:as:=[]
+g_clonename:as:=[]
+g_clonebase:as:=[]
+g_clonetypes:as:=[]
 g_clones:as:=[]
 g_root:i:=-1
 g_changed:b:=false
+g_defkind:s:=""
+g_defnode:i:=-1
+g_defbase:s:=""
+g_defmissing:s:=""
+g_litfrom:s:=""
+g_litto:s:=""
 $a_gen_set(names:as,types:as,name:s,t:s){
 k:=idx(names,name)
 ?k>=0{types[k]:=t}:{names<<name;types<<t}
@@ -2164,22 +2234,74 @@ k:=idx(names,name)
 ?k>=0{^types[k]}
 ^"unknown"
 }
+$a_gen_splitargs(s:s):as{
+outv:as:=[];depth:=0;cur:=""
+k:=0
+~k<|s|{
+ch:=s[k]
+?ch=="<"{depth+=1}
+?ch==">"{depth-=1}
+?(ch==",")&&(depth==0){outv<<cur;cur:=""}:{cur+=ch}
+k+=1
+}
+?cur!=""{outv<<cur}
+^outv
+}
+$a_gen_code(t:s):s{
+?has(t,"<")&&suf(t,">"){
+bname2:=sp(t,"<")[0]
+inners:=a_gen_splitargs(t[|bname2|+1:|t|-1])
+codes:as:=[]
+@x:inners{codes<<a_gen_code(x)}
+^bname2+"__"+jn(codes,"_")
+}
+^a_typecode(t)
+}
 $a_gen_elem(t:s):s{
 ?has(" ai mi ni ri ui "," "+t+" "){^"int"}?has(" af mf nf rf "," "+t+" "){^"float"}
-?has(" as ms ns rs "," "+t+" "){^"string"}?has(" ab mb nb rb "," "+t+" "){^"bool"}
+?has(" as ms ns rs us "," "+t+" "){^"string"}?has(" ab mb nb rb "," "+t+" "){^"bool"}
 ?|t|>=2{^t[1:]}
 ^"unknown"
+}
+$a_gen_resolved(t:s):b{
+?t==""{^true}
+?(|t|==1)&&(ord(t,0)>=65)&&(ord(t,0)<=90){^false}
+?has(t,"<")&&suf(t,">"){
+bname2:=sp(t,"<")[0]
+@x:a_gen_splitargs(t[|bname2|+1:|t|-1]){?!a_gen_resolved(x){^false}}
+^true
+}
+?(|t|>=2)&&has(" a m n r u "," "+t[0]+" "){^a_gen_resolved(a_gen_elem(t))}
+^true
 }
 $a_gen_subst(t:s,tps:as,vals:as):s{
 ?t==""{^t}
 k:=idx(tps,t)
 ?k>=0{^vals[k]}
+?has(t,"<")&&suf(t,">"){
+bname2:=sp(t,"<")[0]
+inners:as:=[]
+@x:a_gen_splitargs(t[|bname2|+1:|t|-1]){inners<<a_gen_subst(x,tps,vals)}
+allres:=true
+@x:inners{?!a_gen_resolved(x){allres:=false}}
+?allres{
+codes:as:=[]
+@x:inners{codes<<a_gen_code(x)}
+^bname2+"__"+jn(codes,"_")
+}
+^bname2+"<"+jn(inners,",")+">"
+}
 ?(|t|>=2)&&has(" a m n r u "," "+t[0]+" "){
 inner:=a_gen_subst(a_gen_elem(t),tps,vals)
 ?inner==a_gen_elem(t){^t}
-^t[0]+a_typecode(inner)
+^t[0]+a_gen_code(inner)
 }
 ^t
+}
+$a_gen_decode(code:s):s{
+?code=="i"{^"int"}?code=="f"{^"float"}?code=="s"{^"string"}
+?code=="b"{^"bool"}?code=="v"{^"void"}
+^code
 }
 $a_gen_match(pattern:s,actual:s,tps:as,vals:as,node:i){
 ?(pattern=="")||(actual=="")||(actual=="unknown"){^}
@@ -2192,22 +2314,224 @@ a_fail("generic type parameter '"+pattern+"' ke do type hain: "+vals[k]+" aur "+
 vals[k]:=actual
 ^
 }
+?has(pattern,"<")&&suf(pattern,">"){
+bname2:=sp(pattern,"<")[0]
+inners:=a_gen_splitargs(pattern[|bname2|+1:|pattern|-1])
+ainners:as:=[]
+ci:=idx(g_clonename,actual)
+?(ci>=0)&&(g_clonebase[ci]==bname2){
+ainners:=sp(g_clonetypes[ci],";")
+}:?pre(actual,bname2+"__"){
+codes:=sp(actual[|bname2|+2:],"_")
+?|codes|==|inners|{
+@cd:codes{ainners<<a_gen_decode(cd)}
+}
+}:?has(actual,"<")&&suf(actual,">")&&(sp(actual,"<")[0]==bname2){
+ainners:=a_gen_splitargs(actual[|bname2|+1:|actual|-1])
+}
+?|ainners|==|inners|{
+j:=0
+~j<|inners|{a_gen_match(inners[j],ainners[j],tps,vals,node);j+=1}
+}
+^
+}
 ?(|pattern|>=2)&&has(" a m n r u "," "+pattern[0]+" ")&&(|actual|>=2)&&(actual[0]==pattern[0]){
 a_gen_match(a_gen_elem(pattern),a_gen_elem(actual),tps,vals,node)
 }
+}
+$a_gen_tpsof(name:s):as{
+# tps from the final <...> of a template name
+last:=0;k:=0
+~k<|name|{?name[k]=="<"{last:=k};k+=1}
+^a_gen_splitargs(name[last+1:|name|-1])
+}
+$a_gen_stmpl_tps(tmpl:i):as{
+nm:=nv[tmpl]
+^a_gen_splitargs(sp(sp(nm,"<")[1],">")[0])
+}
+$a_gen_istemplate(stmt:i):b{
+?(nk[stmt]=="FuncDef")&&has(nv[stmt],"<"){^true}
+?(nk[stmt]=="StructDef")&&has(nv[stmt],"<")&&!pre(nv[stmt],"%"){^true}
+^false
+}
+$a_gen_clone(node:i,tps:as,vals:as):i{
+n:=mk(nk[node],nv[node],naux[node],naux2[node],nl[node],nc[node])
+?nk[node]=="Assign"{naux2[n]:=a_gen_subst(naux2[node],tps,vals)}
+?nk[node]=="Param"{naux[n]:=a_gen_subst(naux[node],tps,vals)}
+?nk[node]=="FieldDef"{naux[n]:=a_gen_subst(naux[node],tps,vals)}
+?(nk[node]=="StructLit")&&(nv[node]==g_litfrom)&&(g_litfrom!=""){nv[n]:=g_litto}
+c:=nkid[node]
+~c!=-1{nx:=nnext[c];addkid(n,a_gen_clone(c,tps,vals));c:=nx}
+^n
+}
+$a_gen_normwalk(node:i){
+?nk[node]=="Assign"{
+?naux2[node]!=""{naux2[node]:=a_gen_normalize(naux2[node],node)}
+}
+c:=nkid[node]
+~c!=-1{nx:=nnext[c];a_gen_normwalk(c);c:=nx}
+}
+$a_gen_normalize(t:s,node:i):s{
+?(t=="")||!has(t,"<")||!a_gen_resolved(t){^t}
+?(has(" a m n r u "," "+t[0]+" "))&&has(t[1:],"<"){
+^t[0]+a_gen_code(a_gen_normalize(t[1:],node))
+}
+bname2:=sp(t,"<")[0]
+inners:as:=[]
+@x:a_gen_splitargs(t[|bname2|+1:|t|-1]){inners<<a_gen_normalize(x,node)}
+?idx(g_stmplname,bname2)>=0{
+^a_gen_instantiate(bname2,inners,node)
+}
+codes:as:=[]
+@x:inners{codes<<a_gen_code(x)}
+^bname2+"__"+jn(codes,"_")
+}
+$a_gen_regfields(sname2:s,fieldsnode:i){
+*g_sfstruct,g_sffname,g_sfftype
+k:=0
+~k<nkids(fieldsnode){
+fd:=kidat(fieldsnode,k)
+g_sfstruct<<sname2;g_sffname<<nv[fd];g_sfftype<<naux[fd]
+k+=1
+}
+}
+$a_gen_regfn(name:s,fnnode:i){
+*g_frname,g_frtype,g_pfn,g_pidx,g_pann
+pc:=ti(naux2[fnnode])
+k:=0
+~k<pc{
+g_pfn<<name;g_pidx<<k;g_pann<<naux[kidat(fnnode,k)]
+k+=1
+}
+?naux[fnnode]!=""{a_gen_set(g_frname,g_frtype,name,naux[fnnode])}
+}
+$a_gen_instantiate(bname2:s,types:as,node:i):s{
+*g_clonename,g_clonebase,g_clonetypes,g_changed,g_litfrom,g_litto
+codes:as:=[]
+@x:types{codes<<a_gen_code(x)}
+clone:=bname2+"__"+jn(codes,"_")
+?idx(g_clonename,clone)>=0{^clone}
+tmpl:=g_stmplnode[idx(g_stmplname,bname2)]
+tps:=a_gen_stmpl_tps(tmpl)
+g_clonename<<clone;g_clonebase<<bname2;g_clonetypes<<jn(types,";")
+g_litfrom:="";g_litto:=""
+cdef:=a_gen_clone(tmpl,tps,types)
+impl:=""
+?has(nv[tmpl],">:"){impl:=sp(nv[tmpl],">:")[1]}
+nv[cdef]:=clone
+?impl!=""{nv[cdef]:=clone+":"+impl}
+k:=0
+~k<nkids(cdef){
+fd:=kidat(cdef,k)
+?!pre(nv[fd],"+"){naux[fd]:=a_gen_normalize(naux[fd],node)}
+k+=1
+}
+addkid(g_root,cdef)
+a_gen_regfields(clone,cdef)
+g_changed:=true
+# methods defined on the generic struct clone along with it
+@gm:g_gmnode{
+ownerpart:=sp(nv[gm],".")[0]
+?sp(ownerpart,"<")[0]!=bname2{~~}
+methodpart:=nv[gm][|ownerpart|+1:]
+mname:=sp(methodpart,"<")[0]
+g_litfrom:=bname2;g_litto:=clone
+cfn:=a_gen_clone(gm,tps,types)
+g_litfrom:="";g_litto:=""
+pc:=ti(naux2[cfn])
+?pc>0{naux[kidat(cfn,0)]:=clone}
+k:=1
+~k<pc{
+pp:=kidat(cfn,k)
+?naux[pp]!=""{naux[pp]:=a_gen_normalize(naux[pp],node)}
+k+=1
+}
+?naux[cfn]!=""{naux[cfn]:=a_gen_normalize(a_gen_subst(naux[cfn],tps,types),node)}
+a_gen_normwalk(cfn)
+?has(methodpart,"<"){
+nv[cfn]:=clone+"."+methodpart
+g_tmplname<<clone+"."+mname;g_tmplnode<<cfn
+}:{
+nv[cfn]:=clone+"."+mname
+addkid(g_root,cfn)
+a_gen_regfn(nv[cfn],cfn)
+}
+}
+^clone
+}
+$a_gen_fieldtype(bt:s,field:s,node:i):s{
+ci:=idx(g_clonename,bt)
+?ci>=0{
+tmpl:=g_stmplnode[idx(g_stmplname,g_clonebase[ci])]
+tps:=a_gen_stmpl_tps(tmpl)
+types:=sp(g_clonetypes[ci],";")
+k:=0
+~k<nkids(tmpl){
+fd:=kidat(tmpl,k)
+?nv[fd]==field{^a_gen_normalize(a_gen_subst(naux[fd],tps,types),node)}
+k+=1
+}
+^"unknown"
+}
+k:=0
+~k<|g_sfstruct|{
+?(g_sfstruct[k]==bt)&&(g_sffname[k]==field){^g_sfftype[k]}
+k+=1
+}
+^"unknown"
+}
+$a_gen_calltype(tmpl:i,callnode:i):s{
+tps:=a_gen_tpsof(nv[tmpl])
+vals:as:=[]
+@t:tps{vals<<""}
+k:=0
+~k<ti(naux2[tmpl])&&k<nkids(callnode){
+a_gen_match(naux[kidat(tmpl,k)],a_gen_syntactic(kidat(callnode,k)),tps,vals,callnode)
+k+=1
+}
+?aerrmsg!=""{aerrmsg:=""}
+complete:=true
+@v:vals{?v==""{complete:=false}}
+?(complete)&&(naux[tmpl]!=""){^a_gen_normalize(a_gen_subst(naux[tmpl],tps,vals),callnode)}
+^"unknown"
 }
 $a_gen_syntactic(node:i):s{
 kind:=nk[node]
 ?kind=="Literal"{^naux[node]}
 ?kind=="Name"{^a_gen_get(g_vaname,g_vatype,nv[node])}
-?kind=="StructLit"{^nv[node]}
+?kind=="StructLit"{
+si:=idx(g_stmplname,nv[node])
+?si>=0{
+tmpl:=g_stmplnode[si]
+tps:=a_gen_stmpl_tps(tmpl)
+vals:as:=[]
+@t:tps{vals<<""}
+k:=0
+~k<nkids(tmpl)&&k<nkids(node){
+a_gen_match(naux[kidat(tmpl,k)],a_gen_syntactic(kidat(node,k)),tps,vals,node)
+k+=1
+}
+?aerrmsg!=""{aerrmsg:="";^"unknown"}
+complete:=true
+@v:vals{?v==""{complete:=false}}
+?!complete{^"unknown"}
+codes:as:=[]
+@v:vals{codes<<a_gen_code(v)}
+^nv[node]+"__"+jn(codes,"_")
+}
+^nv[node]
+}
+?kind=="Field"{
+bt:=a_gen_syntactic(kidat(node,0))
+^a_gen_fieldtype(bt,nv[node],node)
+}
 ?kind=="Length"{^"int"}
 ?kind=="ArrayLit"{
 ?nkids(node)==0{^"unknown"}
 elem:=a_gen_syntactic(kidat(node,0))
 k:=1;~k<nkids(node){?a_gen_syntactic(kidat(node,k))!=elem{^"unknown"};k+=1}
 ?elem=="unknown"{^"unknown"}
-^"a"+a_typecode(elem)
+^"a"+a_gen_code(elem)
 }
 ?kind=="MapLit"{
 ?nkids(node)==0{^"unknown"}
@@ -2216,7 +2540,7 @@ k:=3;~k<nkids(node){?a_gen_syntactic(kidat(node,k))!=val{^"unknown"};k+=2}
 ?val=="unknown"{^"unknown"}
 kt:=a_gen_syntactic(kidat(node,0))
 prefix:="m";?has(" int bool "," "+kt+" "){prefix:="n"}
-^prefix+a_typecode(val)
+^prefix+a_gen_code(val)
 }
 ?kind=="Index"{
 bt:=a_gen_syntactic(kidat(node,0))
@@ -2226,31 +2550,27 @@ bt:=a_gen_syntactic(kidat(node,0))
 }
 ?kind=="Slice"{^a_gen_syntactic(kidat(node,0))}
 ?kind=="Call"{
+?pre(nv[node],".")&&(nkids(node)>0){
+owner:=a_gen_syntactic(kidat(node,0))
+key:=owner+nv[node]
+rt:=a_gen_get(g_frname,g_frtype,key)
+?rt!="unknown"{^rt}
+ti2:=idx(g_tmplname,key)
+?ti2>=0{^a_gen_calltype(g_tmplnode[ti2],node)}
+^"unknown"
+}
 rt:=a_gen_get(g_frname,g_frtype,nv[node])
 ?rt!="unknown"{^rt}
 ti2:=idx(g_tmplname,nv[node])
-?ti2>=0{
-tmpl2:=g_tmplnode[ti2]
-tps2:=sp(nv[tmpl2][|nv[node]|+1:|nv[tmpl2]|-1],",")
-vals2:as:=[]
-@t:tps2{vals2<<""}
-k2:=0
-~k2<ti(naux2[tmpl2])&&k2<nkids(node){
-a_gen_match(naux[kidat(tmpl2,k2)],a_gen_syntactic(kidat(node,k2)),tps2,vals2,node)
-k2+=1
-}
-?aerrmsg!=""{aerrmsg:=""}
-complete:=true
-@v:vals2{?v==""{complete:=false}}
-?(complete)&&(naux[tmpl2]!=""){^a_gen_subst(naux[tmpl2],tps2,vals2)}
-^"unknown"
-}
-?a_isin(nv[node],"tcprecv tcperr uat uchr uslice ts fr rd rln"){^"string"}
+?ti2>=0{^a_gen_calltype(g_tmplnode[ti2],node)}
+?a_isin(nv[node],"tcprecv tcperr uat uchr uslice ts fr rd rln awaits futsrace hreq tlsrecv tlserr sqlerr"){^"string"}
 ?a_isin(nv[node],"ulen ucode await futrace ti"){^"int"}
 ?a_isin(nv[node],"awaitt futall"){^"ai"}
 ?nv[node]=="fut"{^"ui"}
+?nv[node]=="futs"{^"us"}
 ?nv[node]=="tf"{^"float"}
-?a_isin(nv[node],"sp args ls jarr jkeys"){^"as"}
+?a_isin(nv[node],"sp args ls jarr jkeys awaitts futsall sqlquery"){^"as"}
+?a_isin(nv[node],"assert assertm"){^"bool"}
 ^"unknown"
 }
 ?kind=="BinOp"{
@@ -2267,16 +2587,10 @@ lt:=a_gen_syntactic(kidat(node,0));rt:=a_gen_syntactic(kidat(node,1))
 }
 ^"unknown"
 }
-$a_gen_clone(node:i,tps:as,vals:as):i{
-n:=mk(nk[node],nv[node],naux[node],naux2[node],nl[node],nc[node])
-?nk[node]=="Assign"{naux2[n]:=a_gen_subst(naux2[node],tps,vals)}
-?nk[node]=="Param"{naux[n]:=a_gen_subst(naux[node],tps,vals)}
-c:=nkid[node]
-~c!=-1{nx:=nnext[c];addkid(n,a_gen_clone(c,tps,vals));c:=nx}
-^n
-}
 $a_gen_collectann(node:i){
-?(nk[node]=="Assign")&&(naux2[node]!=""){a_gen_set(g_vaname,g_vatype,nv[node],naux2[node])}
+?(nk[node]=="Assign")&&(naux2[node]!=""){
+a_gen_set(g_vaname,g_vatype,nv[node],a_gen_normalize(naux2[node],node))
+}
 c:=nkid[node]
 ~c!=-1{nx:=nnext[c];a_gen_collectann(c);c:=nx}
 }
@@ -2288,16 +2602,49 @@ t:=a_gen_syntactic(kidat(node,0))
 c:=nkid[node]
 ~c!=-1{nx:=nnext[c];a_gen_collectsynth(c);c:=nx}
 }
-$a_gen_walk(node:i){
-*g_changed,g_clones
-?aerrmsg!=""{^}
-?(nk[node]=="Call")&&(idx(g_tmplname,nv[node])>=0){
-gbase:=nv[node]
-tmpl:=g_tmplnode[idx(g_tmplname,gbase)]
-tps:=sp(nv[tmpl][|gbase|+1:|nv[tmpl]|-1],",")
+$a_gen_clonefn(tmpl:i,tps:as,vals:as,mangled:s,node:i){
+*g_clones,g_changed,g_litfrom,g_litto
+?idx(g_clones,mangled)>=0{^}
+g_clones<<mangled
+g_litfrom:="";g_litto:=""
+clone:=a_gen_clone(tmpl,tps,vals)
+nv[clone]:=mangled
+pc:=ti(naux2[clone])
+k:=0
+~k<pc{
+pp:=kidat(clone,k)
+?naux[pp]!=""{naux[pp]:=a_gen_normalize(naux[pp],node)}
+k+=1
+}
+?naux[clone]!=""{naux[clone]:=a_gen_normalize(a_gen_subst(naux[clone],tps,vals),node)}
+a_gen_normwalk(clone)
+addkid(g_root,clone)
+a_gen_regfn(mangled,clone)
+g_changed:=true
+}
+$a_gen_defer(kind:s,node:i,bname2:s,missing:as){
+*g_defkind,g_defnode,g_defbase,g_defmissing
+?g_defkind==""{
+g_defkind:=kind;g_defnode:=node;g_defbase:=bname2;g_defmissing:=jn(missing,", ")
+}
+}
+$a_gen_expand_call(node:i,expected:s){
+*g_changed
+ismethod:=pre(nv[node],".")&&(nkids(node)>0)
+bname2:=nv[node]
+?ismethod{
+owner:=a_gen_syntactic(kidat(node,0))
+bname2:=owner+nv[node]
+}
+ti2:=idx(g_tmplname,bname2)
+?ti2<0{^}
+tmpl:=g_tmplnode[ti2]
+tps:=a_gen_tpsof(nv[tmpl])
 np:=ti(naux2[tmpl])
 ?nkids(node)!=np{
-a_fail("generic function '"+gbase+"' ko "+ts(np)+" argument chahiye, "+ts(nkids(node))+" diye",node,"")
+shown:=nkids(node);want:=np
+?ismethod{shown-=1;want-=1}
+a_fail("generic function '"+bname2+"' ko "+ts(want)+" argument chahiye, "+ts(shown)+" diye",node,"")
 ^
 }
 vals:as:=[]
@@ -2310,36 +2657,179 @@ k+=1
 }
 missing:as:=[]
 k:=0;~k<|tps|{?vals[k]==""{missing<<tps[k]};k+=1}
+?(|missing|>0)&&(expected!="")&&(naux[tmpl]!=""){
+a_gen_match(naux[tmpl],expected,tps,vals,node)
+?aerrmsg!=""{^}
+missing:=[]
+k:=0;~k<|tps|{?vals[k]==""{missing<<tps[k]};k+=1}
+}
 ?|missing|>0{
-a_fail("generic function '"+gbase+"' ka type parameter "+jn(missing,", ")+" infer nahi hua",node,"Argument ko annotate karo (x:ai:=[...]) ya literal do, taaki type syntactic roop se mile.")
+a_gen_defer("fn",node,bname2,missing)
 ^
 }
 codes:as:=[]
-@v:vals{codes<<a_typecode(v)}
-mangled:=gbase+"__"+jn(codes,"_")
+@v:vals{codes<<a_gen_code(v)}
+mangled:=rep(bname2,".","_")+"__"+jn(codes,"_")
 nv[node]:=mangled
 g_changed:=true
-?idx(g_clones,mangled)<0{
-g_clones<<mangled
-clone:=a_gen_clone(tmpl,tps,vals)
-nv[clone]:=mangled
-naux[clone]:=a_gen_subst(naux[tmpl],tps,vals)
-addkid(g_root,clone)
-?naux[clone]!=""{a_gen_set(g_frname,g_frtype,mangled,naux[clone])}
+a_gen_clonefn(tmpl,tps,vals,mangled,node)
 }
+$a_gen_expand_structlit(node:i,expected:s){
+*g_changed
+si:=idx(g_stmplname,nv[node])
+?si<0{^}
+tmpl:=g_stmplnode[si]
+tps:=a_gen_stmpl_tps(tmpl)
+vals:as:=[]
+@t:tps{vals<<""}
+k:=0
+~k<nkids(tmpl)&&k<nkids(node){
+a_gen_match(naux[kidat(tmpl,k)],a_gen_syntactic(kidat(node,k)),tps,vals,node)
+?aerrmsg!=""{^}
+k+=1
+}
+missing:as:=[]
+k:=0;~k<|tps|{?vals[k]==""{missing<<tps[k]};k+=1}
+?(|missing|>0)&&(expected!=""){
+a_gen_match(nv[node]+"<"+jn(tps,",")+">",expected,tps,vals,node)
+?aerrmsg!=""{^}
+missing:=[]
+k:=0;~k<|tps|{?vals[k]==""{missing<<tps[k]};k+=1}
+}
+?|missing|>0{
+a_gen_defer("struct",node,nv[node],missing)
+^
+}
+nv[node]:=a_gen_instantiate(nv[node],vals,node)
+g_changed:=true
+}
+$a_gen_paramann(node:i,ix:i):s{
+key:=nv[node]
+?pre(key,".")&&(nkids(node)>0){
+owner:=a_gen_syntactic(kidat(node,0))
+key:=owner+key
+}
+k:=0
+~k<|g_pfn|{
+?(g_pfn[k]==key)&&(g_pidx[k]==ix){^g_pann[k]}
+k+=1
+}
+ti2:=idx(g_tmplname,key)
+?ti2>=0{
+tmpl:=g_tmplnode[ti2]
+?ix<ti(naux2[tmpl]){^naux[kidat(tmpl,ix)]}
+}
+^""
+}
+$a_gen_walk(node:i,expected:s,curret:s){
+*g_changed
+?aerrmsg!=""{^}
+kind:=nk[node]
+?kind=="Assign"{
+expv:=naux2[node]
+?expv==""{
+expv:=a_gen_get(g_vaname,g_vatype,nv[node])
+?expv=="unknown"{expv:=""}
+}
+?expv!=""{expv:=a_gen_normalize(expv,node)}
+a_gen_walk(kidat(node,0),expv,curret)
+?naux2[node]!=""{
+ann:=a_gen_normalize(naux2[node],node)
+?(idx(g_stmplname,ann)>=0)&&(nk[kidat(node,0)]=="StructLit")&&pre(nv[kidat(node,0)],ann+"__"){
+ann:=nv[kidat(node,0)]
+}
+?ann!=naux2[node]{naux2[node]:=ann;g_changed:=true}
+a_gen_set(g_vaname,g_vatype,nv[node],ann)
+}
+^
+}
+?kind=="Return"{
+?nkids(node)>0{a_gen_walk(kidat(node,0),curret,curret)}
+^
+}
+?kind=="Call"{
+k:=0
+~k<nkids(node){
+pann:=a_gen_paramann(node,k)
+?!(pann!=""&&a_gen_resolved(pann)){pann:=""}
+a_gen_walk(kidat(node,k),pann,curret)
+k+=1
+}
+a_gen_expand_call(node,expected)
+^
+}
+?kind=="StructLit"{
+k:=0
+~k<nkids(node){
+ft:=""
+j:=0
+~j<|g_sfstruct|{
+?(g_sfstruct[j]==nv[node])&&(g_sffname[j]!=""){
+# field order: nth registered field of this struct
+seen:=0
+j2:=0
+~j2<|g_sfstruct|{
+?g_sfstruct[j2]==nv[node]{
+?seen==k{ft:=g_sfftype[j2]}
+seen+=1
+}
+j2+=1
+}
+j:=|g_sfstruct|
+}
+j+=1
+}
+?!(ft!=""&&a_gen_resolved(ft)){ft:=""}
+a_gen_walk(kidat(node,k),ft,curret)
+k+=1
+}
+a_gen_expand_structlit(node,expected)
+^
+}
+?kind=="ArrayLit"{
+elemexp:=""
+?(|expected|>=2)&&(expected[0]=="a"){elemexp:=a_gen_elem(expected)}
+k:=0;~k<nkids(node){a_gen_walk(kidat(node,k),elemexp,curret);k+=1}
+^
+}
+?kind=="MapLit"{
+valexp:=""
+?(|expected|>=2)&&has(" m n "," "+expected[0]+" "){valexp:=a_gen_elem(expected)}
+k:=0
+~k<nkids(node){
+?k%2==1{a_gen_walk(kidat(node,k),valexp,curret)}:{a_gen_walk(kidat(node,k),"",curret)}
+k+=1
+}
+^
+}
+?kind=="BinOp"{
+expv:="";?nv[node]=="+"{expv:=expected}
+a_gen_walk(kidat(node,0),expv,curret)
+a_gen_walk(kidat(node,1),expv,curret)
+^
 }
 c:=nkid[node]
-~c!=-1{nx:=nnext[c];a_gen_walk(c);c:=nx}
+~c!=-1{nx:=nnext[c];a_gen_walk(c,"",curret);c:=nx}
 }
 $a_expand_generics(root:i){
-*g_tmplname,g_tmplnode,g_vaname,g_vatype,g_frname,g_frtype,g_clones,g_root,g_changed
+*g_tmplname,g_tmplnode,g_stmplname,g_stmplnode,g_gmnode
+*g_vaname,g_vatype,g_frname,g_frtype,g_pfn,g_pidx,g_pann
+*g_sfstruct,g_sffname,g_sfftype,g_clonename,g_clonebase,g_clonetypes
+*g_clones,g_root,g_changed,g_defkind,g_defnode,g_defbase,g_defmissing
 *nkid,nlast,nkidcount
-g_tmplname:=[];g_tmplnode:=[];g_vaname:=[];g_vatype:=[];g_frname:=[];g_frtype:=[];g_clones:=[]
+g_tmplname:=[];g_tmplnode:=[];g_stmplname:=[];g_stmplnode:=[];g_gmnode:=[]
+g_vaname:=[];g_vatype:=[];g_frname:=[];g_frtype:=[]
+g_pfn:=[];g_pidx:=[];g_pann:=[]
+g_sfstruct:=[];g_sffname:=[];g_sfftype:=[]
+g_clonename:=[];g_clonebase:=[];g_clonetypes:=[];g_clones:=[]
 g_root:=root
 k:=0
 ~k<nkids(root){
 stmt:=kidat(root,k)
 ?(nk[stmt]=="FuncDef")&&has(nv[stmt],"<"){
+?(has(nv[stmt],"."))&&has(sp(nv[stmt],".")[0],"<"){
+g_gmnode<<stmt
+}:{
 gbase:=sp(nv[stmt],"<")[0]
 ?idx(g_tmplname,gbase)>=0{
 a_fail("generic function '"+gbase+"' do baar define hua hai",stmt,"")
@@ -2347,67 +2837,141 @@ a_fail("generic function '"+gbase+"' do baar define hua hai",stmt,"")
 }
 g_tmplname<<gbase;g_tmplnode<<stmt
 }
-k+=1
 }
-?|g_tmplname|==0{^}
-k:=0
-~k<nkids(root){
-stmt:=kidat(root,k)
-?(nk[stmt]=="FuncDef")&&!has(nv[stmt],"<")&&(naux[stmt]!=""){
-a_gen_set(g_frname,g_frtype,nv[stmt],naux[stmt])
+?(nk[stmt]=="StructDef")&&has(nv[stmt],"<")&&!pre(nv[stmt],"%"){
+gbase:=sp(nv[stmt],"<")[0]
+?idx(g_stmplname,gbase)>=0{
+a_fail("generic struct '"+gbase+"' do baar define hua hai",stmt,"")
+^
 }
-a_gen_collectann(stmt)
-k+=1
-}
-k:=0
-~k<nkids(root){
-stmt:=kidat(root,k)
-?(nk[stmt]=="FuncDef")&&!has(nv[stmt],"<"){
-np:=ti(naux2[stmt])
-j:=0
-~j<np{
-p:=kidat(stmt,j)
-?naux[p]!=""{a_gen_set(g_vaname,g_vatype,nv[p],naux[p])}
-j+=1
-}
+g_stmplname<<gbase;g_stmplnode<<stmt
 }
 k+=1
 }
-k:=0
-~k<nkids(root){a_gen_collectsynth(kidat(root,k));k+=1}
-round:=0
-~round<64{
-g_changed:=false
+?(|g_tmplname|==0)&&(|g_stmplname|==0)&&(|g_gmnode|==0){^}
 n0:=nkids(root)
 k:=0
 ~k<n0{
 stmt:=kidat(root,k)
-?(nk[stmt]=="FuncDef")&&!has(nv[stmt],"<"){
+?(nk[stmt]=="StructDef")&&!pre(nv[stmt],"%"){
+skey:=sp(sp(nv[stmt],"<")[0],":")[0]
+a_gen_regfields(skey,stmt)
+}
+?(nk[stmt]=="FuncDef")&&!a_gen_istemplate(stmt){
+a_gen_regfn(nv[stmt],stmt)
+}
+a_gen_collectann(stmt)
+k+=1
+}
+k:=0
+~k<n0{
+stmt:=kidat(root,k)
+?(nk[stmt]=="FuncDef")&&!a_gen_istemplate(stmt){
 j:=0
 ~j<ti(naux2[stmt]){
 pp:=kidat(stmt,j)
-?naux[pp]!=""{a_gen_set(g_vaname,g_vatype,nv[pp],naux[pp])}
+?naux[pp]!=""{a_gen_set(g_vaname,g_vatype,nv[pp],a_gen_normalize(naux[pp],stmt))}
 j+=1
 }
-a_gen_collectann(stmt)
-a_gen_walk(stmt)
 }
-?nk[stmt]!="FuncDef"{a_gen_walk(stmt)}
+k+=1
+}
+k:=0
+~k<n0{a_gen_collectsynth(kidat(root,k));k+=1}
+round:=0
+~round<64{
+g_changed:=false
+g_defkind:="";g_defnode:=-1;g_defbase:="";g_defmissing:=""
+n0=nkids(root)
+k:=0
+~k<n0{
+stmt:=kidat(root,k)
+?!a_gen_istemplate(stmt){
+?nk[stmt]=="FuncDef"{
+j:=0
+~j<ti(naux2[stmt]){
+pp:=kidat(stmt,j)
+?naux[pp]!=""{
+nann:=a_gen_normalize(naux[pp],stmt)
+?nann!=naux[pp]{naux[pp]:=nann;g_changed:=true}
+a_gen_set(g_vaname,g_vatype,nv[pp],naux[pp])
+}
+j+=1
+}
+?naux[stmt]!=""{
+rann:=a_gen_normalize(naux[stmt],stmt)
+?rann!=naux[stmt]{naux[stmt]:=rann;g_changed:=true}
+}
+a_gen_collectann(stmt)
+j:=ti(naux2[stmt])
+~j<nkids(stmt){a_gen_walk(kidat(stmt,j),"",naux[stmt]);j+=1}
+}:?nk[stmt]=="StructDef"{
+?!pre(nv[stmt],"%"){
+j:=0
+~j<nkids(stmt){
+fd:=kidat(stmt,j)
+?!pre(nv[fd],"+"){
+nft:=a_gen_normalize(naux[fd],stmt)
+?nft!=naux[fd]{naux[fd]:=nft;g_changed:=true}
+}
+j+=1
+}
+}
+}:{a_gen_walk(stmt,"","")}
+}
 ?aerrmsg!=""{^}
 k+=1
 }
 ?!g_changed{round:=64}:{round+=1}
 }
+?g_defkind!=""{
+?g_defkind=="struct"{
+a_fail("generic struct '"+g_defbase+"' ka type parameter "+g_defmissing+" infer nahi hua",g_defnode,"Field value annotate karo ya type likho, jaise x:"+g_defbase+"<i>:="+g_defbase+"{...}.")
+}:{
+a_fail("generic function '"+g_defbase+"' ka type parameter "+g_defmissing+" infer nahi hua",g_defnode,"Argument ko annotate karo (x:ai:=[...]), literal do, ya expected type do (xs:as:=f()).")
+}
+^
+}
+# bare generic-struct annotation with no instantiation context
+k:=0
+~k<nkids(root){
+stmt:=kidat(root,k)
+?!a_gen_istemplate(stmt){
+anns:as:=[]
+?nk[stmt]=="FuncDef"{
+j:=0
+~j<ti(naux2[stmt]){
+?naux[kidat(stmt,j)]!=""{anns<<naux[kidat(stmt,j)]}
+j+=1
+}
+?naux[stmt]!=""{anns<<naux[stmt]}
+}
+a_gen_collect_bare(stmt,anns)
+@ann:anns{
+?idx(g_stmplname,ann)>=0{
+a_fail("generic struct '"+ann+"' ka type parameter infer nahi hua",stmt,"Type likho, jaise "+ann+"<i> ya "+ann+"<s>.")
+^
+}
+}
+}
+k+=1
+}
 kept:ai:=[]
 k:=0
 ~k<nkids(root){
 stmt:=kidat(root,k)
-?!((nk[stmt]=="FuncDef")&&has(nv[stmt],"<")){kept<<stmt}
+?!a_gen_istemplate(stmt){kept<<stmt}
 k+=1
 }
 nkid[root]:=-1;nlast[root]:=-1;nkidcount[root]:=0
 @s:kept{nnext[s]:=-1;addkid(root,s)}
 }
+$a_gen_collect_bare(node:i,anns:as){
+?(nk[node]=="Assign")&&(naux2[node]!=""){anns<<naux2[node]}
+c:=nkid[node]
+~c!=-1{nx:=nnext[c];a_gen_collect_bare(c,anns);c:=nx}
+}
+
 
 # ---- entry point --------------------------------------------------------------
 $analyze(root:i):b{

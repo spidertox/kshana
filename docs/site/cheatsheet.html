@@ -9,7 +9,7 @@ table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
 nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
 h1,h2,h3{color:#16213e}
 </style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>KSHANA Cheatsheet (one page)</h1>
-<p>Canonical syntax, v6.7.0 — for AI agents generating KSHANA.</p>
+<p>Canonical syntax, v6.8.0 — for AI agents generating KSHANA.</p>
 <p>Symbols in depth: <a href="symbols.html">SYMBOLS.md</a> · Learn it: <a href="tutorial.html">TUTORIAL.md</a> ·</p>
 <p>Full spec: <code>SPEC.md</code> in the repo (github.com/spidertox/kshana).</p>
 <pre><code class="language-kshana">$fib(n){?n&lt;2{^n}^fib(n-1)+fib(n-2)}t:=0;@i:1..10{t+=fib(i)}!t</code></pre>
@@ -30,7 +30,9 @@ kshana run --debug file.ksh          # line/function trace + error stack
 kshana debug file.ksh                # interactive debugger: b/c/s/n/p/vars/bt/q
 kshana run --break 12 --break fib f.ksh  # debugger with line/function breakpoints
 kshana lsp                           # language server (stdio JSON-RPC)
-kshana --fast run file.ksh           # inline/tail-call; trace approximate, fib35 73-&gt;24ms</code></pre>
+kshana --fast run file.ksh           # inline/tail-call; trace approximate, fib35 73-&gt;24ms
+kshana test [file|dir] [--json]      # *_test.ksh/test_*.ksh, $test_*() + assert
+kshana prof file.ksh [--coverage]    # per-function calls+ms (stderr); coverage lines</code></pre>
 <h2>Types &amp; literals</h2>
 <p><code>i</code> int · <code>f</code> float · <code>s</code> string · <code>b</code> bool · <code>v</code> void ·</p>
 <p><code>ai af as ab</code> arrays · <code>aName</code> array of struct. Composite spelling is</p>
@@ -117,6 +119,12 @@ tasks:aTask:=[Task{&quot;a&quot;,true}]   # array of structs
 <tr><th>Trace</th><th><code>trace():s</code> last error stack <code>&quot;main:1 &gt; outer:3 &gt; inner:1&quot;</code> — always on, also in error JSON</th></tr>
 <tr><th>Sockets</th><th><code>tcplisten(port):i</code> (0=ephemeral) <code>tcpport(fd):i</code> <code>tcpaccept(srv):i</code> <code>tcpacceptt(srv,ms):i</code> <code>tcpconnect(host,port):i</code> <code>tcpsend(fd,s):i</code> <code>tcprecv(fd,max):s</code> <code>tcpclose(fd):b</code> <code>tcperr():s</code> — fd or -1, error-as-value; example <code>examples/webserver.ksh</code></th></tr>
 <tr><th>Futures</th><th><code>fut(f,arg):ui</code> <code>await(f):i</code> (consumes) <code>awaitt(f,ms):ai</code> <code>[1,v]</code>/<code>[0,0]</code> <code>futdone(f):b</code> <code>futall(fs:aui):ai</code> <code>futrace(fs:aui):i</code> — over <code>spn</code> threads</th></tr>
+<tr><th>String futures</th><th><code>futs(f,arg):us</code> <code>awaits(f):s</code> (consumes) <code>awaitts(f,ms):as</code> <code>[&quot;1&quot;,v]</code>/<code>[&quot;0&quot;,&quot;&quot;]</code> <code>futdone(f):b</code> (ui/us) <code>futsall(fs:aus):as</code> <code>futsrace(fs:aus):s</code> — parallel HTTP: <code>examples/async_http.ksh</code></th></tr>
+<tr><th>HTTP</th><th><code>hget(url):s</code> <code>hpost(url,body):s</code> <code>hgeth/hposth(url[,body],headers:as):s</code> <code>hhead(url):s</code> <code>hreq(method,url,body,headers:as):s</code> — curl, <code>&quot;&quot;</code>+<code>fe()</code> on error</th></tr>
+<tr><th>TLS</th><th><code>tlslisten(port,cert,key):i</code> <code>tlsaccept/tlsacceptt(srv[,ms]):i</code> <code>tlsconnect(host,port):i</code> (no verify) <code>tlsconnectv(host,port):i</code> (CA+hostname) <code>tlssend(h,s):i</code> <code>tlsrecv(h,max):s</code> <code>tlsclose(h):b</code> <code>tlsport(h):i</code> <code>tlserr():s</code> — libssl via dlopen, -1+<code>tlserr()</code>; <code>examples/tls_echo.ksh</code></th></tr>
+<tr><th>SQLite</th><th><code>sqlopen(path):i</code> (<code>&quot;:memory:&quot;</code> ok) <code>sqlexec(db,sql):b</code> <code>sqlquery(db,sql):as</code> rows tab-joined <code>sqlclose(db):b</code> <code>sqlerr():s</code> — libsqlite3 via dlopen; no param binding, escape values; pure-KSHANA KV: <code>stdlib/kkv.ksh</code></th></tr>
+<tr><th>Assert/test</th><th><code>assert(cond):b</code> <code>assertm(cond,msg):b</code> — catchable R112; <code>kshana test</code> discovery</th></tr>
+<tr><th>Generics</th><th><code>$id&lt;T&gt;(x:T):T</code> return-context inference (<code>xs:as:=empty()</code>); method <code>$Point.pick&lt;T&gt;(v:T):T</code>; struct <code>%Box&lt;T&gt;{v:T}</code> + <code>$Box&lt;T&gt;.get():T</code>, <code>Box{42}</code>/<code>Box&lt;s&gt;</code>/<code>aBox&lt;i&gt;</code></th></tr>
 <tr><th>UTF-8</th><th><code>ulen(s):i</code> codepoints (not bytes) <code>uat(s,i):s</code> <code>ucode(s,i):i</code> (-1 OOB) <code>uchr(cp):s</code> <code>uslice(s,lo,hi):s</code> <code>uvalid(s):b</code> — Hindi text counts correctly</th></tr>
 <tr><th>Dry-run</th><th><code>hush(b):b</code> suppress <code>!</code>/<code>out</code>/<code>err</code> + side-effect builtins no-op; returns previous (REPL replay uses it)</th></tr>
 </table>
@@ -149,12 +157,19 @@ n:=kjparse(&quot;{\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&q
 <p>catchable with <code>??{ }:{ }</code> and always carry a <code>&quot;stack&quot;</code> in JSON.</p>
 <p>Warnings: <code>W201</code> unused var · <code>W202</code> unused function · <code>W203</code> missing return ·</p>
 <p><code>W204</code> unreachable · <code>W205</code> shadows global.</p>
-<h2>Honest limitations (v6.7.0)</h2>
+<h2>Honest limitations (v6.8.0)</h2>
 <p>No classes/class inheritance (embedding + interfaces instead) or</p>
 <p>lambdas. Sockets are TCP/text only (POSIX; Windows stubs return -1 +</p>
-<p><code>tcperr()</code>), futures carry int results only (<code>ui</code>, single-await),</p>
-<p>generics v1 infer type arguments syntactically (annotate to help) and</p>
-<p>uninstantiated templates are not type-checked. Interface signature match</p>
+<p><code>tcperr()</code>), futures carry int (<code>ui</code>) or string (<code>us</code>) results, single-await;</p>
+<p>generics infer type arguments syntactically + expected-type context</p>
+<p>(annotate to help), uninstantiated templates are not type-checked,</p>
+<p>bare <code>Box</code> without <code>&lt;...&gt;</code> is not a complete type. TLS/SQLite load</p>
+<p>libssl/libsqlite3 via dlopen at runtime (missing lib = error-as-value;</p>
+<p>Windows stubs unsupported); <code>tlsconnect</code> does not verify certs</p>
+<p>(<code>tlsconnectv</code> does); SQLite has no parameter binding (escape</p>
+<p>values yourself), query rows are tab-joined text. Coverage is</p>
+<p>statement-line, not branch; profiling is inclusive time (recursion</p>
+<p>accumulates, <code>exit()</code> may omit main total). Interface signature match</p>
 <p>is exact types; no conversion between different interfaces. Maps have</p>
 <p>string or int keys (no other key types); channels carry ints or strings</p>
 <p>(no struct channels — serialize); lock/channel handles are plain ints</p>

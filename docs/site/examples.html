@@ -35,6 +35,23 @@ total:=red(map(tasks,mins),0,add);!total,&quot;minutes total&quot;
 ?=total{165{!&quot;plan ready&quot;}:{!&quot;plan changed&quot;}}
 !fw(&quot;/tmp/kshana_app_plan.txt&quot;,&quot;total=&quot;+ts(total)+&quot;\n&quot;),fr(&quot;/tmp/kshana_app_plan.txt&quot;)
 </code></pre>
+<h2>async_http.ksh</h2>
+<p>Async HTTP (v6.8): fetch many URLs in parallel with string futures.</p>
+<pre><code># Async HTTP (v6.8): fetch many URLs in parallel with string futures.
+# Run: kshana run examples/async_http.ksh -- https://example.com https://example.org
+# No args: fetches example.com + example.org (needs network + curl).
+$fetch(u:s):s{^hget(u)}
+urls:as:=args()
+?|urls|==0{urls:=[&quot;https://example.com&quot;,&quot;https://example.org&quot;]}
+fs:aus:=[]
+@u:urls{fs&lt;&lt;futs(fetch,u)}
+bodies:=futsall(fs)
+k:=0
+~k&lt;|urls|{
+?bodies[k]==&quot;&quot;{!urls[k],&quot;FAILED (network/curl?)&quot;}:{!urls[k],|bodies[k]|,&quot;bytes&quot;}
+k+=1
+}
+</code></pre>
 <h2>data.ksh</h2>
 <p>Data analysis demo: stdin se numbers padho, sort karo, stats nikalo</p>
 <pre><code># Data analysis demo: stdin se numbers padho, sort karo, stats nikalo
@@ -56,6 +73,14 @@ total = 0
 dohrao i in 1..1000000:
     total = total + i
 bolo total
+</code></pre>
+<h2>math_test.ksh</h2>
+<p>Test framework demo (v6.8): kshana test examples/math_test.ksh</p>
+<pre><code># Test framework demo (v6.8): kshana test examples/math_test.ksh
+# $test_*() functions + assert/assertm; FAIL par ex() message milta hai.
+$add(a:i,b:i):i{^a+b}
+$test_add(){assert(add(2,3)==5);assertm(add(0,0)==0,&quot;zero&quot;)}
+$test_string(){assert(&quot;namaste&quot;==&quot;namaste&quot;)}
 </code></pre>
 <h2>namaste.ksh</h2>
 <p>Kshana ka pehla program</p>
@@ -80,6 +105,26 @@ n.obj[&quot;age&quot;]:=kjint(22)
 !kslev(&quot;kitten&quot;,&quot;sitting&quot;),ksslug(&quot;Hello, KSHANA World!&quot;),kswords(&quot;  ek  do   teen &quot;)
 !kswrap(&quot;kshana agent ke liye bani hai aur tez hai&quot;,16)
 !kscenter(&quot;KSHANA&quot;,12),kstrunc(&quot;bahut lambi string hai&quot;,10)
+</code></pre>
+<h2>tls_echo.ksh</h2>
+<p>TLS echo server+client (v6.8, dlopen libssl -- OpenSSL runtime chahiye).</p>
+<pre><code># TLS echo server+client (v6.8, dlopen libssl -- OpenSSL runtime chahiye).
+# Cert banao: openssl req -x509 -newkey rsa:2048 -keyout key.pem -out cert.pem -days 1 -nodes -subj &quot;/CN=localhost&quot;
+# Run: kshana run examples/tls_echo.ksh -- cert.pem key.pem
+a:=args()
+cert:=&quot;cert.pem&quot;;key:=&quot;key.pem&quot;
+?|a|&gt;=2{cert:=a[0];key:=a[1]}
+srv:=tlslisten(0,cert,key)
+?srv&lt;0{!&quot;tlslisten failed:&quot;,tlserr();^^1}
+port:=tlsport(srv)
+$serve(h:i):i{c:=tlsacceptt(h,5000);req:=tlsrecv(c,4096);tlssend(c,&quot;echo:&quot;+req);tlsclose(c);^|req|}
+sf:=fut(serve,srv)
+cli:=tlsconnect(&quot;127.0.0.1&quot;,port)
+?cli&lt;0{!&quot;tlsconnect failed:&quot;,tlserr();^^1}
+tlssend(cli,&quot;namaste TLS&quot;)
+!tlsrecv(cli,4096)
+tlsclose(cli)
+!await(sf)&gt;0,tlsclose(srv)
 </code></pre>
 <h2>v6.ksh</h2>
 <p>KSHANA v6/v6.1 demo: methods, try/catch, crypto, concurrency, nested arrays, maps, locks/channels</p>
@@ -189,6 +234,39 @@ tcpsend(cli,&quot;GET / HTTP/1.1\r\nHost: localhost\r\n\r\n&quot;)
 !tcprecv(cli,4096)
 tcpclose(cli)
 !await(sf)&gt;0,tcpclose(srv)
+</code></pre>
+<h2>v68.ksh</h2>
+<p>KSHANA v6.8 demo: generic structs/methods, return-context inference,</p>
+<pre><code># KSHANA v6.8 demo: generic structs/methods, return-context inference,
+# string futures (us), SQLite, assert. Run: kshana run examples/v68.ksh
+# Profiling: kshana prof --coverage examples/v68.ksh
+# Tests:     kshana test examples/math_test.ksh
+$empty&lt;T&gt;():aT{^[]}
+xs:as:=empty()
+xs&lt;&lt;&quot;namaste&quot;
+!xs
+%Box&lt;T&gt;{v:T}
+$Box&lt;T&gt;.get():T{^self.v}
+b:=Box{42}
+c:Box&lt;s&gt;:=Box{&quot;hi&quot;}
+!b.get(),c.get()
+$unwrap&lt;T&gt;(x:Box&lt;T&gt;):T{^x.v}
+!unwrap(b),unwrap(c)
+%Point{x:i,y:i}
+$Point.pick&lt;T&gt;(v:T):T{^v}
+p:=Point{3,4}
+!p.pick(&quot;x&quot;),p.pick(9)
+$fetch(u:s):s{slp(30);^&quot;body:&quot;+u}
+fs:aus:=[futs(fetch,&quot;a&quot;),futs(fetch,&quot;b&quot;)]
+!futsall(fs)
+db:=sqlopen(&quot;:memory:&quot;)
+assert(db&gt;=0)
+sqlexec(db,&quot;create table t(a,b)&quot;)
+sqlexec(db,&quot;insert into t values(1,&#x27;namaste&#x27;),(2,&#x27;duniya&#x27;)&quot;)
+!sqlquery(db,&quot;select a,b from t order by a&quot;)
+sqlclose(db)
+assertm(1+1==2,&quot;math theek hai&quot;)
+!&quot;v6.8 ok&quot;
 </code></pre>
 <h2>webserver.ksh</h2>
 <p>KSHANA v6.7 web server: asal TCP socket par HTTP/1.1 jawab.</p>

@@ -128,6 +128,58 @@ out:=jobj([&quot;status&quot;,&quot;date&quot;],[&quot;ok&quot;,today()]);!hpost
 <p>Legacy keyword syntax (Hinglish, English, and Unicode aliases) still</p>
 <p>compiles for backward compatibility, but it is non-canonical; <code>kshana fmt</code></p>
 <p>rewrites any alias form into the canonical symbol form.</p>
+<h2>What&#x27;s new in v6.8.0</h2>
+<p>Generics complete, string futures, TLS, SQLite, test framework,</p>
+<p>profiling/coverage. Both compilers, fixpoint intact.</p>
+<p>Full notes: <code>docs/releases/v6.8.0.md</code>.</p>
+<ul>
+<li><strong>Generics complete</strong>: return-context inference (<code>xs:as:=empty()</code>,</li>
+</ul>
+<p>  <code>$mk():ai{^empty()}</code>, annotated arguments — expected type flows into</p>
+<p>  generic calls, deferred across expansion rounds), generic methods</p>
+<p>  (<code>$Point.pick&lt;T&gt;(v:T):T</code>), generic structs (<code>%Box&lt;T&gt;{v:T}</code> with</p>
+<p>  <code>Box{42}</code>, <code>c:Box&lt;s&gt;</code>, <code>aBox&lt;i&gt;</code>, methods <code>$Box&lt;T&gt;.get():T</code> and</p>
+<p>  generic methods on them <code>$Box&lt;T&gt;.pick&lt;U&gt;(v:U):U</code>, generic functions</p>
+<p>  over <code>Box&lt;T&gt;</code>). Monomorphized identically in both compilers.</p>
+<ul>
+<li><strong>String futures</strong>: <code>futs(f,arg):us</code> starts <code>$f(s):s</code> on a thread;</li>
+</ul>
+<p>  <code>awaits</code>, <code>awaitts(f,ms):as</code> (<code>[&quot;1&quot;,v]</code>/<code>[&quot;0&quot;,&quot;&quot;]</code>), <code>futdone</code></p>
+<p>  (ui or us), <code>futsall(fs:aus):as</code>, <code>futsrace(fs:aus):s</code>.</p>
+<p>  <code>examples/async_http.ksh</code> fetches URLs in parallel.</p>
+<ul>
+<li><strong>Generic HTTP</strong>: <code>hreq(method,url,body,headers:as):s</code> — any method,</li>
+</ul>
+<p>  body and headers via curl (joins <code>hget/hpost/hgeth/hposth/hhead</code>).</p>
+<ul>
+<li><strong>TLS/HTTPS</strong>: <code>tlslisten(port,cert,key)</code>, <code>tlsaccept/tlsacceptt</code>,</li>
+</ul>
+<p>  <code>tlsconnect</code> (no cert verify — dev/self-signed), <code>tlsconnectv</code></p>
+<p>  (CA + hostname verify), <code>tlssend/tlsrecv/tlsclose/tlsport/tlserr</code>.</p>
+<p>  OpenSSL is loaded at runtime via <code>dlopen</code> (libssl.so.3/.so/.1.1,</p>
+<p>  .dylib) — no link-time dependency; missing library = -1 +</p>
+<p>  <code>tlserr()</code>. <code>examples/tls_echo.ksh</code>. POSIX; Windows stubs error.</p>
+<ul>
+<li><strong>SQLite</strong>: <code>sqlopen(path)</code> (<code>&quot;:memory:&quot;</code> ok), <code>sqlexec(db,sql)</code>,</li>
+</ul>
+<p>  <code>sqlquery(db,sql):as</code> (rows, columns tab-joined, NULL = &quot;&quot;),</p>
+<p>  <code>sqlclose</code>, <code>sqlerr()</code>. libsqlite3 via <code>dlopen</code>, error-as-value.</p>
+<p>  No parameter binding yet — escape values yourself. <code>stdlib/kkv.ksh</code></p>
+<p>  is a no-library file-backed KV store in pure KSHANA.</p>
+<ul>
+<li><strong>Test framework</strong>: <code>assert(cond)</code>/<code>assertm(cond,msg)</code> builtins</li>
+</ul>
+<p>  (catchable <code>R112</code>), <code>kshana test [file|dir]</code> discovers</p>
+<p>  <code><em>_test.ksh</code>/<code>test_</em>.ksh</code> recursively, runs each <code>$test_*()</code> in a</p>
+<p>  try/catch, PASS/FAIL per test + summary, <code>--json</code>, exit code.</p>
+<p>  Files without <code>$test_*</code> run as-is (top-level asserts).</p>
+<p>  <code>examples/math_test.ksh</code>.</p>
+<ul>
+<li><strong>Profiling/coverage</strong>: <code>kshana prof file.ksh</code> (or <code>--prof</code>) prints</li>
+</ul>
+<p>  per-function call counts + inclusive total_ms to stderr;</p>
+<p>  <code>--coverage</code> prints statement-line coverage + uncovered lines.</p>
+<p>  Both combine; <code>main</code> included.</p>
 <h2>What&#x27;s new in v6.7.0</h2>
 <p>Sockets, futures, Unicode, generics. Both compilers, fixpoint intact.</p>
 <p>Full notes: <code>docs/releases/v6.7.0.md</code>.</p>
@@ -669,6 +721,7 @@ KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v63_tests.py  # 50 LSP/de
 KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v64_tests.py  # 70 fuzz-regression/security/memory checks (both compilers)
 KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v66_tests.py  # 44 fast/channels/int-maps/hush/LSP/guard checks (both compilers)
 KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v67_tests.py  # 41 sockets/futures/UTF-8/generics/LSP-rename/docs checks (both compilers)
+KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v68_tests.py  # 42 generics/string-futures/assert/test-framework/TLS/SQLite/hreq/prof checks (both compilers)
 python3 tests-symbol/fuzz_compiler.py --cases 5000  # seeded mutation fuzzing (add KSHANA_BIN + --self-cases for the self compiler)
 python3 self/compare_lexer.py            # KSHANA lexer vs Python lexer, token-for-token
 python3 self/compare_expr.py             # KSHANA expression parser vs Python parser

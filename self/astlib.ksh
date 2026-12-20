@@ -101,7 +101,27 @@ t:=pexpect("NAME",what)
 ann:=normtype(t.val)
 okv:=has(" int float string bool void ai af as ab "," "+ann+" ")||istypename(t.val)
 ?!okv{perr("unknown type '"+t.val+"'; i/f/s/b/ai/aai/mi/mai ya StructName use karo",t)}
+?pkind()=="<"{
+# Generic struct type: Box<T> / Box<i> / aBox<s> (v6.8)
+padv();inners:as:=[parsetype(what)]
+~pmatch(","){inners<<parsetype(what)}
+pexpect(">","generic type ke baad '>'")
+ann:=ann+"<"+jn(inners,",")+">"
+}
 ^ann
+}
+$parsetps():as{
+# cur is '<': generic type parameters, single Capital letters
+padv();tps:as:=[]
+~true{
+tp:=pexpect("NAME","generic type parameter (T, U, ...)")
+?(|tp.val|!=1)||(ord(tp.val,0)<65)||(ord(tp.val,0)>90){perr("generic type parameter ek Capital letter hona chahiye (T, U, ...)",tp)}
+?idx(tps,tp.val)>=0{perr("generic type parameter '"+tp.val+"' do baar hai",tp)}
+tps<<tp.val
+?!pmatch(","){!!}
+}
+pexpect(">","generic type parameters ke baad '>'")
+^tps
 }
 $penter():b{
 *pdepth
@@ -153,23 +173,21 @@ $parsefunc():i{
 tok:=pexpect("KAAM","")
 name:=pexpect("NAME","kaam ke baad function ka naam")
 fname:=name.val
+# $id<T> generic fn, $Point.pick<T> generic method, $Box<T>.get():T /
+# $Box<T>.pick<U> generic-struct method (v6.8); encoded in the name
 ?pkind()=="<"{
-padv();tps:as:=[]
-~true{
-tp:=pexpect("NAME","generic type parameter (T, U, ...)")
-?(|tp.val|!=1)||(ord(tp.val,0)<65)||(ord(tp.val,0)>90){perr("generic type parameter ek Capital letter hona chahiye (T, U, ...)",tp)}
-?idx(tps,tp.val)>=0{perr("generic type parameter '"+tp.val+"' do baar hai",tp)}
-tps<<tp.val
-?!pmatch(","){!!}
-}
-pexpect(">","generic type parameters ke baad '>'")
+tps:=parsetps()
 fname:=name.val+"<"+jn(tps,",")+">"
 }
 params:ai:=[]
 ?(pkind()==".")&&(ppeek(1).kind=="NAME"){
 padv();mn:=padv()
 params<<mk("Param","self",name.val,"",mn.line,mn.col)
-fname:=name.val+"."+mn.val
+fname:=fname+"."+mn.val
+?pkind()=="<"{
+mtps:=parsetps()
+fname:=fname+"<"+jn(mtps,",")+">"
+}
 }
 pexpect("(","function naam ke baad '('")
 ?pkind()!=")"{
@@ -183,7 +201,7 @@ params<<mk("Param",p.val,ann,"",p.line,p.col)
 pexpect(")","parameters ke baad ')'")
 rann:=""
 ?(pkind()=="->")||(pkind()=="ARROW"){padv();rann:=parsetype("return type")}
-?(rann=="")&&(pkind()==":")&&(ppeek(1).kind=="NAME")&&istypename(ppeek(1).val)&&(ppeek(2).kind=="{"){
+?(rann=="")&&(pkind()==":")&&(ppeek(1).kind=="NAME")&&istypename(ppeek(1).val)&&((ppeek(2).kind=="{")||(ppeek(2).kind=="<")){
 padv();rann:=parsetype("return type")}
 ?pkind()!="{"{pexpect(":","$/kaam definition ke baad '{' ya ':'")}
 body:=parseblock()
@@ -200,11 +218,16 @@ nt:=pexpect("NAME","% ke baad StructName (Capital se shuru)")
 ?(|nt.val|==0)||(ord(nt.val,0)<65)||(ord(nt.val,0)>90){perr("struct ka naam Capital letter se shuru hona chahiye",nt)}
 snamev:=nt.val
 ?isiface{snamev:="%"+nt.val}
+?!isiface&&pkind()=="<"{
+# Generic struct (v6.8): %Box<T>{v:T}
+tps:=parsetps()
+snamev:=nt.val+"<"+jn(tps,",")+">"
+}
 ?!isiface&&pkind()==":"{
 padv()
 impl:=pexpect("NAME","implements ke baad InterfaceName").val
 ~pmatch(","){impl+=","+pexpect("NAME","implements ke baad InterfaceName").val}
-snamev:=nt.val+":"+impl
+snamev:=snamev+":"+impl
 }
 pexpect("{","struct naam ke baad '{field:type,...}'")
 n:=mk("StructDef",snamev,"","",tok.line,tok.col)

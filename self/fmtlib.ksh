@@ -10,6 +10,12 @@ c:=s[k];code:=ord(s,k)
 }
 $fmttype(t:s):s{
 ?t=="int"{^"i"}?t=="float"{^"f"}?t=="string"{^"s"}?t=="bool"{^"b"}?t=="void"{^"v"}
+?has(t,"<")&&suf(t,">"){
+parts:=sp(t,"<")
+inners:as:=[]
+@x:a_gen_splitargs(parts[1][0:|parts[1]|-1]){inners<<fmttype(x)}
+^parts[0]+"<"+jn(inners,",")+">"
+}
 ^t
 }
 $prec(op:s):i{

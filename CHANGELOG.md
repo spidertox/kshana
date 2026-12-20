@@ -10,6 +10,32 @@ before that), so early entries summarize what those documents record
 rather than quoting per-commit history. Dates are given only where the
 project record states them.
 
+## [6.8.0] - 2026-12-20
+
+Generics complete, string futures, TLS, SQLite, test framework,
+profiling/coverage. Both compilers, fixpoint intact.
+
+### Added
+- Generics: return-context (expected-type) inference, generic methods
+  `$Point.pick<T>(v:T):T`, generic structs `%Box<T>{v:T}` with
+  clone methods and generic methods on generic structs.
+- String futures `futs/awaits/awaitts/futsall/futsrace`, `us`/`aus`
+  types; `examples/async_http.ksh` parallel fetch.
+- `hreq(method,url,body,headers)` generic HTTP via curl.
+- TLS builtins `tlslisten/tlsaccept/tlsacceptt/tlsconnect/
+  tlsconnectv/tlssend/tlsrecv/tlsclose/tlsport/tlserr` — OpenSSL via
+  runtime dlopen, no link dependency; `examples/tls_echo.ksh`.
+- SQLite builtins `sqlopen/sqlexec/sqlquery/sqlclose/sqlerr` —
+  libsqlite3 via runtime dlopen; `stdlib/kkv.ksh` pure-KSHANA
+  file-backed KV store.
+- `assert`/`assertm` builtins (catchable R112) + `kshana test`
+  discovery runner (`*_test.ksh`/`test_*.ksh`, `$test_*` functions,
+  `--json`); `examples/math_test.ksh`.
+- `kshana prof` / `--prof` per-function calls + inclusive ms;
+  `--coverage` statement-line coverage with uncovered lines.
+- Canonical test 41, `tests-symbol/run_v68_tests.py` (42 checks,
+  both compilers), `examples/v68.ksh`.
+
 ## [6.7.0] - 2026-12-20
 
 Sockets, futures, Unicode, generics. Both compilers, fixpoint intact.

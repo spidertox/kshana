@@ -1,4 +1,4 @@
-# Kshana Language Specification v6.7
+# Kshana Language Specification v6.8
 
 **KSHANA is a programming language designed exclusively for AI coding agents.**
 Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):
@@ -867,3 +867,52 @@ C/KSHANA runtime boundary: `docs/RUNTIME-KSHANA.md` and
 - Docs site: `scripts/build_docs.py` renders `docs/*.md` plus
   README/SPEC/DESIGN-AI to static HTML in `docs/site/` with an
   examples gallery page generated from `examples/*.ksh`.
+
+## 16. v6.8 additions — generics complete, string futures, TLS, SQLite, test, prof
+
+- Generics: type arguments also infer from expected-type context
+  (annotated assignment/return/argument, struct fields, array/map
+  literals, `+` operands); unresolved generic calls defer across
+  expansion rounds before erroring. Generic methods
+  `$Type.name<T>(...)` clone per receiver+type set; generic structs
+  `%Box<T>{v:T}` instantiate as `Box__i` etc. from literals
+  (`Box{42}`), annotations (`Box<s>`, `aBox<i>`), generic function
+  params/returns (`$unwrap<T>(x:Box<T>):T`), with methods
+  `$Box<T>.get():T` cloned per instantiation and generic methods on
+  generic structs (`$Box<T>.pick<U>(v:U):U`). Bare `Box` is not a
+  complete type. Monomorphization identical in both compilers.
+- String futures: `us` future-of-string (`aus` arrays);
+  `futs(f,arg):us` runs `$f(s):s` on a thread (256 slots),
+  `awaits` consumes, `awaitts(f,ms):as` returns `["1",value]` or
+  `["0",""]`, `futdone` accepts `ui`/`us`, `futsall`/`futsrace`
+  join all/first. `hush(true)` starts no thread.
+- `hreq(method,url,body,headers:as):s`: generic HTTP via curl;
+  method validated, CR/LF in headers rejected.
+- TLS (POSIX; Windows stubs error): OpenSSL loaded via dlopen
+  (libssl.so.3/.so/.1.1/.dylib), no link-time dependency, missing
+  library is -1/`""`/`false` + `tlserr()` (mirrored to `fe()`).
+  `tlslisten(port,cert_pem,key_pem):i`, `tlsaccept/tlsacceptt`,
+  `tlsconnect` (no certificate verification), `tlsconnectv`
+  (default CA paths, peer + hostname verification), `tlssend`,
+  `tlsrecv`, `tlsclose`, `tlsport`, `tlserr`. 64 handle slots.
+  `hush(true)` opens nothing.
+- SQLite (POSIX; Windows stubs error): libsqlite3 via dlopen
+  (libsqlite3.so.0/.so/.dylib). `sqlopen(path):i` (`":memory:"`),
+  `sqlexec(db,sql):b`, `sqlquery(db,sql):as` (tab-joined text rows,
+  NULL = ""), `sqlclose`, `sqlerr`. No parameter binding — callers
+  escape values. 64 handle slots. `stdlib/kkv.ksh` is a pure-KSHANA
+  file-backed KV store needing no library.
+- `assert(cond):b` / `assertm(cond,msg):b`: false raises catchable
+  `R112` with the message (`ex()`); no-op under `hush(true)`.
+  `kshana test [file|dir]` discovers `*_test.ksh`/`test_*.ksh`
+  recursively (skipping `.git`), runs each `$test_*()` in try/catch,
+  prints `<path>: PASS/FAIL <test>` + `test: X passed, Y failed`,
+  `--json` supported, exit 0 only if some passed and none failed.
+  Files without `$test_*` run as-is (top-level asserts count once);
+  top-level code runs once before the tests.
+- Profiling: `kshana prof` / `--prof` wraps each function, reports
+  `prof: <name> calls=<n> total_ms=<x>` (inclusive, sorted desc) to
+  stderr at exit, `main` included; `exit()` may omit main total.
+  `--coverage` reports statement-line coverage
+  `coverage: hit/total lines (pct%)` + up to 50 uncovered lines
+  (lines >99999 ignored; not branch coverage).

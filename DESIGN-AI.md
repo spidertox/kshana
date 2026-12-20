@@ -256,3 +256,23 @@ both compilers; inference is syntactic and its failure mode is an
 actionable error ("annotate the argument"), not a guess. LSP rename/
 references are document-local and skip strings/comments. Full
 semantics: SPEC.md section 15.
+
+## v6.8 additions (generics complete, string futures, TLS, SQLite, test, prof)
+
+Agent-facing summary: generics now infer from expected-type context
+(`xs:as:=empty()`), support generic methods (`$Point.pick<T>`) and
+generic structs (`%Box<T>{v:T}`, `Box{42}`, `Box<s>`, `aBox<i>`,
+clone methods) — still one spelling, monomorphized identically in
+both compilers, inference failure is an actionable annotate error.
+String futures (`us`/`aus`, `futs/awaits/futsall`) mirror the int
+futures agents already know and make parallel HTTP a three-liner
+(`examples/async_http.ksh`); `hreq` covers any method/headers. TLS
+and SQLite are error-as-value with `tlserr()`/`sqlerr()`, loaded via
+dlopen so generated C never gains a link dependency and a missing
+library degrades to -1, not a build failure; `tlsconnect` skips cert
+verification (dev), `tlsconnectv` verifies CA + hostname — agents
+must pick deliberately. SQLite has no parameter binding: escape
+values. `assert`/`assertm` + `kshana test` discovery give agents a
+verify loop inside the language; `kshana prof`/`--coverage` report
+calls+inclusive ms and statement-line coverage on stderr. Full
+semantics: SPEC.md section 16.

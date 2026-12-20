@@ -8,7 +8,7 @@ overflow-x:auto} pre code{background:none;color:inherit;padding:0}
 table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
 nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
 h1,h2,h3{color:#16213e}
-</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Kshana Language Specification v6.7</h1>
+</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Kshana Language Specification v6.8</h1>
 <p><strong>KSHANA is a programming language designed exclusively for AI coding agents.</strong></p>
 <p>Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):</p>
 <p><code>$</code> function, <code>^</code> return, <code>?</code>/<code>:</code> if/else, <code>@i:a..b[;step]</code> for-range,</p>
@@ -797,4 +797,65 @@ kshana remove repo</code></pre>
 <li>Docs site: <code>scripts/build_docs.py</code> renders <code>docs/*.md</code> plus</li>
 </ul>
 <p>  README/SPEC/DESIGN-AI to static HTML in <code>docs/site/</code> with an</p>
-<p>  examples gallery page generated from <code>examples/*.ksh</code>.</p></body></html>
+<p>  examples gallery page generated from <code>examples/*.ksh</code>.</p>
+<h2>16. v6.8 additions — generics complete, string futures, TLS, SQLite, test, prof</h2>
+<ul>
+<li>Generics: type arguments also infer from expected-type context</li>
+</ul>
+<p>  (annotated assignment/return/argument, struct fields, array/map</p>
+<p>  literals, <code>+</code> operands); unresolved generic calls defer across</p>
+<p>  expansion rounds before erroring. Generic methods</p>
+<p>  <code>$Type.name&lt;T&gt;(...)</code> clone per receiver+type set; generic structs</p>
+<p>  <code>%Box&lt;T&gt;{v:T}</code> instantiate as <code>Box__i</code> etc. from literals</p>
+<p>  (<code>Box{42}</code>), annotations (<code>Box&lt;s&gt;</code>, <code>aBox&lt;i&gt;</code>), generic function</p>
+<p>  params/returns (<code>$unwrap&lt;T&gt;(x:Box&lt;T&gt;):T</code>), with methods</p>
+<p>  <code>$Box&lt;T&gt;.get():T</code> cloned per instantiation and generic methods on</p>
+<p>  generic structs (<code>$Box&lt;T&gt;.pick&lt;U&gt;(v:U):U</code>). Bare <code>Box</code> is not a</p>
+<p>  complete type. Monomorphization identical in both compilers.</p>
+<ul>
+<li>String futures: <code>us</code> future-of-string (<code>aus</code> arrays);</li>
+</ul>
+<p>  <code>futs(f,arg):us</code> runs <code>$f(s):s</code> on a thread (256 slots),</p>
+<p>  <code>awaits</code> consumes, <code>awaitts(f,ms):as</code> returns <code>[&quot;1&quot;,value]</code> or</p>
+<p>  <code>[&quot;0&quot;,&quot;&quot;]</code>, <code>futdone</code> accepts <code>ui</code>/<code>us</code>, <code>futsall</code>/<code>futsrace</code></p>
+<p>  join all/first. <code>hush(true)</code> starts no thread.</p>
+<ul>
+<li><code>hreq(method,url,body,headers:as):s</code>: generic HTTP via curl;</li>
+</ul>
+<p>  method validated, CR/LF in headers rejected.</p>
+<ul>
+<li>TLS (POSIX; Windows stubs error): OpenSSL loaded via dlopen</li>
+</ul>
+<p>  (libssl.so.3/.so/.1.1/.dylib), no link-time dependency, missing</p>
+<p>  library is -1/<code>&quot;&quot;</code>/<code>false</code> + <code>tlserr()</code> (mirrored to <code>fe()</code>).</p>
+<p>  <code>tlslisten(port,cert_pem,key_pem):i</code>, <code>tlsaccept/tlsacceptt</code>,</p>
+<p>  <code>tlsconnect</code> (no certificate verification), <code>tlsconnectv</code></p>
+<p>  (default CA paths, peer + hostname verification), <code>tlssend</code>,</p>
+<p>  <code>tlsrecv</code>, <code>tlsclose</code>, <code>tlsport</code>, <code>tlserr</code>. 64 handle slots.</p>
+<p>  <code>hush(true)</code> opens nothing.</p>
+<ul>
+<li>SQLite (POSIX; Windows stubs error): libsqlite3 via dlopen</li>
+</ul>
+<p>  (libsqlite3.so.0/.so/.dylib). <code>sqlopen(path):i</code> (<code>&quot;:memory:&quot;</code>),</p>
+<p>  <code>sqlexec(db,sql):b</code>, <code>sqlquery(db,sql):as</code> (tab-joined text rows,</p>
+<p>  NULL = &quot;&quot;), <code>sqlclose</code>, <code>sqlerr</code>. No parameter binding — callers</p>
+<p>  escape values. 64 handle slots. <code>stdlib/kkv.ksh</code> is a pure-KSHANA</p>
+<p>  file-backed KV store needing no library.</p>
+<ul>
+<li><code>assert(cond):b</code> / <code>assertm(cond,msg):b</code>: false raises catchable</li>
+</ul>
+<p>  <code>R112</code> with the message (<code>ex()</code>); no-op under <code>hush(true)</code>.</p>
+<p>  <code>kshana test [file|dir]</code> discovers <code><em>_test.ksh</code>/<code>test_</em>.ksh</code></p>
+<p>  recursively (skipping <code>.git</code>), runs each <code>$test_*()</code> in try/catch,</p>
+<p>  prints <code>&lt;path&gt;: PASS/FAIL &lt;test&gt;</code> + <code>test: X passed, Y failed</code>,</p>
+<p>  <code>--json</code> supported, exit 0 only if some passed and none failed.</p>
+<p>  Files without <code>$test_*</code> run as-is (top-level asserts count once);</p>
+<p>  top-level code runs once before the tests.</p>
+<ul>
+<li>Profiling: <code>kshana prof</code> / <code>--prof</code> wraps each function, reports</li>
+</ul>
+<p>  <code>prof: &lt;name&gt; calls=&lt;n&gt; total_ms=&lt;x&gt;</code> (inclusive, sorted desc) to</p>
+<p>  stderr at exit, <code>main</code> included; <code>exit()</code> may omit main total.</p>
+<p>  <code>--coverage</code> reports statement-line coverage</p>
+<p>  <code>coverage: hit/total lines (pct%)</code> + up to 50 uncovered lines</p>
+<p>  (lines &gt;99999 ignored; not branch coverage).</p></body></html>
