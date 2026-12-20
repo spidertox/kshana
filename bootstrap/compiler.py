@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-VERSION = "6.1.0"
+VERSION = "6.2.0"
 
 KEYWORDS = {
     "kaam": "KAAM", "wapas": "WAPAS", "agar": "AGAR", "warna": "WARNA",
@@ -49,7 +49,8 @@ TYPE_ALIASES = {"i": "int", "f": "float", "s": "string", "b": "bool", "v": "void
                 "ai": "ai", "af": "af", "as": "as", "ab": "ab"}
 ARRAY_TYPES = {"ai", "af", "as", "ab"}
 ELEM_TYPE = {"ai": "int", "af": "float", "as": "string", "ab": "bool",
-             "mi": "int", "mf": "float", "ms": "string", "mb": "bool"}
+             "mi": "int", "mf": "float", "ms": "string", "mb": "bool",
+             "ri": "int", "rf": "float", "rs": "string", "rb": "bool"}
 TYPE_CODE = {"int": "i", "float": "f", "string": "s", "bool": "b", "void": "v",
              "ai": "ai", "af": "af", "as": "as", "ab": "ab"}
 
@@ -63,11 +64,11 @@ def _valid_type_word(word) -> bool:
         return True
     if word[:1].isupper():
         return True
-    if word[:1] in ("a", "m") and len(word) >= 2:
+    if word[:1] in ("a", "m", "r") and len(word) >= 2:
         rest = word[1:]
         if rest in ("i", "f", "s", "b") or rest[:1].isupper():
             return True
-        return len(rest) >= 2 and rest[:1] in ("a", "m") \
+        return len(rest) >= 2 and rest[:1] in ("a", "m", "r") \
             and _valid_type_word(rest)
     return False
 # Built-in (stdlib) functions: name -> (min_args, max_args).  These names are
@@ -103,7 +104,9 @@ BUILTINS = {"abs": (1, 1), "min": (2, 2), "max": (2, 2), "sqrt": (1, 1),
             "mhas": (2, 2), "mdel": (2, 2), "mkeys": (1, 1), "mget": (3, 3),
             "lnew": (0, 0), "lock": (1, 1), "unlock": (1, 1), "ltry": (1, 1),
             "chnew": (1, 1), "chsend": (2, 2), "chrecv": (1, 1),
-            "chsendt": (3, 3), "chrecvt": (2, 2), "chclose": (1, 1)}
+            "chsendt": (3, 3), "chrecvt": (2, 2), "chclose": (1, 1),
+            # v6.2: Result constructors + stack trace
+            "ok": (1, 1), "bad": (1, 1), "trace": (0, 0)}
 # Math constants (predefined float names, shadowable): pi, tau, eu.
 CONSTANTS = {"pi": "3.141592653589793", "tau": "6.283185307179586",
              "eu": "2.718281828459045"}
@@ -912,23 +915,69 @@ class Parser:
                        body=body, line=tok.line, col=tok.col)
 
     def parse_structdef(self):
+        # %Name{field:type,+Embedded} struct (embedding = composition +
+        # promoted fields/methods); %Name:Iface{...} implements-clause
+        # (compile-time method-set check); %%Name{m(args):ret,...}
+        # interface/protocol. Encoded in StructDef name/fields so the
+        # AST shape (and the self compiler's node pool) stays unchanged:
+        # iface name "%Shape", embedded field ("+Animal","Animal"),
+        # iface method field (mname, "ptype,ptype>rettype").
         tok = self.expect("%")
+        is_iface = self.match("%") is not None
         name_tok = self.expect("NAME", "% ke baad StructName (Capital se shuru)")
         if not name_tok.value[:1].isupper():
             self.error("struct ka naam Capital letter se shuru hona chahiye", name_tok)
+        name = ("%" if is_iface else "") + name_tok.value
+        if not is_iface and self.cur.kind == ":":
+            self.advance()
+            impls = [self.expect("NAME", "implements ke baad InterfaceName").value]
+            while self.match(","):
+                impls.append(self.expect(
+                    "NAME", "implements ke baad InterfaceName").value)
+            name = name_tok.value + ":" + ",".join(impls)
         self.expect("{", "struct naam ke baad '{field:type,...}'")
         fields = []
         while self.cur.kind != "}":
-            f = self.expect("NAME", "field ka naam")
-            self.expect(":", "field naam ke baad ':type'")
-            fields.append((f.value, self._parse_type("field type")))
+            if self.cur.kind == "+":
+                self.advance()
+                emb = self.expect("NAME", "+ ke baad embedded StructName")
+                if not emb.value[:1].isupper():
+                    self.error("+ ke baad embedded struct/interface ka "
+                               "Capital naam chahiye", emb)
+                fields.append(("+" + emb.value,
+                               "" if is_iface else emb.value))
+            elif is_iface:
+                f = self.expect("NAME", "interface method ka naam")
+                self.expect("(", "interface method ke baad '(args)'")
+                ptypes = []
+                if self.cur.kind != ")":
+                    while True:
+                        # name:type or bare type, both canonical-accepted
+                        if self.cur.kind == "NAME" and \
+                                self.peek().kind == ":":
+                            self.advance()
+                            self.advance()
+                        ptypes.append(self._parse_type("parameter type"))
+                        if not self.match(","):
+                            break
+                self.expect(")", "interface method args ke baad ')'")
+                ret = "void"
+                if self.cur.kind == ":" and self.peek().kind == "NAME" \
+                        and self._is_type_name(self.peek().value):
+                    self.advance()
+                    ret = self._parse_type("return type")
+                fields.append((f.value, ",".join(ptypes) + ">" + ret))
+            else:
+                f = self.expect("NAME", "field ka naam")
+                self.expect(":", "field naam ke baad ':type'")
+                fields.append((f.value, self._parse_type("field type")))
             if not self.match(","):
                 break
         self.expect("}", "struct definition ke ant mein '}'")
         if not fields:
             self.error("struct mein kam se kam ek field chahiye", tok)
         self.skip_newlines()
-        return StructDef(name=name_tok.value, fields=fields,
+        return StructDef(name=name, fields=fields,
                          line=tok.line, col=tok.col)
 
     def parse_match(self):
@@ -1237,7 +1286,7 @@ def unify(old: str, new: str) -> str:
         return "af"
     # Recursive composites: aai+aaf -> aaf, mi+mf -> mf, mai+maf -> maf.
     if len(old) >= 2 and len(new) >= 2 and old[0] == new[0] \
-            and old[0] in ("a", "m"):
+            and old[0] in ("a", "m", "r"):
         eo = ELEM_TYPE.get(old, old[1:])
         en = ELEM_TYPE.get(new, new[1:])
         merged = unify(eo, en)
@@ -1255,17 +1304,28 @@ class Analyzer:
         self.main_types: dict[str, str] = {}
         self.structs: dict[str, StructDef] = {}
         self.warnings: list[dict] = []
+        # v6.2: interfaces, embedding (flattened fields), implements
+        self.ifaces: dict[str, dict] = {}   # name -> {methods,node}
+        self.struct_fields: dict[str, list] = {}  # flattened [(f,t)]
+        self.embeds: dict[str, list] = {}  # struct -> [embedded names]
+        self.implements: dict[str, list] = {}
 
     def is_struct(self, t) -> bool:
         return t in self.structs
 
+    def is_iface(self, t) -> bool:
+        return t in self.ifaces
+
+    def fields_of(self, name) -> list:
+        return self.struct_fields.get(name, [])
+
     def _valid_composite(self, t) -> bool:
-        if not isinstance(t, str) or len(t) < 2 or t[0] not in ("a", "m"):
+        if not isinstance(t, str) or len(t) < 2 or t[0] not in ("a", "m", "r"):
             return False
         rest = t[1:]
         if rest in ("i", "f", "s", "b"):
             return True
-        if rest in self.structs:
+        if rest in self.structs or rest in self.ifaces:
             return True
         return self._valid_composite(rest)
 
@@ -1277,30 +1337,142 @@ class Analyzer:
         return isinstance(t, str) and t[:1] == "m" \
             and self._valid_composite(t)
 
+    def is_result(self, t) -> bool:
+        return isinstance(t, str) and t[:1] == "r" \
+            and self._valid_composite(t)
+
     def is_composite(self, t) -> bool:
+        # array/map only; Result and interfaces are separate value kinds
         return self.is_array(t) or self.is_map(t)
 
     def elem_of(self, t) -> str:
-        """Array element type, or map value type."""
+        """Array element / map value / Result payload type."""
         if t in ELEM_TYPE:
             return ELEM_TYPE[t]
-        if self.is_composite(t):
+        if self.is_composite(t) or self.is_result(t):
             return t[1:]
         return "unknown"
 
     def arrtype_of(self, elem: str) -> str:
         if elem in ("int", "float", "string", "bool"):
             return "a" + TYPE_CODE[elem]
-        if elem in self.structs or self.is_composite(elem):
+        if elem in self.structs or elem in self.ifaces \
+                or self.is_composite(elem) or self.is_result(elem):
             return "a" + elem
         return "unknown"
 
     def maptype_of(self, val: str) -> str:
         if val in ("int", "float", "string", "bool"):
             return "m" + TYPE_CODE[val]
-        if val in self.structs or self.is_composite(val):
+        if val in self.structs or val in self.ifaces \
+                or self.is_composite(val) or self.is_result(val):
             return "m" + val
         return "unknown"
+
+    def restype_of(self, elem: str) -> str:
+        if elem in ("int", "float", "string", "bool"):
+            return "r" + TYPE_CODE[elem]
+        if elem in self.structs or elem in self.ifaces \
+                or self.is_composite(elem) or self.is_result(elem):
+            return "r" + elem
+        return "unknown"
+
+    def embeds_of(self, name) -> list:
+        """All embedded structs, transitive, nearest first, deduped."""
+        out, seen = [], set()
+        def walk(n):
+            for e in self.embeds.get(n, []):
+                if e not in seen:
+                    seen.add(e)
+                    out.append(e)
+                    walk(e)
+        walk(name)
+        return out
+
+    def resolve_method(self, bt, mname):
+        """(owner, FuncDef) for bt.mname, following embedding promotion.
+        Returns (None, None) if absent; raises on ambiguous promotion."""
+        fn = self.functions.get(bt + "." + mname)
+        if fn is not None:
+            return bt, fn
+        found = []
+        for e in self.embeds_of(bt):
+            fn = self.functions.get(e + "." + mname)
+            if fn is not None:
+                found.append((e, fn))
+        # a nearer embed shadows its own embeds (same owner chain)
+        uniq = []
+        for e, fn in found:
+            if not any(e in self.embeds_of(o) for o, _ in uniq):
+                uniq.append((e, fn))
+        if len(uniq) > 1:
+            self.error(f"method '{mname}' ambiguous hai: "
+                       f"{' aur '.join(o for o, _ in uniq)} dono se aata hai "
+                       f"(struct)", self.structs.get(bt))
+        return uniq[0] if uniq else (None, None)
+
+    def iface_problems(self, struct_name, iface_name) -> list:
+        """Missing/mismatched methods of struct vs interface ([] = ok)."""
+        problems = []
+        for mname, ptypes, ret in self.ifaces[iface_name]["methods"]:
+            try:
+                owner, fn = self.resolve_method(struct_name, mname)
+            except KshanaError:
+                owner, fn = None, None
+            if fn is None:
+                problems.append(f"{mname}({','.join(ptypes)}):{ret} missing")
+                continue
+            got_p, got_r = fn.param_types[1:], fn.return_type
+            if got_p != ptypes or got_r != ret:
+                problems.append(
+                    f"{mname}({','.join(got_p)}):{got_r} hai, "
+                    f"interface ko {mname}({','.join(ptypes)}):{ret} chahiye")
+        return problems
+
+    def _common_type(self, a, b):
+        """Widening for literal elements: [dog,animal]->Animal,
+        [rect,circle]->Shape (common interface), [ok(1),bad..] handled
+        by unknown. Returns "unknown" if no common type."""
+        if a == "unknown":
+            return b
+        if b == "unknown" or a == b:
+            return a
+        merged = unify(a, b)
+        if merged != a or self._compatible_exact(a, b) \
+                or self._compatible_exact(b, a):
+            return merged if merged != a else \
+                ("float" if {a, b} == {"int", "float"} else a)
+        if a in self.structs and b in self.structs:
+            if b in self.embeds_of(a):
+                return b
+            if a in self.embeds_of(b):
+                return a
+            for emb in self.embeds_of(a):
+                if emb in self.embeds_of(b):
+                    return emb
+            for iname in self.ifaces:
+                if self.satisfies(a, iname) and self.satisfies(b, iname):
+                    return iname
+        if a in self.structs and b in self.ifaces \
+                and self.satisfies(a, b):
+            return b
+        if b in self.structs and a in self.ifaces \
+                and self.satisfies(b, a):
+            return a
+        if self.is_result(a) and self.is_result(b):
+            inner = self._common_type(self.elem_of(a), self.elem_of(b))
+            return self.restype_of(inner)
+        if (self.is_array(a) and self.is_array(b)) or \
+                (self.is_map(a) and self.is_map(b)):
+            inner = self._common_type(self.elem_of(a), self.elem_of(b))
+            if inner != "unknown":
+                return (self.arrtype_of(inner) if self.is_array(a)
+                        else self.maptype_of(inner))
+        return "unknown"
+
+    def satisfies(self, struct_name, iface_name) -> bool:
+        return struct_name in self.structs and iface_name in self.ifaces \
+            and not self.iface_problems(struct_name, iface_name)
 
     def warn(self, code, message, node, hint=""):
         self.warnings.append({"code": code, "message": message,
@@ -1319,30 +1491,138 @@ class Analyzer:
 
     # scope collection ------------------------------------------------------
     def collect(self):
+        # Interfaces first (%%Name), then structs (%Name[:Iface,...]).
         for stmt in self.program.body:
-            if isinstance(stmt, StructDef):
-                if stmt.name in self.structs:
-                    self.error(f"struct '{stmt.name}' do baar define hua hai", stmt)
-                if stmt.name in BUILTINS or stmt.name in CONSTANTS:
-                    self.error(f"'{stmt.name}' reserved naam hai", stmt)
-                fnames = [f for f, _ in stmt.fields]
-                if len(set(fnames)) != len(fnames):
-                    self.error(f"struct '{stmt.name}' mein duplicate field hai", stmt)
-                self.structs[stmt.name] = stmt
-        for stmt in self.structs.values():
+            if isinstance(stmt, StructDef) and stmt.name.startswith("%"):
+                name = stmt.name[1:]
+                if name in self.ifaces or name in self.structs:
+                    self.error(f"interface '{name}' do baar define hua hai", stmt)
+                if name in BUILTINS or name in CONSTANTS:
+                    self.error(f"'{name}' reserved naam hai", stmt)
+                self.ifaces[name] = {"methods": [], "node": stmt,
+                                     "embeds": [f[1:] for f, _ in stmt.fields
+                                                if f.startswith("+")]}
+        for name, info in self.ifaces.items():
+            methods, seen = [], set()
+            def add_methods(iname, stack):
+                if iname in stack:
+                    self.error(f"interface cycle hai: "
+                               f"{' -> '.join(stack + [iname])} (struct)",
+                               info["node"])
+                if iname not in self.ifaces:
+                    self.error(f"interface '{iname}' define nahi hai (struct)",
+                               info["node"])
+                for fname, sig in self.ifaces[iname]["node"].fields:
+                    if fname.startswith("+"):
+                        add_methods(fname[1:], stack + [iname])
+                        continue
+                    pstr, _, ret = sig.partition(">")
+                    ptypes = pstr.split(",") if pstr else []
+                    if fname in seen:
+                        old = [m for m in methods if m[0] == fname][0]
+                        if old[1] != ptypes or old[2] != ret:
+                            self.error(f"interface '{name}' mein method "
+                                       f"'{fname}' ke do alag signature hain "
+                                       f"(struct)", info["node"])
+                        continue
+                    seen.add(fname)
+                    methods.append((fname, ptypes, ret))
+            add_methods(name, [])
+            info["methods"] = methods
+            for mname, ptypes, ret in methods:
+                for t in ptypes + [ret]:
+                    if t not in TYPE_NAMES and not self.is_composite(t) \
+                            and not self.is_result(t) \
+                            and t not in self.structs and t not in self.ifaces:
+                        # structs not collected yet: Capital = checked later
+                        if not t[:1].isupper():
+                            self.error(f"interface '{name}' ke method "
+                                       f"'{mname}' ka type '{t}' define nahi "
+                                       f"hai (struct)", info["node"])
+                if "void" in ptypes:
+                    self.error(f"interface '{name}' ke method '{mname}' ka "
+                               f"parameter void nahi ho sakta", info["node"])
+        for stmt in self.program.body:
+            if isinstance(stmt, StructDef) and not stmt.name.startswith("%"):
+                name, _, impl = stmt.name.partition(":")
+                if name in self.structs or name in self.ifaces:
+                    self.error(f"struct '{name}' do baar define hua hai", stmt)
+                if name in BUILTINS or name in CONSTANTS:
+                    self.error(f"'{name}' reserved naam hai", stmt)
+                self.structs[name] = stmt
+                self.implements[name] = impl.split(",") if impl else []
+                self.embeds[name] = [f[1:] for f, _ in stmt.fields
+                                     if f.startswith("+")]
+        for name, impls in self.implements.items():
+            for iname in impls:
+                if iname not in self.ifaces:
+                    self.error(f"struct '{name}' ka interface '{iname}' "
+                               f"define nahi hai (struct)",
+                               self.structs[name],
+                               hint=f"Define it first: %%{iname}{{...}}")
+        # Interface method types that named structs: verify now.
+        for name, info in self.ifaces.items():
+            for mname, ptypes, ret in info["methods"]:
+                for t in ptypes + [ret]:
+                    base = t
+                    while base[:1] in ("a", "m", "r") and len(base) >= 2 \
+                            and not base[:1].isupper():
+                        base = base[1:]
+                        if base in ("i", "f", "s", "b"):
+                            break
+                    if base[:1].isupper() and base not in self.structs \
+                            and base not in self.ifaces:
+                        self.error(f"interface '{name}' ke method '{mname}' "
+                                   f"ka type '{t}' define nahi hai (struct)",
+                                   info["node"])
+        # Flatten embedded fields (composition): Dog{+Animal,breed}
+        # has fields name,legs,breed in that order.
+        def flatten(name, stack):
+            if name in self.struct_fields:
+                return self.struct_fields[name]
+            if name in stack:
+                self.error(f"struct cycle hai: "
+                           f"{' -> '.join(stack + [name])} (struct)",
+                           self.structs[name])
+            stmt = self.structs[name]
+            out = []
             for fname, ftype in stmt.fields:
+                if fname.startswith("+"):
+                    emb = fname[1:]
+                    if emb not in self.structs:
+                        self.error(f"struct '{name}' ka embedded '{emb}' "
+                                   f"define nahi hai (struct)", stmt,
+                                   hint=f"Define it first: %{emb}{{...}}")
+                    out.extend(flatten(emb, stack + [name]))
+                else:
+                    out.append((fname, ftype))
+            fnames = [f for f, _ in out]
+            if len(set(fnames)) != len(fnames):
+                dup = [f for f in fnames if fnames.count(f) > 1][0]
+                self.error(f"struct '{name}' mein duplicate field "
+                           f"'{dup}' hai (embedded field se takra raha hai)",
+                           stmt)
+            self.struct_fields[name] = out
+            return out
+        for name in self.structs:
+            flatten(name, [])
+        for name, stmt in self.structs.items():
+            for fname, ftype in self.struct_fields[name]:
                 if ftype not in TYPE_NAMES and not self.is_composite(ftype) \
-                        and ftype not in self.structs:
-                    self.error(f"struct '{stmt.name}' ke field '{fname}' ka type "
+                        and not self.is_result(ftype) \
+                        and ftype not in self.structs \
+                        and ftype not in self.ifaces:
+                    self.error(f"struct '{name}' ke field '{fname}' ka type "
                                f"'{ftype}' define nahi hai (struct)", stmt)
                 if ftype == "void":
                     self.error(f"struct field '{fname}' void nahi ho sakta", stmt)
-        # Reject by-value struct cycles (impossible in C).
+        # Reject by-value struct cycles (impossible in C). Result/iface/
+        # array/map fields are pointers/fixed-size, so they break cycles.
         def visit(name, stack):
             if name in stack:
                 self.error(f"struct cycle hai: {' -> '.join(stack + [name])} (struct)",
                            self.structs[name])
-            for _, ftype in self.structs[name].fields:
+            for _, ftype in self.struct_fields[name]:
                 if ftype in self.structs:
                     visit(ftype, stack + [name])
         for name in self.structs:
@@ -1350,13 +1630,19 @@ class Analyzer:
         for stmt in self.program.body:
             if isinstance(stmt, FuncDef):
                 if stmt.name in BUILTINS or stmt.name in CONSTANTS \
-                        or stmt.name in self.structs:
+                        or stmt.name in self.structs \
+                        or stmt.name in self.ifaces:
                     self.error(f"'{stmt.name}' reserved naam hai (built-in function)", stmt)
                 if stmt.name in self.functions:
                     self.error(f"function '{stmt.name}' do baar define hua hai", stmt)
                 if "." in stmt.name and stmt.name.split(".")[0] not in self.structs:
+                    owner = stmt.name.split(".")[0]
+                    if owner in self.ifaces:
+                        self.error(f"method '{stmt.name}' interface par define "
+                                   f"nahi hota; concrete struct par define "
+                                   f"karo (struct)", stmt)
                     self.error(f"method '{stmt.name}' ka struct "
-                               f"'{stmt.name.split('.')[0]}' define nahi hai (struct)", stmt)
+                               f"'{owner}' define nahi hai (struct)", stmt)
                 self.functions[stmt.name] = stmt
                 stmt.param_types = [ann or "unknown" for _, ann in stmt.params]
                 stmt.return_type = stmt.return_annotation or "unknown"
@@ -1521,8 +1807,24 @@ class Analyzer:
             for call in self._calls_in(stmt):
                 target = self.functions.get(call.func)
                 if target is None and call.func.startswith(".") and call.args:
-                    target = self.functions.get(
-                        self.type_of(call.args[0], scope) + call.func)
+                    bt0 = self.type_of(call.args[0], scope)
+                    if self.is_result(bt0) and call.func in (".map", ".then") \
+                            and len(call.args) == 2 \
+                            and isinstance(call.args[1], Name):
+                        # r.map(f): f ka parameter Result payload se pin karo
+                        ffn = self.functions.get(call.args[1].id)
+                        if ffn is not None and len(ffn.params) == 1 \
+                                and not ffn.params[0][1]:
+                            merged = unify(ffn.param_types[0],
+                                           self.elem_of(bt0))
+                            if merged != ffn.param_types[0]:
+                                ffn.param_types[0] = merged
+                                changed = True
+                    elif bt0 in self.structs:
+                        try:
+                            _, target = self.resolve_method(bt0, call.func[1:])
+                        except KshanaError:
+                            target = None
                 if target:
                     for i, arg in enumerate(call.args[:len(target.params)]):
                         if target.params[i][1]:
@@ -1557,6 +1859,9 @@ class Analyzer:
             if op == "+" and self.is_composite(lt) and lt[:1] == rt[:1]:
                 return unify(lt, rt)
             return "unknown"
+        if self.is_result(lt) or self.is_result(rt) or self.is_iface(lt) \
+                or self.is_iface(rt):
+            return "unknown"
         if lt == "string" or rt == "string":
             return "string" if op == "+" else "unknown"
         if lt == "float" or rt == "float":
@@ -1578,9 +1883,18 @@ class Analyzer:
             return expr.name if expr.name in self.structs else "unknown"
         if isinstance(expr, Field):
             bt = self.type_of(expr.base, scope)
-            sd = self.structs.get(bt)
-            if sd:
-                for fname, ftype in sd.fields:
+            if self.is_result(bt):
+                if expr.field_name == "ok":
+                    return "bool"
+                if expr.field_name == "val":
+                    return self.elem_of(bt)
+                if expr.field_name == "err":
+                    return "string"
+                return "unknown"
+            if bt in self.structs:
+                if expr.field_name in self.embeds_of(bt):
+                    return expr.field_name
+                for fname, ftype in self.struct_fields[bt]:
                     if fname == expr.field_name:
                         return ftype
             return "unknown"
@@ -1594,22 +1908,47 @@ class Analyzer:
                 return self._builtin_type(expr, scope)
             fn = self.functions.get(expr.func)
             if fn is None and expr.func.startswith(".") and expr.args:
-                fn = self.functions.get(
-                    self.type_of(expr.args[0], scope) + expr.func)
+                bt = self.type_of(expr.args[0], scope)
+                mname = expr.func[1:]
+                if self.is_result(bt):
+                    elem = self.elem_of(bt)
+                    if mname == "orelse":
+                        return elem
+                    if mname == "must":
+                        return elem
+                    if mname in ("map", "then") and len(expr.args) == 2 \
+                            and isinstance(expr.args[1], Name):
+                        ffn = self.functions.get(expr.args[1].id)
+                        if ffn is None:
+                            return "unknown"
+                        if mname == "then":
+                            return ffn.return_type
+                        return self.restype_of(ffn.return_type)
+                    return "unknown"
+                if self.is_iface(bt):
+                    for mn, _pt, ret in self.ifaces[bt]["methods"]:
+                        if mn == mname:
+                            return ret
+                    return "unknown"
+                if bt in self.structs:
+                    try:
+                        _, fn = self.resolve_method(bt, mname)
+                    except KshanaError:
+                        fn = None
             return fn.return_type if fn else "unknown"
         if isinstance(expr, ArrayLit):
             if not expr.elements:
                 return "unknown"
             elem = "unknown"
             for e in expr.elements:
-                elem = unify(elem, self.type_of(e, scope))
+                elem = self._common_type(elem, self.type_of(e, scope))
             return self.arrtype_of(elem)
         if isinstance(expr, MapLit):
             if not expr.values:
                 return "unknown"
             val = "unknown"
             for e in expr.values:
-                val = unify(val, self.type_of(e, scope))
+                val = self._common_type(val, self.type_of(e, scope))
             return self.maptype_of(val)
         if isinstance(expr, Index):
             bt = self.type_of(expr.base, scope)
@@ -1682,10 +2021,27 @@ class Analyzer:
             return "int"
         if name == "clamp":
             return "float" if "float" in arg_t else "int"
+        if name == "ok":
+            return self.restype_of(arg_t[0]) if arg_t else "unknown"
+        if name == "bad":
+            return "unknown"   # payload type expected context se aata hai
+        if name == "trace":
+            return "string"
         return "unknown"
 
     # checking --------------------------------------------------------------
     def check(self):
+        # Implements-clause: method set compile time par verify karo.
+        for name, impls in self.implements.items():
+            for iname in impls:
+                problems = self.iface_problems(name, iname)
+                if problems:
+                    self.error(f"struct '{name}' interface '{iname}' ko "
+                               f"satisfy nahi karta: "
+                               f"{'; '.join(problems)} (struct)",
+                               self.structs[name],
+                               hint="Method signatures annotate karo: "
+                                    f"${name}.method(args):ret{{...}}")
         for stmt in self.program.body:
             if isinstance(stmt, FuncDef):
                 self._check_body(stmt.body, self.local_types[id(stmt)], stmt, loop_depth=0)
@@ -1694,8 +2050,24 @@ class Analyzer:
         self.compute_warnings()
 
     def _compatible(self, target, source):
+        if target == source or (target == "float" and source == "int") \
+                or (target == "int" and source == "bool") \
+                or (target == "bool" and source == "int"):
+            return True
+        # Dog jahan Animal chahiye (embedding conversion), aur concrete
+        # struct jahan interface chahiye (boxing, method set verified).
+        if target in self.structs and source in self.structs \
+                and target in self.embeds_of(source):
+            return True
+        if target in self.ifaces and source in self.structs:
+            return self.satisfies(source, target)
+        return False
+
+    def _compatible_exact(self, target, source):
+        """No conversion: higher-order fn params, interface signatures."""
         return target == source or (target == "float" and source == "int") \
-            or (target == "int" and source == "bool") or (target == "bool" and source == "int")
+            or (target == "int" and source == "bool") \
+            or (target == "bool" and source == "int")
 
     def _compatible_value(self, target, expr, scope):
         """Like _compatible, but a literal may adapt to the expected
@@ -1707,6 +2079,13 @@ class Analyzer:
         if isinstance(expr, MapLit) and self.is_map(target):
             return all(self._compatible_value(self.elem_of(target), e, scope)
                        for e in expr.values)
+        if isinstance(expr, Call) and expr.func == "ok" \
+                and self.is_result(target) and len(expr.args) == 1:
+            return self._compatible_value(self.elem_of(target),
+                                          expr.args[0], scope)
+        if isinstance(expr, Call) and expr.func == "bad" \
+                and self.is_result(target) and len(expr.args) == 1:
+            return self.type_of(expr.args[0], scope) == "string"
         return self._compatible(target, self.type_of(expr, scope))
 
     def _check_body(self, body, scope, fn, loop_depth):
@@ -1716,7 +2095,8 @@ class Analyzer:
             if isinstance(stmt, Match):
                 self._check_expr(stmt.subject, scope)
                 st = self.type_of(stmt.subject, scope)
-                if self.is_composite(st) or self.is_struct(st) or st == "void":
+                if self.is_composite(st) or self.is_struct(st) or st == "void" \
+                        or self.is_result(st) or self.is_iface(st):
                     self.error("match subject sirf int/float/string/bool ho sakta hai (match pattern)", stmt)
                 for patterns, body in stmt.cases:
                     for pat in patterns:
@@ -1726,6 +2106,10 @@ class Analyzer:
                     self._check_body(body, scope, fn, loop_depth)
                 self._check_body(stmt.default_body, scope, fn, loop_depth)
             elif isinstance(stmt, FieldAssign):
+                if isinstance(stmt.target, Field) and self.is_result(
+                        self.type_of(stmt.target.base, scope)):
+                    self.error("Result ke field (.ok/.val/.err) read-only "
+                               "hain; naya ok()/bad() banao (struct)", stmt)
                 self._check_expr(stmt.target, scope)
                 self._check_expr(stmt.value, scope)
                 ft = self.type_of(stmt.target, scope)
@@ -1756,6 +2140,11 @@ class Analyzer:
                     self.error("khaali array/map ka type samajh nahi aaya "
                                "(m:mi:={} likho)", stmt)
                 target = scope.get(stmt.name, self.global_types.get(stmt.name, "int"))
+                if isinstance(stmt.value, Call) and stmt.value.func == "bad" \
+                        and not self.is_result(target):
+                    self.error("bad() ka Result type samajh nahi aaya; "
+                               "annotate karo, jaise x:ri:=bad(\"msg\")",
+                               stmt)
                 if stmt.op == "%=" and (target == "float" or t == "float"):
                     self.error("'%' sirf int par chalta hai", stmt)
                 if stmt.op not in ("=", "+=") and self.is_composite(target):
@@ -1905,8 +2294,14 @@ class Analyzer:
                  "number/string chahiye")
         elif name == "ts":
             need(arg_t[0] != "void" and not self.is_struct(arg_t[0])
-                 and not self.is_composite(arg_t[0]),
+                 and not self.is_composite(arg_t[0])
+                 and not self.is_result(arg_t[0])
+                 and not self.is_iface(arg_t[0]),
                  "void/struct/array/map ko string nahi bana sakte")
+        elif name == "ok":
+            need(arg_t[0] != "void", "ok(void) nahi ho sakta")
+        elif name == "bad":
+            need(arg_t == ["string"], "bad(string message) chahiye")
         elif name in ("fr", "fx"):
             need(arg_t == ["string"], f"{name}(path) chahiye")
         elif name in ("fw", "fa"):
@@ -1978,8 +2373,8 @@ class Analyzer:
                            hint="Define $f(x:i):i{...} first, then spn(f,arg).")
             fn = self.functions[fn_arg.id]
             need(len(fn.params) == 1
-                 and self._compatible(fn.param_types[0], "int")
-                 and self._compatible("int", fn.return_type),
+                 and self._compatible_exact(fn.param_types[0], "int")
+                 and self._compatible_exact("int", fn.return_type),
                  f"spn function '{fn.name}' ko (int)->int hona chahiye")
             need(arg_t[1] in ("int", "bool"), "spn(f, int arg) chahiye")
         elif name in ("mhas", "mdel"):
@@ -2019,7 +2414,7 @@ class Analyzer:
             self.error(f"builtin '{name}': pehla argument array chahiye", expr)
         elem = self.elem_of(arg_t[0])
         if name in ("map", "flt"):
-            if len(fn.params) != 1 or not self._compatible(fn.param_types[0], elem):
+            if len(fn.params) != 1 or not self._compatible_exact(fn.param_types[0], elem):
                 self.error(f"builtin '{name}': function '{fn.name}' ko 1 {elem} argument chahiye", expr)
             if name == "map":
                 if fn.return_type == "void":
@@ -2030,9 +2425,9 @@ class Analyzer:
                            f"{fn.return_type} karta hai", expr)
         else:  # red(a, init, f)
             acc = arg_t[1]
-            if len(fn.params) != 2 or not self._compatible(fn.param_types[0], acc) \
-                    or not self._compatible(fn.param_types[1], elem) \
-                    or not self._compatible(acc, fn.return_type):
+            if len(fn.params) != 2 or not self._compatible_exact(fn.param_types[0], acc) \
+                    or not self._compatible_exact(fn.param_types[1], elem) \
+                    or not self._compatible_exact(acc, fn.return_type):
                 self.error(f"builtin 'red': function '{fn.name}' ko ({acc},{elem})->{acc} hona chahiye", expr)
 
     def compute_warnings(self):
@@ -2047,7 +2442,19 @@ class Analyzer:
                 if node.func.startswith(".") and node.args:
                     scope = (self.local_types[id(in_fn)] if in_fn is not None
                              else self.main_types)
-                    called.add(self.type_of(node.args[0], scope) + node.func)
+                    bt0 = self.type_of(node.args[0], scope)
+                    called.add(bt0 + node.func)
+                    if bt0 in self.structs:
+                        try:
+                            owner, _fn = self.resolve_method(bt0,
+                                                             node.func[1:])
+                        except KshanaError:
+                            owner = None
+                        if owner:
+                            called.add(owner + node.func)
+                    if node.func in (".map", ".then") and len(node.args) == 2 \
+                            and isinstance(node.args[1], Name):
+                        called.add(node.args[1].id)
                 if node.func in ("map", "flt", "red") and node.args \
                         and isinstance(node.args[-1], Name):
                     called.add(node.args[-1].id)
@@ -2137,7 +2544,9 @@ class Analyzer:
         self._check_expr(cond, scope)
         if self.type_of(cond, scope) == "string" \
                 or self.is_composite(self.type_of(cond, scope)) \
-                or self.is_struct(self.type_of(cond, scope)):
+                or self.is_struct(self.type_of(cond, scope)) \
+                or self.is_result(self.type_of(cond, scope)) \
+                or self.is_iface(self.type_of(cond, scope)):
             self.error("condition string/array nahi ho sakti (sach/jhooth chahiye)", cond)
 
     def _check_expr(self, expr, scope):
@@ -2148,10 +2557,11 @@ class Analyzer:
                 self.error(f"struct '{expr.name}' define nahi hai",
                            expr, hint=f"Did you mean '{sug[0]}'?" if sug else
                            "Define it first: %Name{field:type,...}")
-            if len(expr.values) != len(sd.fields):
-                self.error(f"struct '{expr.name}' ko {len(sd.fields)} argument chahiye, "
+            sfields = self.struct_fields[expr.name]
+            if len(expr.values) != len(sfields):
+                self.error(f"struct '{expr.name}' ko {len(sfields)} argument chahiye, "
                            f"{len(expr.values)} diye", expr)
-            for v, (fname, ftype) in zip(expr.values, sd.fields):
+            for v, (fname, ftype) in zip(expr.values, sfields):
                 self._check_expr(v, scope)
                 vt = self.type_of(v, scope)
                 if isinstance(v, (ArrayLit, MapLit)) and not getattr(
@@ -2163,12 +2573,22 @@ class Analyzer:
         elif isinstance(expr, Field):
             self._check_expr(expr.base, scope)
             bt = self.type_of(expr.base, scope)
-            sd = self.structs.get(bt)
-            if sd is None:
+            if self.is_result(bt):
+                if expr.field_name not in ("ok", "val", "err"):
+                    self.error(f"Result mein field '{expr.field_name}' nahi "
+                               f"hai; .ok/.val/.err ya .orelse()/.map()/.then()/.must() "
+                               f"use karo (struct)", expr)
+                return
+            if self.is_iface(bt):
+                self.error(f"interface '{bt}' ke field nahi hote, sirf "
+                           f"method hain (struct)", expr)
+            if bt not in self.structs:
                 self.error(f"{bt} struct nahi hai, .{expr.field_name} field nahi hai", expr)
-            if expr.field_name not in [f for f, _ in sd.fields]:
+            fnames = [f for f, _ in self.struct_fields[bt]] \
+                + self.embeds_of(bt)
+            if expr.field_name not in fnames:
                 sug = difflib.get_close_matches(expr.field_name,
-                                                [f for f, _ in sd.fields], n=1, cutoff=0.6)
+                                                fnames, n=1, cutoff=0.6)
                 self.error(f"struct '{bt}' mein field '{expr.field_name}' nahi hai",
                            expr, hint=f"Did you mean '{sug[0]}'?" if sug else "")
         elif isinstance(expr, Name):
@@ -2187,9 +2607,9 @@ class Analyzer:
                 et = self.type_of(e, scope)
                 if et == "void":
                     self.error("array ke andar void nahi hai", e)
-                merged = unify(elem, et)
-                if elem != "unknown" and et != "unknown" and merged == elem \
-                        and not self._compatible(elem, et) and not self._compatible(et, elem) \
+                merged = self._common_type(elem, et)
+                if elem != "unknown" and et != "unknown" \
+                        and merged == "unknown" \
                         and not self._compatible_value(elem, e, scope):
                     self.error(f"array mein {elem} aur {et} mix nahi ho sakte", e)
                 elem = merged
@@ -2203,9 +2623,9 @@ class Analyzer:
                 et = self.type_of(e, scope)
                 if et == "void":
                     self.error("map ke andar void nahi hai", e)
-                merged = unify(val, et)
-                if val != "unknown" and et != "unknown" and merged == val \
-                        and not self._compatible(val, et) and not self._compatible(et, val) \
+                merged = self._common_type(val, et)
+                if val != "unknown" and et != "unknown" \
+                        and merged == "unknown" \
                         and not self._compatible_value(val, e, scope):
                     self.error(f"map mein {val} aur {et} mix nahi ho sakte", e)
                 val = merged
@@ -2243,12 +2663,81 @@ class Analyzer:
             if expr.func.startswith("."):
                 self._check_expr(expr.args[0], scope)
                 bt = self.type_of(expr.args[0], scope)
-                fn = self.functions.get(bt + expr.func)
+                mname = expr.func[1:]
+                if self.is_result(bt):
+                    elem = self.elem_of(bt)
+                    if mname == "must":
+                        if len(expr.args) != 1:
+                            self.error("method '.must' ko 0 argument "
+                                       "chahiye (struct)", expr)
+                        return
+                    if mname == "orelse":
+                        if len(expr.args) != 2:
+                            self.error("method '.orelse' ko 1 argument "
+                                       "chahiye (struct)", expr)
+                        self._check_expr(expr.args[1], scope)
+                        if not self._compatible_value(elem, expr.args[1],
+                                                      scope):
+                            self.error(f"method '.orelse' ka argument {elem} "
+                                       f"hai, {self.type_of(expr.args[1], scope)} diya",
+                                       expr.args[1])
+                        return
+                    if mname in ("map", "then"):
+                        if len(expr.args) != 2 or not isinstance(
+                                expr.args[1], Name) or \
+                                expr.args[1].id not in self.functions:
+                            self.error(f"method '.{mname}' ka argument "
+                                       f"$function ka naam hona chahiye "
+                                       f"(struct)", expr,
+                                       hint=f"Define $f(x){{...}} first, "
+                                            f"then r.{mname}(f).")
+                        ffn = self.functions[expr.args[1].id]
+                        if len(ffn.params) != 1 or not \
+                                self._compatible_exact(ffn.param_types[0],
+                                                       elem):
+                            self.error(f"method '.{mname}': function "
+                                       f"'{ffn.name}' ko 1 {elem} argument "
+                                       f"chahiye (struct)", expr)
+                        if mname == "map" and ffn.return_type == "void":
+                            self.error(f"method '.map': function "
+                                       f"'{ffn.name}' value wapas kare "
+                                       f"(struct)", expr)
+                        if mname == "then" and not \
+                                self.is_result(ffn.return_type):
+                            self.error(f"method '.then': function "
+                                       f"'{ffn.name}' ko Result wapas karna "
+                                       f"hai, {ffn.return_type} karta hai "
+                                       f"(struct)", expr)
+                        return
+                    self.error(f"Result ka method '{mname}' nahi hai; "
+                               f".orelse(d)/.map(f)/.then(f)/.must() use karo "
+                               f"(struct)", expr)
+                if self.is_iface(bt):
+                    sig = None
+                    for mn, pt, ret in self.ifaces[bt]["methods"]:
+                        if mn == mname:
+                            sig = (pt, ret)
+                    if sig is None:
+                        self.error(f"interface '{bt}' ka method '{mname}' "
+                                   f"define nahi hai (struct)", expr)
+                    if len(expr.args) - 1 != len(sig[0]):
+                        self.error(f"method '{bt}.{mname}' ko "
+                                   f"{len(sig[0])} argument chahiye, "
+                                   f"{len(expr.args) - 1} diye", expr)
+                    for arg, ptype in zip(expr.args[1:], sig[0]):
+                        self._check_expr(arg, scope)
+                        t = self.type_of(arg, scope)
+                        if not self._compatible_value(ptype, arg, scope):
+                            self.error(f"method '{bt}.{mname}' ka argument "
+                                       f"{ptype} hai, {t} diya", arg)
+                    return
+                owner, fn = (None, None)
+                if bt in self.structs:
+                    owner, fn = self.resolve_method(bt, mname)
                 if fn is None:
-                    self.error(f"struct '{bt}' ka method '{expr.func[1:]}' "
+                    self.error(f"struct '{bt}' ka method '{mname}' "
                                f"define nahi hai (struct)", expr,
-                               hint=f"Define $ {bt}.{expr.func[1:]}(...){{...}} first."
-                               .replace("$ ", "$"))
+                               hint=f"Define ${bt}.{mname}(...){{...}} first.")
                 if len(expr.args) != len(fn.params):
                     self.error(f"method '{bt}{expr.func}' ko "
                                f"{len(fn.params) - 1} argument chahiye, "
@@ -2293,9 +2782,20 @@ class Analyzer:
                     self.error(f"{lt} aur {rt} array/map nahi jod sakte", expr)
                 elif unify(lt, rt) not in (lt, rt):
                     self.error(f"{lt} aur {rt} array/map nahi jod sakte", expr)
+            eq_ok = lt == rt or self._compatible(lt, rt) \
+                or self._compatible(rt, lt) \
+                or (self.is_result(lt) and isinstance(expr.right, Call)
+                    and expr.right.func == "bad") \
+                or (self.is_result(rt) and isinstance(expr.left, Call)
+                    and expr.left.func == "bad")
             if self.is_struct(lt) or self.is_struct(rt):
-                if expr.op not in ("==", "!=") or lt != rt:
+                if expr.op not in ("==", "!=") or not eq_ok:
                     self.error(f"struct par sirf ==/!= chalta hai, woh bhi same struct se (struct)", expr)
+            if self.is_result(lt) or self.is_result(rt) \
+                    or self.is_iface(lt) or self.is_iface(rt):
+                if expr.op not in ("==", "!=") or not eq_ok:
+                    self.error("Result/interface par sirf ==/!= chalta hai, "
+                               "woh bhi same type se (struct)", expr)
             if (lt == "string" or rt == "string") and expr.op not in (
                     "+", "==", "!=", "<", "<=", ">", ">="):
                 self.error(f"string par '{expr.op}' nahi chalta", expr)
@@ -2307,7 +2807,9 @@ class Analyzer:
             self._check_expr(expr.operand, scope)
             ot = self.type_of(expr.operand, scope)
             if expr.op == "-" and (ot == "string" or self.is_composite(ot)
-                                   or self.is_struct(ot)):
+                                   or self.is_struct(ot)
+                                   or self.is_result(ot)
+                                   or self.is_iface(ot)):
                 self.error("string/array/map par '-' nahi chalta", expr)
 
 
@@ -2337,10 +2839,11 @@ class CodeGen:
         self.helpers: dict[tuple, str] = {}
         self.temp_id = 0
         self.debug = debug
-        # Call-stack tracking costs ~10x on deep recursion (global RMW per
-        # call, measured fib(35) 25ms -> 300ms), so it is compiled in only
-        # for --debug builds or programs that use ??/thr error handling.
-        self.track = debug or self._program_uses_try()
+        # Stack trace is always on, but via the frame-pointer chain at
+        # error time (zero per-call cost; measured fib(35) 24ms both
+        # ways, vs 156ms for the old per-call tracking). The tracked
+        # array is only maintained for --debug enter/line prints.
+        self.track = debug
         self.try_ct = 0          # compile-time ?? nesting (for break/return)
         self.loop_try: list = []  # try_ct at each enclosing loop entry
         self.fn_has_try = False
@@ -2350,18 +2853,30 @@ class CodeGen:
     def c_type(self, t: str) -> str:
         if t in self.an.structs:
             return f"ks_{t}"
+        if t in self.an.ifaces:
+            return f"ks_iface_{t}"
         if self.an.is_array(t):
             return f"kshana_arr_{self.arr_code(t)} *"
         if self.an.is_map(t):
             return f"kshana_map_{self.arr_code(t)} *"
+        if self.an.is_result(t):
+            return f"ks_res_{self.arr_code(t)} *"
         return C_TYPES[t]
 
     def c_default(self, t: str) -> str:
-        if t in self.an.structs:
+        if t in self.an.structs or t in self.an.ifaces:
             return "{0}"
-        if self.an.is_composite(t):
+        if self.an.is_composite(t) or self.an.is_result(t):
             return "NULL"
         return C_DEFAULTS[t]
+
+    def default_expr(self, t: str) -> str:
+        d = self.c_default(t)
+        if t in self.an.structs:
+            return f"(ks_{t}){{0}}"
+        if t in self.an.ifaces:
+            return f"(ks_iface_{t}){{0}}"
+        return d
 
     def arr_code(self, t: str) -> str:
         """Runtime suffix: ai->i, aTask->Task, aai->ai, mi->i, mai->ai."""
@@ -2370,6 +2885,10 @@ class CodeGen:
     def print_fn(self, t: str) -> str:
         if t in self.an.structs:
             return f"kshana_print_{t}"
+        if t in self.an.ifaces:
+            return f"kshana_print_iface_{t}"
+        if self.an.is_result(t):
+            return f"kshana_print_res_{self.arr_code(t)}"
         if self.an.is_map(t):
             return f"kshana_print_map_{self.arr_code(t)}"
         if t in ARRAY_TYPES:
@@ -2379,6 +2898,10 @@ class CodeGen:
     def eq_fn(self, t: str) -> str:
         if t in self.an.structs:
             return f"kshana_eq_{t}"
+        if t in self.an.ifaces:
+            return f"kshana_eq_iface_{t}"
+        if self.an.is_result(t):
+            return f"kshana_eq_res_{self.arr_code(t)}"
         if self.an.is_map(t):
             return f"kshana_eq_map_{self.arr_code(t)}"
         if t in ARRAY_TYPES:
@@ -2388,14 +2911,19 @@ class CodeGen:
     def eq_expr(self, t: str, a: str, b: str) -> str:
         if t == "string":
             return f"strcmp({a}, {b}) == 0"
-        if t in self.an.structs or self.an.is_composite(t):
+        if t in self.an.structs or t in self.an.ifaces \
+                or self.an.is_composite(t) or self.an.is_result(t):
             return f"{self.eq_fn(t)}({a}, {b})"
         return f"{a} == {b}"
 
     def cast(self, t: str, code: str) -> str:
-        if t in self.an.structs:
+        if t in self.an.structs or t in self.an.ifaces:
             return code
         return f"({self.c_type(t)})({code})"
+
+    def iface_impls(self, iname) -> list:
+        """Structs satisfying the interface, definition order = tags."""
+        return [n for n in self.an.structs if self.an.satisfies(n, iname)]
 
     def collect_types(self) -> list:
         """Every composite (array/map) type the program uses, sorted by
@@ -2405,7 +2933,7 @@ class CodeGen:
         type of every AST node."""
         found = set()
         def add(t):
-            if self.an.is_composite(t):
+            if self.an.is_composite(t) or self.an.is_result(t):
                 found.add(t)
         for t in self.an.global_types.values():
             add(t)
@@ -2413,9 +2941,14 @@ class CodeGen:
             add(fn.return_type)
             for t in fn.param_types:
                 add(t)
-        for sd in self.an.structs.values():
-            for _, ft in sd.fields:
+        for sname in self.an.structs:
+            for _, ft in self.an.struct_fields[sname]:
                 add(ft)
+        for info in self.an.ifaces.values():
+            for _mn, ptypes, ret in info["methods"]:
+                add(ret)
+                for t in ptypes:
+                    add(t)
         def walk(node, scope):
             if isinstance(node, Assign) and node.annotation:
                 add(node.annotation)
@@ -2447,7 +2980,8 @@ class CodeGen:
             changed = False
             for t in list(found):
                 e = self.an.elem_of(t)
-                if self.an.is_composite(e) and e not in found:
+                if (self.an.is_composite(e) or self.an.is_result(e)) \
+                        and e not in found:
                     found.add(e)
                     changed = True
         return sorted(found, key=lambda t: (len(t), t))
@@ -3326,15 +3860,24 @@ class CodeGen:
         e('    if (!dot || dot == b || !dot[1]) return "";')
         e('    return dot + 1;')
         e('}')
-        e('/* ---- v6: call stack, try/catch (setjmp), debug trace ---- */')
+        e('/* ---- v6.2: always-on stack trace (frame-pointer walk), try/catch ---- */')
         e('static _Thread_local const char *kshana_rt_stack_fn[256];')
         e('static _Thread_local int kshana_rt_stack_line[256];')
         e('static _Thread_local int kshana_rt_stack_depth = 0;')
         e('static int kshana_rt_debug = -1;')
         e('static _Thread_local const char *kshana_rt_ex = "";')
+        e('static _Thread_local const char *kshana_rt_ex_stack = "";')
         e('static _Thread_local jmp_buf kshana_try_stack[64];')
         e('static _Thread_local int kshana_try_depth = 0;')
         e('static _Thread_local int kshana_rt_stack_at_try[64];')
+        e('typedef struct { const void *addr; const char *name; int line; } kshana_fn_ent;')
+        e('static const kshana_fn_ent *kshana_fn_table = 0;')
+        e('static int kshana_fn_count = 0;')
+        e('static void *kshana_box(const void *p, size_t n) {')
+        e('    void *r = kshana_alloc(n);')
+        e('    memcpy(r, p, n);')
+        e('    return r;')
+        e('}')
         e('static void kshana_trace_enter(const char *fn, int line) {')
         e('    fprintf(stderr, "DBG enter %s (line %d) depth %d\\n", fn, line, kshana_rt_stack_depth);')
         e('}')
@@ -3344,15 +3887,76 @@ class CodeGen:
         e('static void kshana_trace_line(int line) {')
         e('    if (kshana_rt_debug > 0) fprintf(stderr, "DBG line %d\\n", line);')
         e('}')
-        e('static const char *kshana_stack_json(void) {')
+        e('static const char *kshana_fn_name(const void *ret, int *line) {')
+        e('    const kshana_fn_ent *best = 0;')
+        e('    int k;')
+        e('    if (!kshana_fn_table) return 0;')
+        e('    for (k = 0; k < kshana_fn_count; k++) {')
+        e('        if (kshana_fn_table[k].addr <= ret && (!best || kshana_fn_table[k].addr > best->addr)) best = &kshana_fn_table[k];')
+        e('    }')
+        e('    if (!best || !best->name[0]) return 0;')
+        e('    if ((const char *)ret - (const char *)best->addr > 4194304) return 0;')
+        e('    *line = best->line;')
+        e('    return best->name;')
+        e('}')
+        e('static int kshana_collect_stack(const char **names, int *lines, int max) {')
+        e('    int n = 0;')
+        e('#if defined(__GNUC__) || defined(__clang__)')
+        e('    void **fp = (void **)__builtin_frame_address(0);')
+        e('    int depth;')
+        e('    for (depth = 0; fp && depth < 512 && n < max; depth++) {')
+        e('        void *ret;')
+        e('        void **next;')
+        e('        int line = 0;')
+        e('        const char *name;')
+        e('        if (((unsigned long)fp & 7) != 0) break;')
+        e('        ret = fp[1];')
+        e('        next = (void **)fp[0];')
+        e('        name = ret ? kshana_fn_name((const char *)ret - 1, &line) : 0;')
+        e('        if (name) { names[n] = name; lines[n] = line; n++; if (strcmp(name, "main") == 0) break; }')
+        e('        if (!next || next <= fp) break;')
+        e('        if ((char *)next - (char *)fp > 16777216) break;')
+        e('        fp = next;')
+        e('    }')
+        e('#endif')
+        e('    if (n == 0 && kshana_rt_stack_depth > 0) {')
+        e('        int k;')
+        e('        for (k = kshana_rt_stack_depth - 1; k >= 0 && n < max; k--) { names[n] = kshana_rt_stack_fn[k]; lines[n] = kshana_rt_stack_line[k]; n++; }')
+        e('    }')
+        e('    return n;')
+        e('}')
+        e('static const char *kshana_stack_str(void) {')
+        e('    const char *names[256];')
+        e('    int lines[256];')
+        e('    int n = kshana_collect_stack(names, lines, 256);')
         e('    kshana_sb b = {0, 0, 0};')
         e('    char tmp[64];')
+        e('    int k;')
+        e('    for (k = n - 1; k >= 0; k--) {')
+        e('        if (k < n - 1) kshana_sb_puts(&b, " > ");')
+        e('        kshana_sb_puts(&b, names[k]);')
+        e('        snprintf(tmp, sizeof(tmp), ":%d", lines[k]);')
+        e('        kshana_sb_puts(&b, tmp);')
+        e('    }')
+        e('    return kshana_sb_done(&b);')
+        e('}')
+        e('static const char *kshana_trace(void) {')
+        e('    if (kshana_rt_ex_stack[0]) return kshana_rt_ex_stack;')
+        e('    return kshana_stack_str();')
+        e('}')
+        e('static const char *kshana_stack_json(void) {')
+        e('    const char *names[256];')
+        e('    int lines[256];')
+        e('    int n = kshana_collect_stack(names, lines, 256);')
+        e('    kshana_sb b = {0, 0, 0};')
+        e('    char tmp[64];')
+        e('    int k;')
         e("    kshana_sb_putc(&b, '[');")
-        e('    for (int k = 0; k < kshana_rt_stack_depth; k++) {')
-        e("        if (k) kshana_sb_putc(&b, ',');")
+        e('    for (k = n - 1; k >= 0; k--) {')
+        e("        if (k < n - 1) kshana_sb_putc(&b, ',');")
         e('        kshana_sb_putc(&b, \'"\');')
-        e('        kshana_sb_puts(&b, kshana_rt_stack_fn[k]);')
-        e('        snprintf(tmp, sizeof(tmp), ":%d", kshana_rt_stack_line[k]);')
+        e('        kshana_sb_puts(&b, names[k]);')
+        e('        snprintf(tmp, sizeof(tmp), ":%d", lines[k]);')
         e('        kshana_sb_puts(&b, tmp);')
         e('        kshana_sb_putc(&b, \'"\');')
         e('    }')
@@ -3361,6 +3965,7 @@ class CodeGen:
         e('}')
         e('static void kshana_rt_error(const char *code, const char *msg, int line) {')
         e('    kshana_rt_ex = msg;')
+        e('    kshana_rt_ex_stack = kshana_stack_str();')
         e('    if (kshana_try_depth > 0) {')
         e('        kshana_try_depth--;')
         e('        kshana_rt_stack_depth = kshana_rt_stack_at_try[kshana_try_depth];')
@@ -3960,12 +4565,18 @@ class CodeGen:
         e('    pthread_mutex_unlock(&c->mu);')
         e('    kshana_rt_file_err = "";')
         e('}')
+        e('static void kshana_rt_end(void) { }')
         e()
         e('/* kshana:runtime-end */')
 
     def generate(self) -> str:
         self.emit("/* Generated by Kshana compiler v" + VERSION + " - do not edit */")
         self.emit("#define _POSIX_C_SOURCE 200809L")
+        self.emit("#if defined(__GNUC__) || defined(__clang__)")
+        self.emit("#define KS_NOINLINE __attribute__((noinline))")
+        self.emit("#else")
+        self.emit("#define KS_NOINLINE")
+        self.emit("#endif")
         self.emit("#include <stdio.h>")
         self.emit("#include <stdlib.h>")
         self.emit("#include <string.h>")
@@ -3982,6 +4593,7 @@ class CodeGen:
         self.emit("#include <setjmp.h>")
         self.emit("#include <pthread.h>")
         self.emit()
+        self.emit("static void kshana_rt_begin(void) { }")
         self.emit("static void *kshana_alloc(size_t n);")
         self.emit("static void *kshana_realloc(void *old, size_t n);")
         self.emit("static const char *kshana_concat(const char *a, const char *b) {")
@@ -3996,10 +4608,21 @@ class CodeGen:
         self.comp_types = self.collect_types()
         forwards = [t for t in self.comp_types if t not in ARRAY_TYPES]
         for t in forwards:
-            kind = "map" if self.an.is_map(t) else "arr"
-            self.emit(f"typedef struct kshana_{kind}_{self.arr_code(t)} "
-                      f"kshana_{kind}_{self.arr_code(t)};")
-        if forwards:
+            if self.an.is_result(t):
+                self.emit(f"typedef struct ks_res_{self.arr_code(t)} "
+                          f"ks_res_{self.arr_code(t)};")
+            else:
+                kind = "map" if self.an.is_map(t) else "arr"
+                self.emit(f"typedef struct kshana_{kind}_{self.arr_code(t)} "
+                          f"kshana_{kind}_{self.arr_code(t)};")
+        for iname in self.an.ifaces:
+            self.emit(f"typedef struct ks_iface_{iname} "
+                      f"{{ int tag; void *data; }} ks_iface_{iname};")
+            self.emit(f"static void kshana_print_iface_{iname}"
+                      f"(ks_iface_{iname} v);")
+            self.emit(f"static int kshana_eq_iface_{iname}"
+                      f"(ks_iface_{iname} a, ks_iface_{iname} b);")
+        if forwards or self.an.ifaces:
             self.emit()
         self._emit_structs()
         self._emit_composites()
@@ -4016,7 +4639,24 @@ class CodeGen:
                       f"kf_{fn.name.replace('.', '_')}({params});")
         if self.an.functions:
             self.emit()
+        self._emit_iface_dispatch()
+        # Function table for always-on stack traces (frame-pointer walk
+        # maps return addresses to the nearest user function start).
+        self.emit("int main(int argc, char **argv);")
+        self.emit("static void kshana_user_begin(void);")
+        entries = ['{(const void *)kshana_rt_begin, "", 0}',
+                   '{(const void *)kshana_rt_end, "", 0}',
+                   '{(const void *)kshana_user_begin, "", 0}']
+        for fn in self.an.functions.values():
+            entries.append(f'{{(const void *)kf_{fn.name.replace(".", "_")}, '
+                           f'"{fn.name}", {fn.line}}}')
+        entries.append('{(const void *)main, "main", 1}')
+        self.emit("static const kshana_fn_ent kshana_fn_table_data[] = {"
+                  + ", ".join(entries) + "};")
+        self.emit()
         self._emit_helpers()
+        self.emit("static void kshana_user_begin(void) { }")
+        self.emit()
         for stmt in self.program.body:
             if isinstance(stmt, FuncDef):
                 self.gen_function(stmt)
@@ -4029,7 +4669,7 @@ class CodeGen:
             if name in seen:
                 return
             seen.add(name)
-            for _, ftype in self.an.structs[name].fields:
+            for _, ftype in self.an.struct_fields[name]:
                 if ftype in self.an.structs:
                     visit(ftype)
             order.append(name)
@@ -4039,9 +4679,8 @@ class CodeGen:
 
     def _emit_structs(self):
         for name in self._struct_order():
-            sd = self.an.structs[name]
             fields = " ".join(f"{self.c_type(ft)} f_{fn};"
-                              for fn, ft in sd.fields)
+                              for fn, ft in self.an.struct_fields[name])
             self.emit(f"typedef struct ks_{name} {{ {fields} }} ks_{name};")
         if self.an.structs:
             self.emit()
@@ -4059,25 +4698,18 @@ class CodeGen:
         if self.an.structs:
             self.emit()
         for name in self._struct_order():
-            sd = self.an.structs[name]
             self.emit(f"static void kshana_print_{name}(ks_{name} v) {{")
             self.emit(f'printf("{name}{{");', 1)
-            for i, (fname, ftype) in enumerate(sd.fields):
+            for i, (fname, ftype) in enumerate(self.an.struct_fields[name]):
                 sep = ", " if i else ""
                 self.emit(f'printf("{sep}{fname}=");', 1)
                 self._emit_print_value(ftype, f"v.f_{fname}", 1)
             self.emit('printf("}");', 1)
             self.emit("}")
             conds = []
-            for fname, ftype in sd.fields:
-                if ftype == "string":
-                    conds.append(f"strcmp(a.f_{fname}, b.f_{fname}) == 0")
-                elif self.an.is_composite(ftype):
-                    conds.append(f"{self.eq_fn(ftype)}(a.f_{fname}, b.f_{fname})")
-                elif ftype in self.an.structs:
-                    conds.append(f"kshana_eq_{ftype}(a.f_{fname}, b.f_{fname})")
-                else:
-                    conds.append(f"a.f_{fname} == b.f_{fname}")
+            for fname, ftype in self.an.struct_fields[name]:
+                conds.append(self.eq_expr(ftype, f"a.f_{fname}",
+                                          f"b.f_{fname}"))
             self.emit(f"static int kshana_eq_{name}(ks_{name} a, ks_{name} b) {{")
             self.emit(f"return {' && '.join(conds)};", 1)
             self.emit("}")
@@ -4169,11 +4801,95 @@ class CodeGen:
                 and not (self.an.is_array(t)
                          and self.an.elem_of(t) in self.an.structs)]
         for t in todo:
-            if self.an.is_array(t):
+            if self.an.is_result(t):
+                self._emit_result(t)
+            elif self.an.is_array(t):
                 self._emit_nested_array(t)
             else:
                 self._emit_map(t)
         if todo:
+            self.emit()
+
+    def _emit_result(self, t):
+        code = self.arr_code(t)
+        elem = self.an.elem_of(t)
+        ect = self.c_type(elem)
+        e = self.emit
+        e(f"struct ks_res_{code} {{ int ok; {ect} val; const char *err; }};")
+        e(f"static void kshana_print_res_{code}(ks_res_{code} *v) {{")
+        e('if (!v) { printf("bad(\\"nil\\")"); return; }', 1)
+        e('if (!v->ok) { printf("bad(\\"%s\\")", v->err); return; }', 1)
+        e('printf("ok(");', 1)
+        if elem == "string":
+            e('printf("\\"%s\\"", v->val);', 1)
+        else:
+            self._emit_print_value(elem, "v->val", 1)
+        e('printf(")");', 1)
+        e("}")
+        e(f"static int kshana_eq_res_{code}(ks_res_{code} *a, "
+          f"ks_res_{code} *b) {{")
+        e("if (!a || !b) return a == b;", 1)
+        e("if (a->ok != b->ok) return 0;", 1)
+        eq = self.eq_expr(elem, "a->val", "b->val")
+        e(f"return a->ok ? ({eq}) : strcmp(a->err, b->err) == 0;", 1)
+        e("}")
+
+    def _emit_iface_dispatch(self):
+        for iname, info in self.an.ifaces.items():
+            impls = self.iface_impls(iname)
+            for mname, ptypes, ret in info["methods"]:
+                params = ", ".join(
+                    [f"ks_iface_{iname} self"]
+                    + [f"{self.c_type(t)} a{k}"
+                       for k, t in enumerate(ptypes)])
+                args = "".join(f", a{k}" for k in range(len(ptypes)))
+                self.emit(f"static {self.c_type(ret)} "
+                          f"ks_iface_{iname}_{mname}({params}) {{")
+                self.emit("switch (self.tag) {", 1)
+                for tag, sname in enumerate(impls, 1):
+                    owner, _fn = self.an.resolve_method(sname, mname)
+                    call = (f"kf_{owner}_{mname}"
+                            f"(*(ks_{sname} *)self.data{args})")
+                    if owner != sname:
+                        # promoted: build embedded value from flattened
+                        fields = ", ".join(
+                            f"(*(ks_{sname} *)self.data).f_{f}"
+                            for f, _t in self.an.struct_fields[owner])
+                        call = (f"kf_{owner}_{mname}"
+                                f"((ks_{owner}){{{fields}}}{args})")
+                    if ret == "void":
+                        self.emit(f"case {tag}: {call}; return;", 1)
+                    else:
+                        self.emit(f"case {tag}: return {call};", 1)
+                self.emit("default:", 1)
+                self.emit(f'kshana_rt_error("R109", "interface {iname} '
+                          f'value is empty (nil), method {mname} call '
+                          f'hua", 0);', 2)
+                if ret != "void":
+                    self.emit(f"return {self.default_expr(ret)};", 2)
+                self.emit("}", 1)
+                self.emit("}")
+            self.emit(f"static void kshana_print_iface_{iname}"
+                      f"(ks_iface_{iname} v) {{")
+            self.emit("switch (v.tag) {", 1)
+            for tag, sname in enumerate(impls, 1):
+                self.emit(f"case {tag}: kshana_print_{sname}"
+                          f"(*(ks_{sname} *)v.data); return;", 1)
+            self.emit('default: printf("nil"); return;', 1)
+            self.emit("}", 1)
+            self.emit("}")
+            self.emit(f"static int kshana_eq_iface_{iname}"
+                      f"(ks_iface_{iname} a, ks_iface_{iname} b) {{")
+            self.emit("if (a.tag != b.tag) return 0;", 1)
+            self.emit("switch (a.tag) {", 1)
+            for tag, sname in enumerate(impls, 1):
+                self.emit(f"case {tag}: return kshana_eq_{sname}"
+                          f"(*(ks_{sname} *)a.data, "
+                          f"*(ks_{sname} *)b.data);", 1)
+            self.emit("default: return 1;", 1)
+            self.emit("}", 1)
+            self.emit("}")
+        if self.an.ifaces:
             self.emit()
 
     def _emit_nested_array(self, t):
@@ -4324,7 +5040,8 @@ class CodeGen:
         e("}")
 
     def _emit_print_value(self, t, code, indent):
-        if t in self.an.structs or self.an.is_composite(t):
+        if t in self.an.structs or t in self.an.ifaces \
+                or self.an.is_composite(t) or self.an.is_result(t):
             self.emit(f"{self.print_fn(t)}({code});", indent)
         elif t == "float":
             self.emit(f'printf("%.15g", {code});', indent)
@@ -4446,7 +5163,7 @@ class CodeGen:
         self.loop_try = []
         params = ", ".join(f"{self.c_type(t)} ku_{p}"
                            for (p, _), t in zip(fn.params, fn.param_types)) or "void"
-        self.emit(f"static {self.c_type(fn.return_type)} "
+        self.emit(f"static KS_NOINLINE {self.c_type(fn.return_type)} "
                   f"kf_{fn.name.replace('.', '_')}({params}) {{")
         param_names = {p for p, _ in fn.params}
         for name, t in self.scope.items():
@@ -4469,10 +5186,7 @@ class CodeGen:
             self.emit("if (kshana_rt_stack_depth > 0) "
                       "kshana_rt_stack_depth--;", 1)
         if fn.return_type != "void":
-            default = self.c_default(fn.return_type)
-            if fn.return_type in self.an.structs:
-                default = f"(ks_{fn.return_type}){{0}}"
-            self.emit(f"return {default};", 1)
+            self.emit(f"return {self.default_expr(fn.return_type)};", 1)
         self.emit("}")
         self.emit()
         self.in_function = False
@@ -4488,10 +5202,12 @@ class CodeGen:
         self.emit("int main(int argc, char **argv) {")
         self.emit("kshana_rt_argc = argc; kshana_rt_argv = argv;", 1)
         self.emit("atexit(kshana_arena_free);", 1)
-        if self.track:
-            self.emit('kshana_rt_debug = getenv("KSHANA_DEBUG") ? 1 : 0;', 1)
-            if self.debug:
-                self.emit("kshana_rt_debug = 1;", 1)
+        self.emit("kshana_fn_table = kshana_fn_table_data;", 1)
+        self.emit("kshana_fn_count = (int)(sizeof(kshana_fn_table_data) / "
+                  "sizeof(kshana_fn_table_data[0]));", 1)
+        self.emit('kshana_rt_debug = getenv("KSHANA_DEBUG") ? 1 : 0;', 1)
+        if self.debug:
+            self.emit("kshana_rt_debug = 1;", 1)
         if self.fn_has_try:
             self.emit("int kshana_try_save = kshana_try_depth;", 1)
         if self.track:
@@ -4610,13 +5326,51 @@ class CodeGen:
         self.emit("}", indent)
 
     def gen_typed(self, expr, expected) -> str:
-        """Generate expr at an expected composite type so empty/nested
-        literals get the right element type: aaf := [[1]], m:mi := {}."""
+        """Generate expr at an expected type: empty/nested literals get
+        the right element type (aaf := [[1]]), ok/bad get their Result
+        payload type, Dog converts to embedded Animal, and a concrete
+        struct boxes into an interface value."""
         if isinstance(expr, ArrayLit) and self.an.is_array(expected):
             return self.gen_array_lit(expr, expected)
         if isinstance(expr, MapLit) and self.an.is_map(expected):
             return self.gen_map_lit(expr, expected)
+        if isinstance(expr, Call) and expr.func in ("ok", "bad") \
+                and self.an.is_result(expected):
+            return self.gen_result_ctor(expr, expected)
+        src_t = self.an.type_of(expr, self.scope)
+        if expected in self.an.structs and src_t in self.an.structs \
+                and expected != src_t \
+                and expected in self.an.embeds_of(src_t):
+            self.temp_id += 1
+            tmp = f"kshana_cv{self.temp_id}"
+            fields = ", ".join(f"{tmp}.f_{f}"
+                               for f, _ in self.an.struct_fields[expected])
+            return (f"({{ ks_{src_t} {tmp} = {self.gen_expr(expr)}; "
+                    f"(ks_{expected}){{{fields}}}; }})")
+        if expected in self.an.ifaces and src_t in self.an.structs:
+            tag = self.iface_impls(expected).index(src_t) + 1
+            self.temp_id += 1
+            tmp = f"kshana_cv{self.temp_id}"
+            return (f"({{ ks_{src_t} {tmp} = {self.gen_expr(expr)}; "
+                    f"(ks_iface_{expected}){{{tag}, "
+                    f"kshana_box(&{tmp}, sizeof({tmp}))}}; }})")
         return self.gen_expr(expr)
+
+    def gen_result_ctor(self, expr, t) -> str:
+        code = self.arr_code(t)
+        elem = self.an.elem_of(t)
+        self.temp_id += 1
+        tmp = f"kshana_rv{self.temp_id}"
+        alloc = (f"ks_res_{code} *{tmp} = (ks_res_{code} *)"
+                 f"kshana_alloc(sizeof(ks_res_{code}))")
+        if expr.func == "ok":
+            val = self.cast(elem, self.gen_typed(expr.args[0], elem))
+            return (f"({{ {alloc}; {tmp}->ok = 1; {tmp}->val = {val}; "
+                    f'{tmp}->err = ""; {tmp}; }})')
+        msg = self.gen_expr(expr.args[0])
+        return (f"({{ {alloc}; {tmp}->ok = 0; "
+                f"{tmp}->val = {self.default_expr(elem)}; "
+                f"{tmp}->err = {msg}; {tmp}; }})")
 
     def gen_array_lit(self, expr, t) -> str:
         code = self.arr_code(t)
@@ -4691,6 +5445,24 @@ class CodeGen:
         elif isinstance(stmt, FieldAssign):
             ft = self.an.type_of(stmt.target, self.scope)
             val = self.gen_typed(stmt.value, ft)
+            if isinstance(stmt.target, Field) and stmt.op == "=" \
+                    and ft in self.an.structs \
+                    and self.an.type_of(stmt.target.base, self.scope) \
+                    in self.an.structs \
+                    and stmt.target.field_name in self.an.embeds_of(
+                        self.an.type_of(stmt.target.base, self.scope)):
+                # d.Animal := a  ->  flattened fields ek-ek karke
+                self.temp_id += 1
+                tmp = f"kshana_cv{self.temp_id}"
+                self.emit("{", indent)
+                self.emit(f"ks_{ft} {tmp} = {val};", indent + 1)
+                for fname, _ft in self.an.struct_fields[ft]:
+                    target = Field(base=stmt.target.base, field_name=fname,
+                                   line=stmt.line, col=stmt.col)
+                    self.emit_lvalue_assign(target, "=", f"{tmp}.f_{fname}",
+                                            stmt.line, indent + 1)
+                self.emit("}", indent)
+                return
             self.emit_lvalue_assign(stmt.target, stmt.op, val,
                                     stmt.line, indent)
         elif isinstance(stmt, Assign):
@@ -4722,7 +5494,8 @@ class CodeGen:
                     self.emit('printf(" ");', indent)
                 t = self.an.type_of(v, self.scope)
                 code = self.gen_expr(v)
-                if t in self.an.structs or self.an.is_composite(t):
+                if t in self.an.structs or t in self.an.ifaces \
+                        or self.an.is_composite(t) or self.an.is_result(t):
                     self.emit(f"{self.print_fn(t)}({code});", indent)
                 elif t == "float":
                     self.emit(f'printf("%.15g", {code});', indent)
@@ -4872,34 +5645,70 @@ class CodeGen:
                 return CONSTANTS[expr.id]
             return f"ku_{expr.id}"
         if isinstance(expr, StructLit):
-            sd = self.an.structs.get(expr.name)
-            if sd:
+            if expr.name in self.an.structs:
                 vals = ", ".join(
                     self.cast(ft, self.gen_typed(v, ft))
-                    for v, (_, ft) in zip(expr.values, sd.fields))
+                    for v, (_, ft) in zip(
+                        expr.values, self.an.struct_fields[expr.name]))
             else:
                 vals = ", ".join(self.gen_expr(v) for v in expr.values)
             return f"(ks_{expr.name}){{{vals}}}"
         if isinstance(expr, Field):
+            bt = self.an.type_of(expr.base, self.scope)
+            if self.an.is_result(bt):
+                self.temp_id += 1
+                tmp = f"kshana_rv{self.temp_id}"
+                ct = self.c_type(bt)
+                if expr.field_name == "ok":
+                    return (f"({{ {ct}{tmp} = {self.gen_expr(expr.base)}; "
+                            f"{tmp} ? {tmp}->ok : 0; }})")
+                if expr.field_name == "err":
+                    return (f"({{ {ct}{tmp} = {self.gen_expr(expr.base)}; "
+                            f'{tmp} ? {tmp}->err : "nil result"; }})')
+                elem = self.an.elem_of(bt)
+                return (f"({{ {ct}{tmp} = {self.gen_expr(expr.base)}; "
+                        f"{tmp} ? {tmp}->val : "
+                        f"{self.default_expr(elem)}; }})")
+            if bt in self.an.structs \
+                    and expr.field_name in self.an.embeds_of(bt):
+                # d.Animal: embedded value flattened fields se banao
+                self.temp_id += 1
+                tmp = f"kshana_cv{self.temp_id}"
+                fields = ", ".join(
+                    f"{tmp}.f_{f}"
+                    for f, _ in self.an.struct_fields[expr.field_name])
+                return (f"({{ ks_{bt} {tmp} = {self.gen_expr(expr.base)}; "
+                        f"(ks_{expr.field_name}){{{fields}}}; }})")
             return f"({self.gen_expr(expr.base)}).f_{expr.field_name}"
         if isinstance(expr, UnaryOp):
             return f"({expr.op}{self.gen_expr(expr.operand)})"
         if isinstance(expr, Call):
             if expr.func in BUILTINS:
                 return self.gen_builtin(expr)
+            if expr.func.startswith(".") and expr.args:
+                bt = self.an.type_of(expr.args[0], self.scope)
+                mname = expr.func[1:]
+                if self.an.is_result(bt):
+                    return self.gen_result_method(expr, bt, mname)
+                if self.an.is_iface(bt):
+                    sig = [m for m in self.an.ifaces[bt]["methods"]
+                           if m[0] == mname][0]
+                    args = [self.gen_expr(expr.args[0])] + [
+                        self.gen_typed(a, t)
+                        for a, t in zip(expr.args[1:], sig[1])]
+                    return f"ks_iface_{bt}_{mname}({', '.join(args)})"
+                owner, fn = self.an.resolve_method(bt, mname)
+                args = [self.gen_typed(expr.args[0], owner)] + [
+                    self.gen_typed(a, t)
+                    for a, t in zip(expr.args[1:], fn.param_types[1:])]
+                return f"kf_{owner}_{mname}({', '.join(args)})"
             fn = self.an.functions.get(expr.func)
-            if fn is None and expr.func.startswith(".") and expr.args:
-                bt0 = self.an.type_of(expr.args[0], self.scope)
-                fn = self.an.functions.get(bt0 + expr.func)
             if fn is not None:
                 args = ", ".join(
                     self.gen_typed(a, t)
                     for a, t in zip(expr.args, fn.param_types))
             else:
                 args = ", ".join(self.gen_expr(a) for a in expr.args)
-            if expr.func.startswith("."):
-                bt = self.an.type_of(expr.args[0], self.scope)
-                return f"kf_{bt}_{expr.func[1:]}({args})"
             return f"kf_{expr.func}({args})"
         if isinstance(expr, ArrayLit):
             t = self.an.type_of(expr, self.scope)
@@ -4952,12 +5761,20 @@ class CodeGen:
                     return f"{fn}({left}, {right})"
                 eq = f"{self.eq_fn(target)}({left}, {right})"
                 return f"({eq})" if expr.op == "==" else f"(!{eq})"
+            if expr.op in ("==", "!=") and (
+                    lt in self.an.structs or lt in self.an.ifaces
+                    or self.an.is_result(lt) or rt in self.an.structs
+                    or rt in self.an.ifaces or self.an.is_result(rt)):
+                target = lt if (lt in self.an.structs
+                                or lt in self.an.ifaces
+                                or self.an.is_result(lt)) else rt
+                left = self.gen_typed(expr.left, target)
+                right = self.gen_typed(expr.right, target)
+                eq = f"{self.eq_fn(target)}({left}, {right})"
+                return f"({eq})" if expr.op == "==" else f"(!{eq})"
             left, right = self.gen_expr(expr.left), self.gen_expr(expr.right)
             if expr.op == "+" and lt == "string":
                 return f"kshana_concat({left}, {right})"
-            if expr.op in ("==", "!=") and lt in self.an.structs:
-                eq = f"kshana_eq_{lt}({left}, {right})"
-                return f"({eq})" if expr.op == "==" else f"(!{eq})"
             if expr.op in ("==", "!=", "<", "<=", ">", ">=") and lt == "string":
                 return f"(strcmp({left}, {right}) {expr.op} 0)"
             if expr.op == "**":
@@ -4971,8 +5788,60 @@ class CodeGen:
 
 
 
+    def gen_result_method(self, expr, bt, mname) -> str:
+        elem = self.an.elem_of(bt)
+        self.temp_id += 1
+        tmp = f"kshana_rv{self.temp_id}"
+        base = f"{self.c_type(bt)}{tmp} = {self.gen_expr(expr.args[0])}"
+        if mname == "orelse":
+            dflt = self.gen_typed(expr.args[1], elem)
+            return (f"({{ {base}; {tmp} && {tmp}->ok ? {tmp}->val "
+                    f": {dflt}; }})")
+        if mname == "must":
+            return (f"({{ {base}; if (!{tmp} || !{tmp}->ok) "
+                    f'kshana_rt_error("R108", {tmp} ? {tmp}->err : '
+                    f'"nil result", {expr.line}); {tmp}->val; }})')
+        # .map(f) / .and(f): f is a $function name
+        fname = expr.args[1].id
+        ffn = self.an.functions[fname]
+        if mname == "then":
+            rt = ffn.return_type
+            return (f"({{ {base}; {tmp} && {tmp}->ok ? "
+                    f"kf_{fname}({tmp}->val) : "
+                    f"{self.gen_result_ctor_bad(rt, tmp)}; }})")
+        rt = self.an.restype_of(ffn.return_type)
+        code = self.arr_code(rt)
+        self.temp_id += 1
+        out = f"kshana_rv{self.temp_id}"
+        return (f"({{ {base}; ks_res_{code} *{out} = (ks_res_{code} *)"
+                f"kshana_alloc(sizeof(ks_res_{code})); "
+                f"if ({tmp} && {tmp}->ok) {{ {out}->ok = 1; "
+                f"{out}->val = kf_{fname}({tmp}->val); "
+                f'{out}->err = ""; }} else {{ {out}->ok = 0; '
+                f"{out}->val = {self.default_expr(ffn.return_type)}; "
+                f'{out}->err = {tmp} ? {tmp}->err : "nil result"; }} '
+                f"{out}; }})")
+
+    def gen_result_ctor_bad(self, t, src_tmp) -> str:
+        code = self.arr_code(t)
+        elem = self.an.elem_of(t)
+        self.temp_id += 1
+        tmp = f"kshana_rv{self.temp_id}"
+        return (f"({{ ks_res_{code} *{tmp} = (ks_res_{code} *)"
+                f"kshana_alloc(sizeof(ks_res_{code})); {tmp}->ok = 0; "
+                f"{tmp}->val = {self.default_expr(elem)}; "
+                f'{tmp}->err = {src_tmp} ? {src_tmp}->err : "nil result"; '
+                f"{tmp}; }})")
+
     def gen_builtin(self, expr: Call) -> str:
         name = expr.func
+        if name in ("ok", "bad"):
+            t = self.an.type_of(expr, self.scope)
+            if not self.an.is_result(t):
+                t = "ri"   # bad() bina context: check pehle hi rokta hai
+            return self.gen_result_ctor(expr, t)
+        if name == "trace":
+            return "kshana_trace()"
         args = [self.gen_expr(a) for a in expr.args]
         arg_t = [self.an.type_of(a, self.scope) for a in expr.args]
         if name == "abs":
@@ -5186,7 +6055,19 @@ def _fmt_type(t) -> str:
 
 def _fmt_stmt(stmt) -> str:
     if isinstance(stmt, StructDef):
-        fields = ",".join(f"{n}:{_fmt_type(t)}" for n, t in stmt.fields)
+        if stmt.name.startswith("%"):
+            parts = []
+            for n, t in stmt.fields:
+                if n.startswith("+"):
+                    parts.append(n)
+                else:
+                    pstr, _, ret = t.partition(">")
+                    ptypes = ",".join(_fmt_type(x) for x in pstr.split(",") if x)
+                    parts.append(f"{n}({ptypes}):{_fmt_type(ret)}")
+            return f"%{stmt.name}{{{','.join(parts)}}}"
+        fields = ",".join(n if n.startswith("+")
+                          else f"{n}:{_fmt_type(t)}"
+                          for n, t in stmt.fields)
         return f"%{stmt.name}{{{fields}}}"
     if isinstance(stmt, GlobalDecl):
         return "*" + ",".join(stmt.names)
@@ -5466,7 +6347,9 @@ def default_cc() -> str:
 # ~1000-line runtime is compiled once into a cached object file and relinked.
 # Disable with --no-cache or KSHANA_NO_CACHE=1; move with KSHANA_CACHE_DIR.
 RUNTIME_MARKER = "/* kshana:runtime-end */"
-CC_FLAGS = ["-O2", "-fwrapv", "-std=c11", "-Wall", "-Wextra",
+CC_FLAGS = ["-O2", "-fwrapv", "-fno-omit-frame-pointer",
+            "-fno-optimize-sibling-calls", "-std=c11",
+            "-Wall", "-Wextra",
             "-Wno-unused-variable", "-Wno-unused-but-set-variable"]
 
 
@@ -5696,48 +6579,486 @@ def _pkg_dir() -> Path:
     return Path(os.environ.get("HOME", "")) / ".kshana" / "packages"
 
 
-def pkg_install(spec: str, force: bool = False) -> int:
-    name = spec.rstrip("/").split("/")[-1]
+# --- Package manager v6.2: semver constraints, lockfile, registry index ---
+# Spec:  user/repo[@constraint][#branch] | git-url[@constraint][#branch]
+#        local-dir[@constraint] | bare-name[@constraint] (registry index)
+# Constraint: 1.2.3 | ^1.2.3 | ~1.2 | >=1.0.0,<2.0.0 | 1.2.x | *
+# Manifest: ./kshana.json {name,version,entry,dependencies:{name:spec}}
+# Lockfile: ./kshana.lock {version:1,packages:{name:{source,version,ref,
+#           commit,constraint}}} -- `install --locked` reproduces it.
+# Registry index: kshana-index.json (./, $KSHANA_INDEX, ~/.kshana/index.json
+#           or --index) {"packages":{name:{"source":"user/repo",
+#           "versions":["1.0.0"] or {"1.0.0":{"ref":"v1.0.0"}}}}}
+
+def _semver(text):
+    """'v1.2.3-rc1' -> ((1,2,3), 'rc1') or None."""
+    t = str(text).strip()
+    if t[:1] in ("v", "V"):
+        t = t[1:]
+    core, _, pre = t.partition("-")
+    parts = core.split(".")
+    if not 1 <= len(parts) <= 3 or not all(x.isdigit() for x in parts):
+        return None
+    nums = [int(x) for x in parts] + [0] * (3 - len(parts))
+    return (tuple(nums), pre, len(parts))
+
+
+def _semver_key(text):
+    sv = _semver(text)
+    if sv is None:
+        return None
+    nums, pre, _ = sv
+    # release > prerelease of same core
+    return (nums, 0 if pre else 1, pre)
+
+
+def _constraint_ok(constraint, version) -> bool:
+    if not constraint or constraint in ("*", "x", "latest"):
+        return True
+    sv = _semver(version)
+    if sv is None:
+        return False
+    nums = sv[0]
+    for part in constraint.split(","):
+        part = part.strip()
+        if not part or part in ("*", "x"):
+            continue
+        op = "="
+        for cand in (">=", "<=", ">", "<", "=", "^", "~"):
+            if part.startswith(cand):
+                op, part = cand, part[len(cand):].strip()
+                break
+        if part.endswith((".x", ".*")):
+            base = part[:-2].split(".")
+            if not all(x.isdigit() for x in base):
+                return False
+            if nums[:len(base)] != tuple(int(x) for x in base):
+                return False
+            continue
+        cv = _semver(part)
+        if cv is None:
+            return False
+        cnums, _pre, nparts = cv
+        if op == "=":
+            if nums != cnums:
+                return False
+        elif op == ">=":
+            if nums < cnums:
+                return False
+        elif op == "<=":
+            if nums > cnums:
+                return False
+        elif op == ">":
+            if nums <= cnums:
+                return False
+        elif op == "<":
+            if nums >= cnums:
+                return False
+        elif op == "~":
+            hi = (cnums[0] + 1, 0, 0) if nparts == 1 else \
+                (cnums[0], cnums[1] + 1, 0)
+            if not cnums <= nums < hi:
+                return False
+        elif op == "^":
+            if cnums[0] > 0:
+                hi = (cnums[0] + 1, 0, 0)
+            elif cnums[1] > 0:
+                hi = (0, cnums[1] + 1, 0)
+            else:
+                hi = (0, 0, cnums[2] + 1)
+            if not cnums <= nums < hi:
+                return False
+    return True
+
+
+def _parse_spec(spec):
+    """-> (source, constraint, branch)."""
+    branch = ""
+    if "#" in spec:
+        spec, branch = spec.split("#", 1)
+    constraint = ""
+    at = spec.rfind("@")
+    if at > spec.rfind("/") and at > 0:
+        constraint = spec[at + 1:]
+        spec = spec[:at]
+    return spec, constraint, branch
+
+
+def _pkg_name_of(source):
+    name = source.rstrip("/").split("/")[-1]
     if name.endswith(".git"):
         name = name[:-4]
-    if not name or name in (".", ".."):
-        print(f"error: bad package spec {spec!r}", file=sys.stderr)
-        return 1
+    return name
+
+
+def _read_json_file(path):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def _pkg_meta(name):
+    return _read_json_file(_pkg_dir() / name / ".kshana-meta.json") or {}
+
+
+def _pkg_manifest_of(dest):
+    return _read_json_file(Path(dest) / "kshana.json") or {}
+
+
+def _load_index(index_path=None):
+    cands = []
+    if index_path:
+        cands.append(Path(index_path))
+    if os.environ.get("KSHANA_INDEX"):
+        cands.append(Path(os.environ["KSHANA_INDEX"]))
+    cands.append(Path.cwd() / "kshana-index.json")
+    cands.append(Path(os.environ.get("HOME", "")) / ".kshana" / "index.json")
+    for cand in cands:
+        data = _read_json_file(cand)
+        if isinstance(data, dict):
+            return data.get("packages", data)
+    return {}
+
+
+def _git_tags(url):
+    result = subprocess.run(["git", "ls-remote", "--tags", url],
+                            capture_output=True, text=True)
+    if result.returncode != 0:
+        return None, result.stderr.strip()
+    tags = {}
+    for line in result.stdout.splitlines():
+        _sha, _, ref = line.partition("\t")
+        if ref.startswith("refs/tags/") and not ref.endswith("^{}"):
+            tag = ref[len("refs/tags/"):]
+            if _semver(tag):
+                ver = tag[1:] if tag[:1] in ("v", "V") else tag
+                tags[ver] = tag
+    return tags, ""
+
+
+def _resolve_version(source, url, constraint, index_entry):
+    """Pick (version, ref) for a git source under constraint."""
+    tags, err = _git_tags(url)
+    if tags is None:
+        # offline / unreachable: fall back to registry index versions
+        versions = {}
+        if index_entry:
+            raw = index_entry.get("versions", [])
+            if isinstance(raw, dict):
+                versions = {v: (info or {}).get("ref", "v" + v)
+                            for v, info in raw.items()}
+            else:
+                versions = {v: "v" + v for v in raw}
+        tags = versions
+        if not tags:
+            return None, None, f"git ls-remote fail hua: {err}"
+    ok = [v for v in tags if _constraint_ok(constraint, v)]
+    if not ok:
+        avail = ", ".join(sorted(tags, key=_semver_key)) or "(koi tag nahi)"
+        return None, None, (f"'{source}' ka koi version constraint "
+                            f"'{constraint}' satisfy nahi karta; "
+                            f"available: {avail}")
+    best = max(ok, key=_semver_key)
+    return best, tags[best], ""
+
+
+def _install_one(name, source, constraint, branch, index_entry,
+                 force=False, locked=None):
+    """Install a single package (no deps). Returns (info, error)."""
     dest = _pkg_dir() / name
+    local = Path(source).expanduser()
+    # local git repo + constraint/branch -> clone at resolved ref,
+    # plain local directory -> copy as-is
+    is_local = local.is_dir() and not (
+        (constraint or branch) and (local / ".git").exists())
+    if "://" in source or source.startswith("git@"):
+        url = source
+    elif local.is_dir() and not is_local:
+        url = str(local)          # local git repo: clone from path
+    elif source.count("/") == 1 and not is_local:
+        url = f"https://github.com/{source}.git"
+    elif is_local:
+        url = ""
+    else:
+        return None, ("install spec hai <github-user/repo>, git URL, "
+                      "local directory, ya registry index ka naam")
+    version, ref = "", branch
+    if locked:
+        version, ref = locked.get("version", ""), locked.get("ref", "")
+    elif constraint and not branch and not is_local:
+        version, ref, err = _resolve_version(source, url, constraint,
+                                             index_entry)
+        if err:
+            return None, err
     if dest.exists():
-        if not force:
-            print(f"error: '{name}' already installed at {dest} "
-                  f"(use --force to reinstall)", file=sys.stderr)
-            return 1
-        shutil.rmtree(dest)
+        meta = _pkg_meta(name)
+        cur = meta.get("version") or _pkg_manifest_of(dest).get("version", "")
+        satisfied = (not constraint or _constraint_ok(constraint, cur)) \
+            and (not branch or meta.get("ref") == branch) \
+            and (not locked or meta.get("commit") == locked.get("commit")
+                 or cur == version)
+        if satisfied and not force and (constraint or branch or locked):
+            return {"name": name, "source": source, "version": cur,
+                    "ref": meta.get("ref", ref), "commit": meta.get("commit", ""),
+                    "constraint": constraint, "already": True}, ""
+        if not force and not constraint and not branch and not locked:
+            return None, (f"'{name}' already installed at {dest} "
+                          f"(use --force to reinstall)")
+        if not satisfied or force:
+            shutil.rmtree(dest)
+        else:
+            return {"name": name, "source": source, "version": cur,
+                    "ref": meta.get("ref", ref),
+                    "commit": meta.get("commit", ""),
+                    "constraint": constraint, "already": True}, ""
     dest.parent.mkdir(parents=True, exist_ok=True)
-    local = Path(spec).expanduser()
-    if local.is_dir():
+    if is_local:
         shutil.copytree(local, dest,
                         ignore=shutil.ignore_patterns(".git", "__pycache__"))
     else:
-        if "://" in spec or spec.startswith("git@"):
-            url = spec
-        elif spec.count("/") == 1:
-            url = f"https://github.com/{spec}.git"
-        else:
-            print("error: install spec hai <github-user/repo>, git URL, "
-                  "ya local directory", file=sys.stderr)
-            return 1
-        result = subprocess.run(["git", "clone", "--depth", "1", url, str(dest)],
-                                capture_output=True, text=True)
+        cmd = ["git", "clone", "--depth", "1"]
+        if ref:
+            cmd += ["--branch", ref]
+        cmd += [url, str(dest)]
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        if result.returncode != 0 and ref.startswith("v"):
+            # index guessed a v-prefixed tag; try the bare version tag
+            shutil.rmtree(dest, ignore_errors=True)
+            cmd[cmd.index(ref)] = ref[1:]
+            result = subprocess.run(cmd, capture_output=True, text=True)
+            if result.returncode == 0:
+                ref = ref[1:]
         if result.returncode != 0:
-            print(f"error: git clone fail hua:\n{result.stderr.strip()}",
+            shutil.rmtree(dest, ignore_errors=True)
+            return None, f"git clone fail hua:\n{result.stderr.strip()}"
+        if locked and locked.get("commit"):
+            head = subprocess.run(["git", "-C", str(dest), "rev-parse", "HEAD"],
+                                  capture_output=True, text=True).stdout.strip()
+            if head != locked["commit"]:
+                subprocess.run(["git", "-C", str(dest), "fetch", "--depth", "1",
+                                "origin", locked["commit"]],
+                               capture_output=True, text=True)
+                co = subprocess.run(["git", "-C", str(dest), "checkout", "-q",
+                                     locked["commit"]],
+                                    capture_output=True, text=True)
+                if co.returncode != 0:
+                    return None, (f"locked commit {locked['commit']} "
+                                  f"checkout fail hua")
+    manifest = _pkg_manifest_of(dest)
+    if not version:
+        version = str(manifest.get("version", ""))
+    if constraint and not branch:
+        if not version:
+            shutil.rmtree(dest, ignore_errors=True)
+            return None, (f"'{name}' ke kshana.json mein version nahi hai; "
+                          f"constraint '{constraint}' verify nahi ho sakta")
+        if not _constraint_ok(constraint, version):
+            shutil.rmtree(dest, ignore_errors=True)
+            return None, (f"'{name}' version {version} constraint "
+                          f"'{constraint}' satisfy nahi karta")
+    commit = ""
+    if (dest / ".git").exists():
+        commit = subprocess.run(["git", "-C", str(dest), "rev-parse", "HEAD"],
+                                capture_output=True, text=True).stdout.strip()
+    info = {"name": name, "source": source, "version": version,
+            "ref": ref, "commit": commit, "constraint": constraint}
+    (dest / ".kshana-meta.json").write_text(
+        json.dumps(info, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return info, ""
+
+
+def _install_with_deps(specs, index, force=False, locked_map=None):
+    """specs: {name: spec-string}. Transitive deps from each package's
+    kshana.json; constraints accumulate, conflicts are errors.
+    Returns (installed-info dict, error)."""
+    installed = {}
+    constraints = {}
+    queue = list(specs.items())
+    rounds = 0
+    while queue:
+        rounds += 1
+        if rounds > 200:
+            return installed, "dependency resolution loop (cycle?)"
+        name, spec = queue.pop(0)
+        source, constraint, branch = _parse_spec(spec)
+        locked = (locked_map or {}).get(name)
+        if locked:
+            source = locked.get("source", source)
+            constraint = locked.get("constraint", constraint)
+        index_entry = None
+        if "/" not in source and "://" not in source \
+                and not Path(source).expanduser().is_dir():
+            index_entry = index.get(source)
+            if index_entry is None:
+                return installed, (f"'{source}' registry index mein nahi "
+                                   f"hai (kshana-index.json / --index / "
+                                   f"$KSHANA_INDEX dekho)")
+            name = source
+            source = index_entry.get("source", "")
+            if not source:
+                return installed, f"index entry '{name}' mein source nahi hai"
+        if not name:
+            name = _pkg_name_of(source)
+        if not name or name in (".", "..") or "/" in name:
+            return installed, f"bad package spec {spec!r}"
+        if constraint:
+            constraints.setdefault(name, []).append(constraint)
+        combined = ",".join(constraints.get(name, []))
+        if name in installed and not locked:
+            cur = installed[name].get("version", "")
+            if _constraint_ok(combined, cur):
+                continue
+            # re-resolve under all constraints seen so far
+            info, err = _install_one(name, source, combined, branch,
+                                     index_entry, force=True)
+        else:
+            info, err = _install_one(name, source, combined, branch,
+                                     index_entry, force=force,
+                                     locked=locked)
+        if err:
+            return installed, err
+        installed[name] = info
+        if not info.get("already"):
+            label = f"{name}@{info['version']}" if info["version"] else name
+            entry = _pkg_entry(name)
+            if entry is None:
+                print(f"warning: '{name}' installed at {_pkg_dir() / name} "
+                      f"but no entry file ({name}.ksh/main.ksh/lib.ksh/"
+                      f"index.ksh); use &\"pkg:{name}/file.ksh\"",
+                      file=sys.stderr)
+            else:
+                print(f"installed {label} -> {_pkg_dir() / name} "
+                      f"(entry {entry.name}); use &\"pkg:{name}\"")
+        else:
+            label = f"{name}@{info['version']}" if info["version"] else name
+            print(f"already installed {label}")
+        deps = _pkg_manifest_of(_pkg_dir() / name).get("dependencies", {})
+        if isinstance(deps, dict):
+            for dep_name, dep_spec in deps.items():
+                if dep_name not in installed or \
+                        not _constraint_ok(
+                            ",".join(constraints.get(dep_name, []) +
+                                     [_parse_spec(str(dep_spec))[1]]),
+                            installed[dep_name].get("version", "")):
+                    queue.append((dep_name, str(dep_spec)))
+    return installed, ""
+
+
+def _write_lock(installed):
+    lock_path = Path.cwd() / "kshana.lock"
+    old = _read_json_file(lock_path) or {}
+    packages = old.get("packages", {}) if isinstance(old, dict) else {}
+    for name, info in installed.items():
+        packages[name] = {k: info.get(k, "") for k in
+                          ("source", "version", "ref", "commit", "constraint")}
+    lock_path.write_text(json.dumps({"version": 1, "packages": packages},
+                                    indent=2, sort_keys=True) + "\n",
+                         encoding="utf-8")
+    return lock_path
+
+
+def pkg_install(spec=None, force=False, index_path=None, locked=False,
+                save=False) -> int:
+    index = _load_index(index_path)
+    manifest_path = Path.cwd() / "kshana.json"
+    if locked:
+        lock = _read_json_file(Path.cwd() / "kshana.lock")
+        if not lock or not lock.get("packages"):
+            print("error: kshana.lock nahi mila (--locked ke liye chahiye)",
                   file=sys.stderr)
             return 1
-    entry = _pkg_entry(name)
-    if entry is None:
-        print(f"warning: '{name}' installed at {dest} but no entry file "
-              f"({name}.ksh/main.ksh/lib.ksh/index.ksh); "
-              f'use &"pkg:{name}/file.ksh"', file=sys.stderr)
-    else:
-        print(f"installed {name} -> {dest} (entry {entry.name}); "
-              f'use &"pkg:{name}"')
+        specs = {name: info.get("source", name)
+                 for name, info in lock["packages"].items()}
+        _installed, err = _install_with_deps(specs, index, force=force,
+                                             locked_map=lock["packages"])
+        if err:
+            print(f"error: {err}", file=sys.stderr)
+            return 1
+        return 0
+    if spec is None:
+        manifest = _read_json_file(manifest_path)
+        deps = (manifest or {}).get("dependencies", {})
+        if not deps:
+            print("error: kshana.json mein dependencies nahi hain "
+                  "(ya spec do: kshana install user/repo[@^1.2.0])",
+                  file=sys.stderr)
+            return 1
+        installed, err = _install_with_deps(
+            {k: str(v) for k, v in deps.items()}, index, force=force)
+        if err:
+            print(f"error: {err}", file=sys.stderr)
+            return 1
+        _write_lock(installed)
+        print(f"lockfile likha: {Path.cwd() / 'kshana.lock'}")
+        return 0
+    source, _c, _b = _parse_spec(spec)
+    name = source if "/" not in source else _pkg_name_of(source)
+    installed, err = _install_with_deps({name: spec}, index, force=force)
+    if err:
+        print(f"error: {err}", file=sys.stderr)
+        return 1
+    if save or manifest_path.is_file():
+        manifest = _read_json_file(manifest_path) or {}
+        deps = manifest.get("dependencies", {})
+        deps[name] = spec
+        manifest["dependencies"] = deps
+        manifest_path.write_text(json.dumps(manifest, indent=2,
+                                            sort_keys=True) + "\n",
+                                 encoding="utf-8")
+        _write_lock(installed)
+        print(f"manifest+lockfile update: {manifest_path}, "
+              f"{Path.cwd() / 'kshana.lock'}")
+    return 0
+
+
+def pkg_update(name=None, index_path=None) -> int:
+    index = _load_index(index_path)
+    manifest = _read_json_file(Path.cwd() / "kshana.json") or {}
+    deps = manifest.get("dependencies", {})
+    base = _pkg_dir()
+    names = [name] if name else sorted(
+        d.name for d in base.iterdir() if d.is_dir()) if base.is_dir() else []
+    if not names:
+        print("(no packages installed)")
+        return 0
+    installed = {}
+    for pkg_name in names:
+        if not (base / pkg_name).is_dir():
+            print(f"error: '{pkg_name}' installed nahi hai", file=sys.stderr)
+            return 1
+        meta = _pkg_meta(pkg_name)
+        spec = deps.get(pkg_name)
+        if spec is None:
+            source = meta.get("source", "")
+            if not source:
+                print(f"skip {pkg_name}: source maloom nahi "
+                      f"(meta/manifest nahi hai)")
+                continue
+            spec = source
+            if meta.get("ref") and not _semver(meta["ref"]):
+                spec += "#" + meta["ref"]       # branch pin: latest head
+            elif meta.get("constraint"):
+                spec += "@" + meta["constraint"]
+            else:
+                spec += "@*"
+        before = meta.get("version", "") or \
+            _pkg_manifest_of(base / pkg_name).get("version", "")
+        before_commit = meta.get("commit", "")
+        got, err = _install_with_deps({pkg_name: str(spec)}, index,
+                                      force=True)
+        if err:
+            print(f"error: {err}", file=sys.stderr)
+            return 1
+        installed.update(got)
+        after = got[pkg_name].get("version", "")
+        if after == before and got[pkg_name].get("commit", "") == before_commit:
+            print(f"{pkg_name}@{after} already up to date")
+        else:
+            print(f"updated {pkg_name}: {before or '?'} -> {after or '?'}")
+    if (Path.cwd() / "kshana.json").is_file() or \
+            (Path.cwd() / "kshana.lock").is_file():
+        _write_lock(installed)
     return 0
 
 
@@ -5752,7 +7073,10 @@ def pkg_list() -> int:
         return 0
     for name in names:
         entry = _pkg_entry(name)
-        print(f"{name}\t{entry.name if entry else '(no entry file)'}")
+        version = _pkg_meta(name).get("version") or \
+            _pkg_manifest_of(base / name).get("version", "")
+        print(f"{name}\t{version or '-'}\t"
+              f"{entry.name if entry else '(no entry file)'}")
     return 0
 
 
@@ -5765,6 +7089,19 @@ def pkg_remove(name: str) -> int:
         print(f"error: '{name}' installed nahi hai", file=sys.stderr)
         return 1
     shutil.rmtree(dest)
+    manifest_path = Path.cwd() / "kshana.json"
+    manifest = _read_json_file(manifest_path)
+    if manifest and name in manifest.get("dependencies", {}):
+        del manifest["dependencies"][name]
+        manifest_path.write_text(json.dumps(manifest, indent=2,
+                                            sort_keys=True) + "\n",
+                                 encoding="utf-8")
+    lock_path = Path.cwd() / "kshana.lock"
+    lock = _read_json_file(lock_path)
+    if lock and name in lock.get("packages", {}):
+        del lock["packages"][name]
+        lock_path.write_text(json.dumps(lock, indent=2, sort_keys=True)
+                             + "\n", encoding="utf-8")
     print(f"removed {name}")
     return 0
 
@@ -5794,11 +7131,12 @@ def main(argv=None) -> int:
                             ("emit-c", "generated C code dikhao"),
                             ("fmt", "canonical symbol form mein badlo"),
                             ("repl", "interactive line-by-line REPL"),
-                            ("install", "package install karo (github user/repo)"),
+                            ("install", "package install karo (user/repo[@^1.2.0][#branch])"),
+                            ("update", "installed packages update karo"),
                             ("list", "installed packages dikhao"),
                             ("remove", "package hatao")]:
         p = sub.add_parser(name, help=help_text)
-        p.add_argument("file", nargs="?" if name in ("repl", "list") else None,
+        p.add_argument("file", nargs="?" if name in ("repl", "list", "install", "update") else None,
                        help=".ksh source file / package spec")
         p.add_argument("--json-errors", action="store_true", default=argparse.SUPPRESS,
                        help="errors JSON mein do")
@@ -5834,6 +7172,15 @@ def main(argv=None) -> int:
         if name == "install":
             p.add_argument("--force", action="store_true",
                            help="pehle se installed hai to dobara install karo")
+            p.add_argument("--index", default=None,
+                           help="registry index file (kshana-index.json)")
+            p.add_argument("--locked", action="store_true",
+                           help="kshana.lock ke exact versions install karo")
+            p.add_argument("--save", action="store_true",
+                           help="kshana.json manifest mein dependency likho")
+        if name == "update":
+            p.add_argument("--index", default=None,
+                           help="registry index file (kshana-index.json)")
 
     # `run file.ksh -- a b`: everything after -- goes to the program
     # (args() builtin); compiler flags stay before it.
@@ -5854,7 +7201,12 @@ def main(argv=None) -> int:
     if args.command == "list":
         return pkg_list()
     if args.command == "install":
-        return pkg_install(args.file, force=getattr(args, "force", False))
+        return pkg_install(args.file, force=getattr(args, "force", False),
+                           index_path=getattr(args, "index", None),
+                           locked=getattr(args, "locked", False),
+                           save=getattr(args, "save", False))
+    if args.command == "update":
+        return pkg_update(args.file, index_path=getattr(args, "index", None))
     if args.command == "remove":
         return pkg_remove(args.file)
     source_path = Path(args.file)

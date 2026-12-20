@@ -73,11 +73,11 @@ $istypename(w:s):b{
 c:=ord(w,0)
 ?has(" int float string bool void i f s b v ai af as ab "," "+w+" "){^true}
 ?(c>=65)&&(c<=90){^true}
-?((c==97)||(c==109))&&(|w|>=2){
+?((c==97)||(c==109)||(c==114))&&(|w|>=2){
 rest:=w[1:]
 ?has(" i f s b "," "+rest+" "){^true}
 ?(ord(rest,0)>=65)&&(ord(rest,0)<=90){^true}
-?(|rest|>=2)&&has(" a m "," "+rest[0]+" "){^istypename(rest)}
+?(|rest|>=2)&&has(" a m r "," "+rest[0]+" "){^istypename(rest)}
 }
 ^false
 }
@@ -88,8 +88,8 @@ $normtype(w:s):s{
 $parsetype(what:s):s{
 t:=pexpect("NAME",what)
 ann:=normtype(t.val)
-ok:=has(" int float string bool void ai af as ab "," "+ann+" ")||istypename(t.val)
-?!ok{perr("unknown type '"+t.val+"'; i/f/s/b/ai/aai/mi/mai ya StructName use karo",t)}
+okv:=has(" int float string bool void ai af as ab "," "+ann+" ")||istypename(t.val)
+?!okv{perr("unknown type '"+t.val+"'; i/f/s/b/ai/aai/mi/mai ya StructName use karo",t)}
 ^ann
 }
 $parseblock():i{
@@ -157,15 +157,51 @@ c:=nkid[body];~c!=-1{nx:=nnext[c];nnext[c]:=-1;addkid(n,c);c:=nx}
 ^n
 }
 $parsestruct():i{
+# %Name{field:type,+Embedded} / %Name:Iface{...} / %%Name{m(args):ret}
 tok:=pexpect("%","")
+isiface:=pmatch("%")
 nt:=pexpect("NAME","% ke baad StructName (Capital se shuru)")
 ?(|nt.val|==0)||(ord(nt.val,0)<65)||(ord(nt.val,0)>90){perr("struct ka naam Capital letter se shuru hona chahiye",nt)}
+snamev:=nt.val
+?isiface{snamev:="%"+nt.val}
+?!isiface&&pkind()==":"{
+padv()
+impl:=pexpect("NAME","implements ke baad InterfaceName").val
+~pmatch(","){impl+=","+pexpect("NAME","implements ke baad InterfaceName").val}
+snamev:=nt.val+":"+impl
+}
 pexpect("{","struct naam ke baad '{field:type,...}'")
-n:=mk("StructDef",nt.val,"","",tok.line,tok.col)
+n:=mk("StructDef",snamev,"","",tok.line,tok.col)
 ~pkind()!="}"{
+?pkind()=="+"{
+padv()
+emb:=pexpect("NAME","+ ke baad embedded StructName")
+?(|emb.val|==0)||(ord(emb.val,0)<65)||(ord(emb.val,0)>90){perr("+ ke baad embedded struct/interface ka Capital naam chahiye",emb)}
+et:=""
+?!isiface{et:=emb.val}
+addkid(n,mk("FieldDef","+"+emb.val,et,"",emb.line,emb.col))
+}:?isiface{
+f:=pexpect("NAME","interface method ka naam")
+pexpect("(","interface method ke baad '(args)'")
+pts:as:=[]
+?pkind()!=")"{
+~true{
+?(pkind()=="NAME")&&(ppeek(1).kind==":"){padv();padv()}
+pts<<parsetype("parameter type")
+?!pmatch(","){!!}
+}
+}
+pexpect(")","interface method args ke baad ')'")
+retv:="void"
+?(pkind()==":")&&(ppeek(1).kind=="NAME")&&istypename(ppeek(1).val){
+padv();retv:=parsetype("return type")
+}
+addkid(n,mk("FieldDef",f.val,jn(pts,",")+">"+retv,"",f.line,f.col))
+}:{
 f:=pexpect("NAME","field ka naam")
 pexpect(":","field naam ke baad ':type'")
 addkid(n,mk("FieldDef",f.val,parsetype("field type"),"",f.line,f.col))
+}
 ?!pmatch(","){!!}
 }
 pexpect("}","struct definition ke ant mein '}'")
@@ -335,24 +371,24 @@ addkid(n,mk("Name",tok.val,"","",tok.line,tok.col));addkid(n,v);^n
 ?(tok.kind=="NAME")&&has(" . [ "," "+ppeek(1).kind+" "){
 save:=ppos;sf:=pfailed
 target:=mk("Name",tok.val,"","",tok.line,tok.col);padv()
-ok:=true
-~ok{
+okv:=true
+~okv{
 ?(pkind()==".")&&(ppeek(1).kind=="NAME"){
 padv();f:=padv()
 fnode:=mk("Field",f.val,"","",f.line,f.col);addkid(fnode,target);target:=fnode
 }:?pkind()=="["{
 br:=padv();ix:=parseexpr()
-?pfailed||(pkind()!="]"){ok:=false}:{
+?pfailed||(pkind()!="]"){okv:=false}:{
 padv();inode:=mk("Index","","","",br.line,br.col);addkid(inode,target);addkid(inode,ix);target:=inode
 }
 }:{!!}
 }
-?ok&&(pkind()=="<<"){
+?okv&&(pkind()=="<<"){
 padv();v:=parseexpr();pendstmt()
 n:=mk("PushStmt","","","",tok.line,tok.col)
 addkid(n,target);addkid(n,v);^n
 }
-?ok&&has(" = += -= *= /= %= ++ -- "," "+pkind()+" "){
+?okv&&has(" = += -= *= /= %= ++ -- "," "+pkind()+" "){
 op:=padv().kind
 ?has(" ++ -- "," "+op+" "){
 v:=mk("Literal","1","int","",tok.line,tok.col)
@@ -531,7 +567,7 @@ r:="("+nk[n]
 ?nk[n]=="Literal"{
 ?naux[n]=="string"{r+=" "+esc(nv[n])}:{r+=" "+nv[n]}
 }:?nv[n]!=""{r+=" "+nv[n]}
-?naux[n]!=""{r+=" :"+naux[n]}
+?(naux[n]!="")||(nk[n]=="FieldDef"){r+=" :"+naux[n]}
 ?naux2[n]!=""{r+=" #"+naux2[n]}
 c:=nkid[n]
 ~c!=-1{r+=" "+dumpast(c);c:=nnext[c]}

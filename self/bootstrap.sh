@@ -9,7 +9,7 @@ CC_BIN="${CC:-cc}"
 ./kshana build self/cli.ksh -o "$TMP/kshana-stage1"
 ./kshana emit-c self/cli.ksh > "$TMP/kshana-py.c"
 "$TMP/kshana-stage1" emit-c self/cli.ksh > "$TMP/kshana-stage1.c"
-"$CC_BIN" -O2 -std=c11 -w "$TMP/kshana-stage1.c" -o "$TMP/kshana-stage2" -lm -pthread
+"$CC_BIN" -O2 -std=c11 -w -fno-omit-frame-pointer "$TMP/kshana-stage1.c" -o "$TMP/kshana-stage2" -lm -pthread
 "$TMP/kshana-stage2" emit-c self/cli.ksh > "$TMP/kshana-stage2.c"
 diff "$TMP/kshana-py.c" "$TMP/kshana-stage1.c"
 diff "$TMP/kshana-stage1.c" "$TMP/kshana-stage2.c"

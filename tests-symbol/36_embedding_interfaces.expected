@@ -1,0 +1,19 @@
+Dog{name=rex, legs=4, breed=lab}
+rex 4 lab
+rex bhau bhau
+rex:4
+rex:4
+Animal{name=rex, legs=4}
+Animal{name=rex, legs=4}
+max lab
+max:4
+mimi:4
+rect:12
+circle:12
+rect:10
+circle:3
+square:9
+22
+Square{side=4} sach
+nil
+2

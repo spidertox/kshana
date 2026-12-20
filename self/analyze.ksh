@@ -34,6 +34,18 @@ a_fpann:as:=[]
 gname:as:=[]
 gtype:as:=[]
 sname:as:=[]
+iname:as:=[]
+a_imstart:ai:=[]
+a_imcount:ai:=[]
+a_imname:as:=[]
+a_imptypes:as:=[]
+a_imret:as:=[]
+a_inode:ai:=[]
+a_embstruct:as:=[]
+a_embname:as:=[]
+a_implstruct:as:=[]
+a_implname:as:=[]
+a_ambig:s:=""
 a_sfstart:ai:=[]
 a_sfcount:ai:=[]
 a_sfname:as:=[]
@@ -56,9 +68,9 @@ warnhint:as:=[]
 a_uname:as:=[]
 a_ufn:ai:=[]
 a_cname:as:=[]
-bname:as:=["abs","min","max","sqrt","pow","floor","ceil","sort","rev","sum","pop","sp","jn","rd","rdi","rdf","eof","ti","tf","ts","len","push","fr","fw","fa","fx","fe","up","lo","tr","has","rep","pre","suf","map","flt","red","idx","args","err","ord","chr","alp","dig","aln","spc","sys","pid","cwd","env","js","jget","jnum","jarr","jkeys","jesc","jobj","hget","hpost","hcode","now","today","date","clock","rnd","rndi","seed","rxm","rxf","rxr","sh","shc","ls","mkd","rm","cp","mv","isd","base","dir","ext","sin","cos","tan","asin","acos","atan","atan2","log","log10","exp","sinh","cosh","tanh","hypot","sgn","clamp","padl","padr","rpt","rvs","cap","ttl","cnt","fsz","fmtm","apth","home","tmpd","exe","slp","hgeth","hposth","hhead","sha256","md5","b64e","b64d","hex","unhex","uuid","thr","ex","spn","join","nproc","rln","tty","out","mhas","mdel","mkeys","mget","lnew","lock","unlock","ltry","chnew","chsend","chrecv","chsendt","chrecvt","chclose"]
-bmin:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,1,1,1,1,1,1,1,0,0,1,1,2,2,2,1,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,1,1,2,1,3,3,3,2,1,1,1,2,1,1,1,0,0,0,1,2,3,1,1,1,1,1,1,1,0,1,0,2,1,0,0,0,1,2,2,1,3,0,1,1,1,1,2,1,3,2,1]
-bmax:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,2,1,1,1,1,1,1,0,0,1,1,2,2,2,2,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,1,1,2,1,3,3,3,2,1,1,1,2,1,1,1,0,0,0,1,2,3,1,1,1,1,1,1,1,0,1,0,2,1,0,0,0,1,2,2,1,3,0,1,1,1,1,2,1,3,2,1]
+bname:as:=["abs","min","max","sqrt","pow","floor","ceil","sort","rev","sum","pop","sp","jn","rd","rdi","rdf","eof","ti","tf","ts","len","push","fr","fw","fa","fx","fe","up","lo","tr","has","rep","pre","suf","map","flt","red","idx","args","err","ord","chr","alp","dig","aln","spc","sys","pid","cwd","env","js","jget","jnum","jarr","jkeys","jesc","jobj","hget","hpost","hcode","now","today","date","clock","rnd","rndi","seed","rxm","rxf","rxr","sh","shc","ls","mkd","rm","cp","mv","isd","base","dir","ext","sin","cos","tan","asin","acos","atan","atan2","log","log10","exp","sinh","cosh","tanh","hypot","sgn","clamp","padl","padr","rpt","rvs","cap","ttl","cnt","fsz","fmtm","apth","home","tmpd","exe","slp","hgeth","hposth","hhead","sha256","md5","b64e","b64d","hex","unhex","uuid","thr","ex","spn","join","nproc","rln","tty","out","mhas","mdel","mkeys","mget","lnew","lock","unlock","ltry","chnew","chsend","chrecv","chsendt","chrecvt","chclose","ok","bad","trace"]
+bmin:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,1,1,1,1,1,1,1,0,0,1,1,2,2,2,1,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,1,1,2,1,3,3,3,2,1,1,1,2,1,1,1,0,0,0,1,2,3,1,1,1,1,1,1,1,0,1,0,2,1,0,0,0,1,2,2,1,3,0,1,1,1,1,2,1,3,2,1,1,1,0]
+bmax:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,2,1,1,1,1,1,1,0,0,1,1,2,2,2,2,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,1,1,2,1,3,3,3,2,1,1,1,2,1,1,1,0,0,0,1,2,3,1,1,1,1,1,1,1,0,1,0,2,1,0,0,0,1,2,2,1,3,0,1,1,1,1,2,1,3,2,1,1,1,0]
 
 # ---- chhote helpers -------------------------------------------------------
 $a_fail(msg:s,node:i,hint:s){
@@ -112,20 +124,115 @@ k:=0;~k<|a_gdname|{?(a_gdfn[k]==fi)&&(a_gdname[k]==x){^true};k+=1}
 ^false
 }
 $a_isstruct(t:s):b{^a_sidx(t)>=0}
+$a_iidx(x:s):i{
+k:=0;~k<|iname|{?iname[k]==x{^k};k+=1}
+^-1
+}
+$a_isiface(t:s):b{^a_iidx(t)>=0}
 $a_validcomp(t:s):b{
-?(|t|<2)||has(" a m "," "+t[0]+" ")==false{^false}
+?(|t|<2)||has(" a m r "," "+t[0]+" ")==false{^false}
 rest:=t[1:]
 ?has(" i f s b "," "+rest+" "){^true}
-?a_isstruct(rest){^true}
+?(a_isstruct(rest))||(a_isiface(rest)){^true}
 ^a_validcomp(rest)
 }
 $a_isarray(t:s):b{^(|t|>=1)&&(t[0]=="a")&&a_validcomp(t)}
 $a_ismap(t:s):b{^(|t|>=1)&&(t[0]=="m")&&a_validcomp(t)}
+$a_isresult(t:s):b{^(|t|>=1)&&(t[0]=="r")&&a_validcomp(t)}
 $a_iscomp(t:s):b{^(a_isarray(t))||(a_ismap(t))}
 $a_elem(t:s):s{
-?has(" ai mi "," "+t+" "){^"int"}?has(" af mf "," "+t+" "){^"float"}
-?has(" as ms "," "+t+" "){^"string"}?has(" ab mb "," "+t+" "){^"bool"}
-?a_iscomp(t){^t[1:]}
+?has(" ai mi ri "," "+t+" "){^"int"}?has(" af mf rf "," "+t+" "){^"float"}
+?has(" as ms rs "," "+t+" "){^"string"}?has(" ab mb rb "," "+t+" "){^"bool"}
+?(a_iscomp(t))||(a_isresult(t)){^t[1:]}
+^"unknown"
+}
+$a_embeds_of(name:s):as{
+outv:as:=[]
+a_emb_walk(name,outv)
+^outv
+}
+$a_emb_walk(name:s,outv:as){
+k:=0;~k<|a_embstruct|{
+?a_embstruct[k]==name{
+e:=a_embname[k]
+seen:=false
+@x:outv{?x==e{seen:=true}}
+?!seen{outv<<e;a_emb_walk(e,outv)}
+}
+k+=1
+}
+}
+# owner struct naam ya "" ; ambiguity par a_ambig set hota hai
+$a_resolve_method(bt:s,mname:s):s{
+*a_ambig
+a_ambig:=""
+?a_fnidx(bt+"."+mname)>=0{^bt}
+found:as:=[]
+@e:a_embeds_of(bt){
+?a_fnidx(e+"."+mname)>=0{
+shadow:=false
+@o:found{@x:a_embeds_of(o){?x==e{shadow:=true}}}
+?!shadow{found<<e}
+}
+}
+?|found|>1{a_ambig:=jn(found," aur ");^""}
+?|found|==1{^found[0]}
+^""
+}
+$a_iface_problems(snamev:s,inamev:s):s{
+probs:as:=[]
+ii:=a_iidx(inamev);?ii<0{^"missing"}
+k:=0;~k<a_imcount[ii]{
+mn:=a_imname[a_imstart[ii]+k]
+pts:=a_imptypes[a_imstart[ii]+k]
+retv:=a_imret[a_imstart[ii]+k]
+owner:=a_resolve_method(snamev,mn)
+?owner==""{
+probs<<mn+"("+pts+"):"+retv+" missing"
+}:{
+fi:=a_fnidx(owner+"."+mn)
+got:as:=[]
+j:=1;~j<a_fpcount[fi]{got<<a_fptype[a_fpstart[fi]+j];j+=1}
+?(jn(got,",")!=pts)||(fret[fi]!=retv){
+probs<<mn+"("+jn(got,",")+"):"+fret[fi]+" hai, interface ko "+mn+"("+pts+"):"+retv+" chahiye"
+}
+}
+k+=1
+}
+^jn(probs,"; ")
+}
+$a_satisfies(snamev:s,inamev:s):b{
+^(a_isstruct(snamev))&&(a_isiface(inamev))&&(a_iface_problems(snamev,inamev)=="")
+}
+$a_common(a:s,b:s):s{
+?a=="unknown"{^b}
+?(b=="unknown")||(a==b){^a}
+merged:=a_unify(a,b)
+?merged!=a{^merged}
+?(a_compat_exact(a,b))||(a_compat_exact(b,a)){
+?((a=="int")&&(b=="float"))||((a=="float")&&(b=="int")){^"float"}
+^a
+}
+?(a_isstruct(a))&&(a_isstruct(b)){
+@e:a_embeds_of(a){?e==b{^b}}
+@e:a_embeds_of(b){?e==a{^a}}
+@embv:a_embeds_of(a){
+@embw:a_embeds_of(b){?embv==embw{^embv}}
+}
+@inn:iname{?(a_satisfies(a,inn))&&(a_satisfies(b,inn)){^inn}}
+}
+?(a_isstruct(a))&&(a_isiface(b))&&(a_satisfies(a,b)){^b}
+?(a_isstruct(b))&&(a_isiface(a))&&(a_satisfies(b,a)){^a}
+?(a_isresult(a))&&(a_isresult(b)){
+^a_restype(a_common(a_elem(a),a_elem(b)))
+}
+?((a_isarray(a))&&(a_isarray(b)))||((a_ismap(a))&&(a_ismap(b))){
+inner:=a_common(a_elem(a),a_elem(b))
+?inner!="unknown"{
+?a_isarray(a){^a_arrtype(inner)}
+^a_maptype(inner)
+}
+}
 ^"unknown"
 }
 $a_typecode(t:s):s{
@@ -137,13 +244,21 @@ $a_unify(old:s,newt:s):s{
 ?(newt=="unknown")||(old==newt){^old}
 ?((old=="int")&&(newt=="float"))||((old=="float")&&(newt=="int")){^"float"}
 ?((old=="ai")&&(newt=="af"))||((old=="af")&&(newt=="ai")){^"af"}
-?(|old|>=2)&&(|newt|>=2)&&(old[0]==newt[0])&&has(" a m "," "+old[0]+" "){
+?(|old|>=2)&&(|newt|>=2)&&(old[0]==newt[0])&&has(" a m r "," "+old[0]+" "){
 merged:=a_unify(a_elem(old),a_elem(newt))
 ?merged!=a_elem(old){^old[0]+a_typecode(merged)}
 }
 ^old
 }
 $a_compat(target:s,source:s):b{
+?a_compat_exact(target,source){^true}
+?(a_isstruct(target))&&(a_isstruct(source)){
+@e:a_embeds_of(source){?e==target{^true}}
+}
+?(a_isiface(target))&&(a_isstruct(source)){^a_satisfies(source,target)}
+^false
+}
+$a_compat_exact(target:s,source:s):b{
 ?target==source{^true}
 ?(target=="float")&&(source=="int"){^true}
 ?(target=="int")&&(source=="bool"){^true}
@@ -152,12 +267,17 @@ $a_compat(target:s,source:s):b{
 }
 $a_arrtype(elem:s):s{
 ?has(" int float string bool "," "+elem+" "){^"a"+a_typecode(elem)}
-?(a_isstruct(elem))||(a_iscomp(elem)){^"a"+elem}
+?(a_isstruct(elem))||(a_isiface(elem))||(a_iscomp(elem))||(a_isresult(elem)){^"a"+elem}
 ^""
 }
 $a_maptype(val:s):s{
 ?has(" int float string bool "," "+val+" "){^"m"+a_typecode(val)}
-?(a_isstruct(val))||(a_iscomp(val)){^"m"+val}
+?(a_isstruct(val))||(a_isiface(val))||(a_iscomp(val))||(a_isresult(val)){^"m"+val}
+^""
+}
+$a_restype(elem:s):s{
+?has(" int float string bool "," "+elem+" "){^"r"+a_typecode(elem)}
+?(a_isstruct(elem))||(a_isiface(elem))||(a_iscomp(elem))||(a_isresult(elem)){^"r"+elem}
 ^""
 }
 $a_compatvalue(target:s,node:i,fi:i):b{
@@ -175,6 +295,12 @@ k+=2
 }
 ^true
 }
+?(nk[node]=="Call")&&(nv[node]=="ok")&&a_isresult(target)&&(nkids(node)==1){
+^a_compatvalue(a_elem(target),kidat(node,0),fi)
+}
+?(nk[node]=="Call")&&(nv[node]=="bad")&&a_isresult(target)&&(nkids(node)==1){
+^a_typeof(kidat(node,0),fi)=="string"
+}
 ^a_compat(target,a_typeof(node,fi))
 }
 $a_binop(op:s,lt:s,rt:s):s{
@@ -184,6 +310,7 @@ $a_binop(op:s,lt:s,rt:s):s{
 ?(op=="+")&&a_iscomp(lt)&&(|rt|>=1)&&(lt[0]==rt[0]){^a_unify(lt,rt)}
 ^"unknown"
 }
+?(a_isresult(lt))||(a_isresult(rt))||(a_isiface(lt))||(a_isiface(rt)){^"unknown"}
 ?(lt=="string")||(rt=="string"){
 ?op=="+"{^"string"}
 ^"unknown"
@@ -334,6 +461,15 @@ rt:=a_arrtype(fret[fi2])
 ?na>=2{^at[1]}
 ^"unknown"
 }
+?name=="ok"{
+?na>=1{
+rt:=a_restype(at[0])
+?rt!=""{^rt}
+}
+^"unknown"
+}
+?name=="bad"{^"unknown"}
+?name=="trace"{^"string"}
 ?name=="idx"{^"int"}
 ?name=="clamp"{
 @t:at{?t=="float"{^"float"}}
@@ -360,8 +496,17 @@ t:=a_scopetype(-1,nv[node])
 }
 ?kind=="Field"{
 bt:=a_typeof(kidat(node,0),fi)
+?a_isresult(bt){
+?nv[node]=="ok"{^"bool"}
+?nv[node]=="val"{^a_elem(bt)}
+?nv[node]=="err"{^"string"}
+^"unknown"
+}
+?a_isstruct(bt){
+@e:a_embeds_of(bt){?e==nv[node]{^nv[node]}}
 ft:=structfieldtype(bt,nv[node])
 ?ft!=""{^ft}
+}
 ^"unknown"
 }
 ?kind=="UnaryOp"{
@@ -375,7 +520,33 @@ ft:=structfieldtype(bt,nv[node])
 ?a_isbuiltin(nv[node]){^a_builttype(node,fi)}
 fi2:=a_fnidx(nv[node])
 ?fi2<0&&pre(nv[node],".")&&nkids(node)>0{
-fi2:=a_fnidx(a_typeof(kidat(node,0),fi)+nv[node])
+bt:=a_typeof(kidat(node,0),fi)
+mn:=nv[node][1:]
+?a_isresult(bt){
+elem:=a_elem(bt)
+?(mn=="orelse")||(mn=="must"){^elem}
+?((mn=="map")||(mn=="then"))&&(nkids(node)==2)&&(nk[kidat(node,1)]=="Name"){
+ffi:=a_fnidx(nv[kidat(node,1)])
+?ffi<0{^"unknown"}
+?mn=="then"{^fret[ffi]}
+rt:=a_restype(fret[ffi])
+?rt!=""{^rt}
+^"unknown"
+}
+^"unknown"
+}
+?a_isiface(bt){
+ii:=a_iidx(bt)
+k:=0;~k<a_imcount[ii]{
+?a_imname[a_imstart[ii]+k]==mn{^a_imret[a_imstart[ii]+k]}
+k+=1
+}
+^"unknown"
+}
+?a_isstruct(bt){
+owner:=a_resolve_method(bt,mn)
+?owner!=""{fi2:=a_fnidx(owner+"."+mn)}
+}
 }
 ?fi2>=0{^fret[fi2]}
 ^"unknown"
@@ -383,7 +554,7 @@ fi2:=a_fnidx(a_typeof(kidat(node,0),fi)+nv[node])
 ?kind=="ArrayLit"{
 ?nkids(node)==0{^"unknown"}
 elem:="unknown"
-k:=0;~k<nkids(node){elem:=a_unify(elem,a_typeof(kidat(node,k),fi));k+=1}
+k:=0;~k<nkids(node){elem:=a_common(elem,a_typeof(kidat(node,k),fi));k+=1}
 rt:=a_arrtype(elem)
 ?rt!=""{^rt}
 ^"unknown"
@@ -391,7 +562,7 @@ rt:=a_arrtype(elem)
 ?kind=="MapLit"{
 ?nkids(node)==0{^"unknown"}
 val:="unknown"
-k:=1;~k<nkids(node){val:=a_unify(val,a_typeof(kidat(node,k),fi));k+=2}
+k:=1;~k<nkids(node){val:=a_common(val,a_typeof(kidat(node,k),fi));k+=2}
 rt:=a_maptype(val)
 ?rt!=""{^rt}
 ^"unknown"
@@ -516,40 +687,199 @@ $a_snode_of(si:i):i{
 ?(si>=0)&&(si<|a_snode|){^a_snode[si]}
 ^-1
 }
-$a_collect(root:i){
-*sname,a_sfstart,a_sfcount,a_sfname,a_sftype,a_sdone,a_snode
-*fnames,fnode,fret,a_fpstart,a_fpcount,a_fpname,a_fptype,a_fpann
-*a_lname,a_ltype,a_lfn,a_lstart,a_lbase,a_ltail
-# 1) structs
-k:=0;~k<nkids(root){
-stmt:=kidat(root,k);k+=1
-?nk[stmt]!="StructDef"{~~}
-nm:=nv[stmt]
-?a_sidx(nm)>=0{a_fail("struct '"+nm+"' do baar define hua hai",stmt,"");^}
-?(a_isbuiltin(nm))||(a_isconst(nm)){a_fail("'"+nm+"' reserved naam hai",stmt,"");^}
-# duplicate field check
+# interface methods (embedded interfaces samet) target ii mein jodo
+$a_add_iface_methods(inamev:s,ii:i,stack:as){
+*a_imname,a_imptypes,a_imret,a_imcount
+@s:stack{
+?s==inamev{
+a_fail("interface cycle hai: "+jn(stack," -> ")+" -> "+inamev+" (struct)",a_inode[ii],"")
+^
+}
+}
+src:=a_iidx(inamev)
+?src<0{
+a_fail("interface '"+inamev+"' define nahi hai (struct)",a_inode[ii],"")
+^
+}
+ns:as:=[]
+@s:stack{ns<<s}
+ns<<inamev
+stmt:=a_inode[src]
 i:=0;~i<nkids(stmt){
-j:=i+1;~j<nkids(stmt){
-?nv[kidat(stmt,i)]==nv[kidat(stmt,j)]{
-a_fail("struct '"+nm+"' mein duplicate field hai",stmt,"");^
+fdn:=kidat(stmt,i);i+=1
+?pre(nv[fdn],"+"){
+a_add_iface_methods(nv[fdn][1:],ii,ns)
+?aerrmsg!=""{^}
+~~
+}
+sig:=sp(naux[fdn],">")
+# duplicate method: same signature ok, alag signature error
+dup:=-1
+k:=0;~k<a_imcount[ii]{
+?a_imname[a_imstart[ii]+k]==nv[fdn]{dup:=k}
+k+=1
+}
+?dup>=0{
+?(a_imptypes[a_imstart[ii]+dup]!=sig[0])||(a_imret[a_imstart[ii]+dup]!=sig[1]){
+a_fail("interface '"+iname[ii]+"' mein method '"+nv[fdn]+"' ke do alag signature hain (struct)",a_inode[ii],"")
+^
+}
+~~
+}
+a_imname<<nv[fdn];a_imptypes<<sig[0];a_imret<<sig[1];a_imcount[ii]+=1
+}
+}
+$a_type_base(t:s):s{
+basev:=t
+~(|basev|>=2)&&has(" a m r "," "+basev[0]+" "){
+basev:=basev[1:]
+?has(" i f s b "," "+basev+" "){^basev}
+}
+^basev
+}
+# embedded fields flatten karo (recursive); a_sfstart/a_sfcount set hota hai
+$a_flatten(name:s,stack:as){
+*a_sfname,a_sftype,a_sfstart,a_sfcount
+si:=a_sidx(name)
+?a_sfcount[si]>=0{^}
+@s:stack{
+?s==name{
+a_fail("struct cycle hai: "+jn(stack," -> ")+" -> "+name+" (struct)",a_snode[si],"")
+^
+}
+}
+ns:as:=[]
+@s:stack{ns<<s}
+ns<<name
+stmt:=a_snode[si]
+fnames:as:=[]
+ftypes:as:=[]
+i:=0;~i<nkids(stmt){
+fdn:=kidat(stmt,i);i+=1
+?pre(nv[fdn],"+"){
+emb:=nv[fdn][1:]
+?a_sidx(emb)<0{
+a_fail("struct '"+name+"' ka embedded '"+emb+"' define nahi hai (struct)",stmt,"Define it first: %"+emb+"{...}")
+^
+}
+a_flatten(emb,ns)
+?aerrmsg!=""{^}
+esi:=a_sidx(emb)
+k:=0;~k<a_sfcount[esi]{
+fnames<<a_sfname[a_sfstart[esi]+k]
+ftypes<<a_sftype[a_sfstart[esi]+k]
+k+=1
+}
+}:{fnames<<nv[fdn];ftypes<<naux[fdn]}
+}
+i:=0;~i<|fnames|{
+j:=i+1;~j<|fnames|{
+?fnames[i]==fnames[j]{
+a_fail("struct '"+name+"' mein duplicate field '"+fnames[i]+"' hai (embedded field se takra raha hai)",stmt,"")
+^
 }
 j+=1
 }
 i+=1
 }
+a_sfstart[si]:=|a_sfname|
+a_sfcount[si]:=|fnames|
+@x:fnames{a_sfname<<x}
+@x:ftypes{a_sftype<<x}
+}
+$a_collect(root:i){
+*sname,a_sfstart,a_sfcount,a_sfname,a_sftype,a_sdone,a_snode
+*iname,a_imstart,a_imcount,a_imname,a_imptypes,a_imret,a_inode
+*a_embstruct,a_embname,a_implstruct,a_implname
+*fnames,fnode,fret,a_fpstart,a_fpcount,a_fpname,a_fptype,a_fpann
+*a_lname,a_ltype,a_lfn,a_lstart,a_lbase,a_ltail
+# 1) interfaces (%%Name)
+k:=0;~k<nkids(root){
+stmt:=kidat(root,k);k+=1
+?(nk[stmt]!="StructDef")||(pre(nv[stmt],"%")==false){~~}
+nm:=nv[stmt][1:]
+?(a_iidx(nm)>=0)||(a_sidx(nm)>=0){a_fail("interface '"+nm+"' do baar define hua hai",stmt,"");^}
+?(a_isbuiltin(nm))||(a_isconst(nm)){a_fail("'"+nm+"' reserved naam hai",stmt,"");^}
+iname<<nm;a_inode<<stmt
+a_imstart<<|a_imname|;a_imcount<<0
+}
+ii:=0;~ii<|iname|{
+empty:as:=[]
+a_imstart[ii]=|a_imname|
+a_add_iface_methods(iname[ii],ii,empty)
+?aerrmsg!=""{^}
+k:=0;~k<a_imcount[ii]{
+pts:=a_imptypes[a_imstart[ii]+k]
+retv:=a_imret[a_imstart[ii]+k]
+alltypes:as:=[]
+?pts!=""{@x:sp(pts,","){alltypes<<x}}
+alltypes<<retv
+@t:alltypes{
+?(a_isin(t,"int float string bool void"))==false&&(a_iscomp(t))==false&&(a_isresult(t))==false&&(a_isiface(t))==false&&(ord(t,0)<65||ord(t,0)>90){
+a_fail("interface '"+iname[ii]+"' ke method '"+a_imname[a_imstart[ii]+k]+"' ka type '"+t+"' define nahi hai (struct)",a_inode[ii],"");^
+}
+}
+?has(","+pts+",",",void,"){
+a_fail("interface '"+iname[ii]+"' ke method '"+a_imname[a_imstart[ii]+k]+"' ka parameter void nahi ho sakta",a_inode[ii],"");^
+}
+k+=1
+}
+ii+=1
+}
+# 2) structs (%Name[:Iface,...]{field:type,+Embedded})
+k:=0;~k<nkids(root){
+stmt:=kidat(root,k);k+=1
+?(nk[stmt]!="StructDef")||pre(nv[stmt],"%"){~~}
+parts:=sp(nv[stmt],":")
+nm:=parts[0]
+?(a_sidx(nm)>=0)||(a_iidx(nm)>=0){a_fail("struct '"+nm+"' do baar define hua hai",stmt,"");^}
+?(a_isbuiltin(nm))||(a_isconst(nm)){a_fail("'"+nm+"' reserved naam hai",stmt,"");^}
 sname<<nm;a_snode<<stmt;a_sdone<<false
-a_sfstart<<|a_sfname|;a_sfcount<<nkids(stmt)
+a_sfstart<<0;a_sfcount<<-1
+?|parts|>1{
+@inn:sp(parts[1],","){a_implstruct<<nm;a_implname<<inn}
+}
 i:=0;~i<nkids(stmt){
 fdn:=kidat(stmt,i)
-a_sfname<<nv[fdn];a_sftype<<naux[fdn]
+?pre(nv[fdn],"+"){a_embstruct<<nm;a_embname<<nv[fdn][1:]}
 i+=1
 }
 }
-# 2) struct field types
+k:=0;~k<|a_implstruct|{
+?a_iidx(a_implname[k])<0{
+a_fail("struct '"+a_implstruct[k]+"' ka interface '"+a_implname[k]+"' define nahi hai (struct)",a_snode[a_sidx(a_implstruct[k])],"Define it first: %%"+a_implname[k]+"{...}");^
+}
+k+=1
+}
+# interface method types jo struct naam lete hain, ab verify karo
+ii:=0;~ii<|iname|{
+k:=0;~k<a_imcount[ii]{
+pts:=a_imptypes[a_imstart[ii]+k]
+alltypes:as:=[]
+?pts!=""{@x:sp(pts,","){alltypes<<x}}
+alltypes<<a_imret[a_imstart[ii]+k]
+@t:alltypes{
+basev:=a_type_base(t)
+?(ord(basev,0)>=65)&&(ord(basev,0)<=90)&&(a_sidx(basev)<0)&&(a_iidx(basev)<0){
+a_fail("interface '"+iname[ii]+"' ke method '"+a_imname[a_imstart[ii]+k]+"' ka type '"+t+"' define nahi hai (struct)",a_inode[ii],"");^
+}
+}
+k+=1
+}
+ii+=1
+}
+# embedded fields flatten
+si:=0;~si<|sname|{
+empty:as:=[]
+a_flatten(sname[si],empty)
+?aerrmsg!=""{^}
+si+=1
+}
+# 3) struct field types
 si:=0;~si<|sname|{
 k:=0;~k<a_sfcount[si]{
 fname:=a_sfname[a_sfstart[si]+k];ftype:=a_sftype[a_sfstart[si]+k]
-?(a_isin(ftype,"int float string bool void"))==false&&(a_iscomp(ftype))==false&&(a_isstruct(ftype))==false{
+?(a_isin(ftype,"int float string bool void"))==false&&(a_iscomp(ftype))==false&&(a_isresult(ftype))==false&&(a_isstruct(ftype))==false&&(a_isiface(ftype))==false{
 a_fail("struct '"+sname[si]+"' ke field '"+fname+"' ka type '"+ftype+"' define nahi hai (struct)",a_snode[si],"");^
 }
 ?ftype=="void"{
@@ -559,7 +889,7 @@ k+=1
 }
 si+=1
 }
-# 3) by-value struct cycles
+# by-value struct cycles
 si:=0;~si<|sname|{
 empty:as:=[]
 a_visit_struct(sname[si],empty)
@@ -571,11 +901,14 @@ k:=0;~k<nkids(root){
 stmt:=kidat(root,k);k+=1
 ?nk[stmt]!="FuncDef"{~~}
 nm:=nv[stmt]
-?(a_isbuiltin(nm))||(a_isconst(nm))||(a_isstruct(nm)){
+?(a_isbuiltin(nm))||(a_isconst(nm))||(a_isstruct(nm))||(a_isiface(nm)){
 a_fail("'"+nm+"' reserved naam hai (built-in function)",stmt,"");^
 }
 ?a_fnidx(nm)>=0{a_fail("function '"+nm+"' do baar define hua hai",stmt,"");^}
 ?has(nm,".")&&a_sidx(sp(nm,".")[0])<0{
+?a_iidx(sp(nm,".")[0])>=0{
+a_fail("method '"+nm+"' interface par define nahi hota; concrete struct par define karo (struct)",stmt,"");^
+}
 a_fail("method '"+nm+"' ka struct '"+sp(nm,".")[0]+"' define nahi hai (struct)",stmt,"");^
 }
 pc:=ti(naux2[stmt])
@@ -690,7 +1023,19 @@ changed:=false
 ?nk[node]=="Call"{
 ti2:=a_fnidx(nv[node])
 ?ti2<0&&pre(nv[node],".")&&nkids(node)>0{
-ti2:=a_fnidx(a_typeof(kidat(node,0),fi)+nv[node])
+bt0:=a_typeof(kidat(node,0),fi)
+?(a_isresult(bt0))&&has(" .map .then "," "+nv[node]+" ")&&(nkids(node)==2)&&(nk[kidat(node,1)]=="Name"){
+ffi:=a_fnidx(nv[kidat(node,1)])
+?(ffi>=0)&&(a_fpcount[ffi]==1)&&(a_fpann[a_fpstart[ffi]]==""){
+merged:=a_unify(a_fptype[a_fpstart[ffi]],a_elem(bt0))
+?a_fptype[a_fpstart[ffi]]!=merged{
+a_fptype[a_fpstart[ffi]]:=merged;changed:=true
+}
+}
+}:?a_isstruct(bt0){
+owner:=a_resolve_method(bt0,nv[node][1:])
+?owner!=""{ti2:=a_fnidx(owner+nv[node])}
+}
 }
 ?ti2>=0{
 lim:=min(nkids(node),a_fpcount[ti2])
@@ -845,7 +1190,7 @@ a_fail("builtin '"+name+"': pehla argument array chahiye",node,"");^
 }
 elem:=a_elem(at[0])
 ?a_isin(name,"map flt"){
-?(a_fpcount[tfi]!=1)||(a_compat(a_fptype[a_fpstart[tfi]],elem)==false){
+?(a_fpcount[tfi]!=1)||(a_compat_exact(a_fptype[a_fpstart[tfi]],elem)==false){
 a_fail("builtin '"+name+"': function '"+fnm+"' ko 1 "+elem+" argument chahiye",node,"");^
 }
 ?name=="map"{
@@ -859,7 +1204,7 @@ a_fail("builtin 'flt': function '"+fnm+"' bool wapas kare, "+fret[tfi]+" karta h
 }
 }:{
 acc:=at[1]
-?(a_fpcount[tfi]!=2)||(a_compat(a_fptype[a_fpstart[tfi]],acc)==false)||(a_compat(a_fptype[a_fpstart[tfi]+1],elem)==false)||(a_compat(acc,fret[tfi])==false){
+?(a_fpcount[tfi]!=2)||(a_compat_exact(a_fptype[a_fpstart[tfi]],acc)==false)||(a_compat_exact(a_fptype[a_fpstart[tfi]+1],elem)==false)||(a_compat_exact(acc,fret[tfi])==false){
 a_fail("builtin 'red': function '"+fnm+"' ko ("+acc+","+elem+")->"+acc+" hona chahiye",node,"");^
 }
 }
@@ -911,8 +1256,10 @@ a_need(a_compatvalue(a_elem(at[0]),kidat(node,1),fi),name,"array "+at[0]+" mein 
 }
 ?a_isin(name,"ti tf"){a_need(a_isin(at[0],"int float bool string"),name,"number/string chahiye",node);^}
 ?name=="ts"{
-a_need((at[0]!="void")&&(a_isstruct(at[0])==false)&&(a_iscomp(at[0])==false),name,"void/struct/array/map ko string nahi bana sakte",node);^
+a_need((at[0]!="void")&&(a_isstruct(at[0])==false)&&(a_iscomp(at[0])==false)&&(a_isresult(at[0])==false)&&(a_isiface(at[0])==false),name,"void/struct/array/map ko string nahi bana sakte",node);^
 }
+?name=="ok"{a_need(at[0]!="void",name,"ok(void) nahi ho sakta",node);^}
+?name=="bad"{a_need(at[0]=="string",name,"bad(string message) chahiye",node);^}
 ?a_isin(name,"fr fx"){a_need(at[0]=="string",name,name+"(path) chahiye",node);^}
 ?a_isin(name,"fw fa"){
 a_need((at[0]=="string")&&(at[1]=="string"),name,name+"(path, content) chahiye",node);^
@@ -980,7 +1327,7 @@ fnarg:=kidat(node,0)
 a_fail("builtin 'spn' ka pehla argument $function ka naam hona chahiye",node,"Define $f(x:i):i{...} first, then spn(f,arg).");^
 }
 tfi:=a_fnidx(nv[fnarg])
-a_need((a_fpcount[tfi]==1)&&a_compat(a_fptype[a_fpstart[tfi]],"int")&&a_compat("int",fret[tfi]),name,"spn function '"+fnames[tfi]+"' ko (int)->int hona chahiye",node)
+a_need((a_fpcount[tfi]==1)&&a_compat_exact(a_fptype[a_fpstart[tfi]],"int")&&a_compat_exact("int",fret[tfi]),name,"spn function '"+fnames[tfi]+"' ko (int)->int hona chahiye",node)
 ?aerrmsg!=""{^}
 a_need(a_isin(at[1],"int bool"),name,"spn(f, int arg) chahiye",node);^
 }
@@ -1013,7 +1360,7 @@ a_need((a_isin(at[0],"int bool"))&&(a_isin(at[1],"int bool")),name,"chrecvt(chan
 $a_check_cond(cond:i,fi:i){
 a_check_expr(cond,fi);?aerrmsg!=""{^}
 t:=a_typeof(cond,fi)
-?(t=="string")||(a_iscomp(t))||(a_isstruct(t)){
+?(t=="string")||(a_iscomp(t))||(a_isstruct(t))||(a_isresult(t))||(a_isiface(t)){
 a_fail("condition string/array nahi ho sakti (sach/jhooth chahiye)",cond,"")
 }
 }
@@ -1048,11 +1395,24 @@ k+=1
 ?kind=="Field"{
 a_check_expr(kidat(node,0),fi);?aerrmsg!=""{^}
 bt:=a_typeof(kidat(node,0),fi)
+?a_isresult(bt){
+?has(" ok val err "," "+nv[node]+" ")==false{
+a_fail("Result mein field '"+nv[node]+"' nahi hai; .ok/.val/.err ya .orelse()/.map()/.then()/.must() use karo (struct)",node,"");^
+}
+^
+}
+?a_isiface(bt){
+a_fail("interface '"+bt+"' ke field nahi hote, sirf method hain (struct)",node,"");^
+}
 ?a_isstruct(bt)==false{
 a_fail(bt+" struct nahi hai, ."+nv[node]+" field nahi hai",node,"");^
 }
-?structfieldtype(bt,nv[node])==""{
-sug:=a_suggest(nv[node],structfields(bt))
+isemb:=false
+@embv:a_embeds_of(bt){?embv==nv[node]{isemb:=true}}
+?(structfieldtype(bt,nv[node])=="")&&!isemb{
+cands:=structfields(bt)
+@embv:a_embeds_of(bt){cands<<embv}
+sug:=a_suggest(nv[node],cands)
 hint:="";?sug!=""{hint:="Did you mean '"+sug+"'?"}
 a_fail("struct '"+bt+"' mein field '"+nv[node]+"' nahi hai",node,hint);^
 }
@@ -1074,8 +1434,8 @@ et:=a_typeof(e,fi)
 ?et=="void"{
 a_fail("array ke andar void nahi hai",e,"");^
 }
-merged:=a_unify(elem,et)
-?(elem!="unknown")&&(et!="unknown")&&(merged==elem)&&(a_compat(elem,et)==false)&&(a_compat(et,elem)==false)&&(a_compatvalue(elem,e,fi)==false){
+merged:=a_common(elem,et)
+?(elem!="unknown")&&(et!="unknown")&&(merged=="unknown")&&(a_compatvalue(elem,e,fi)==false){
 a_fail("array mein "+elem+" aur "+et+" mix nahi ho sakte",e,"");^
 }
 elem:=merged;k+=1
@@ -1095,8 +1455,8 @@ et:=a_typeof(e,fi)
 ?et=="void"{
 a_fail("map ke andar void nahi hai",e,"");^
 }
-merged:=a_unify(val,et)
-?(val!="unknown")&&(et!="unknown")&&(merged==val)&&(a_compat(val,et)==false)&&(a_compat(et,val)==false)&&(a_compatvalue(val,e,fi)==false){
+merged:=a_common(val,et)
+?(val!="unknown")&&(et!="unknown")&&(merged=="unknown")&&(a_compatvalue(val,e,fi)==false){
 a_fail("map mein "+val+" aur "+et+" mix nahi ho sakte",e,"");^
 }
 val:=merged;k+=2
@@ -1148,10 +1508,75 @@ a_fail("|...| length sirf array/map/string ki hoti hai, "+bt+" array nahi hai",n
 ?pre(nv[node],"."){
 a_check_expr(kidat(node,0),fi);?aerrmsg!=""{^}
 bt:=a_typeof(kidat(node,0),fi)
-tfi:=a_fnidx(bt+nv[node])
-?tfi<0{
-a_fail("struct '"+bt+"' ka method '"+nv[node][1:]+"' define nahi hai (struct)",node,"Define $"+bt+nv[node]+"(...){...} first.");^
+mn:=nv[node][1:]
+?a_isresult(bt){
+elem:=a_elem(bt)
+?mn=="must"{
+?nkids(node)!=1{a_fail("method '.must' ko 0 argument chahiye (struct)",node,"");^}
+^
 }
+?mn=="orelse"{
+?nkids(node)!=2{a_fail("method '.orelse' ko 1 argument chahiye (struct)",node,"");^}
+a_check_expr(kidat(node,1),fi);?aerrmsg!=""{^}
+?a_compatvalue(elem,kidat(node,1),fi)==false{
+a_fail("method '.orelse' ka argument "+elem+" hai, "+a_typeof(kidat(node,1),fi)+" diya",kidat(node,1),"");^
+}
+^
+}
+?has(" map then "," "+mn+" "){
+?(nkids(node)!=2)||(nk[kidat(node,1)]!="Name")||(a_fnidx(nv[kidat(node,1)])<0){
+a_fail("method '."+mn+"' ka argument $function ka naam hona chahiye (struct)",node,"Define $f(x){...} first, then r."+mn+"(f).");^
+}
+ffi:=a_fnidx(nv[kidat(node,1)])
+?(a_fpcount[ffi]!=1)||(a_compat_exact(a_fptype[a_fpstart[ffi]],elem)==false){
+a_fail("method '."+mn+"': function '"+fnames[ffi]+"' ko 1 "+elem+" argument chahiye (struct)",node,"");^
+}
+?(mn=="map")&&(fret[ffi]=="void"){
+a_fail("method '.map': function '"+fnames[ffi]+"' value wapas kare (struct)",node,"");^
+}
+?(mn=="then")&&(a_isresult(fret[ffi])==false){
+a_fail("method '.then': function '"+fnames[ffi]+"' ko Result wapas karna hai, "+fret[ffi]+" karta hai (struct)",node,"");^
+}
+^
+}
+a_fail("Result ka method '"+mn+"' nahi hai; .orelse(d)/.map(f)/.then(f)/.must() use karo (struct)",node,"");^
+}
+?a_isiface(bt){
+ii:=a_iidx(bt)
+sigix:=-1
+k:=0;~k<a_imcount[ii]{
+?a_imname[a_imstart[ii]+k]==mn{sigix:=k}
+k+=1
+}
+?sigix<0{
+a_fail("interface '"+bt+"' ka method '"+mn+"' define nahi hai (struct)",node,"");^
+}
+pts:=a_imptypes[a_imstart[ii]+sigix]
+ptlist:as:=[]
+?pts!=""{ptlist:=sp(pts,",")}
+?nkids(node)-1!=|ptlist|{
+a_fail("method '"+bt+"."+mn+"' ko "+ts(|ptlist|)+" argument chahiye, "+ts(nkids(node)-1)+" diye",node,"");^
+}
+k:=1;~k<nkids(node){
+arg:=kidat(node,k)
+a_check_expr(arg,fi);?aerrmsg!=""{^}
+t:=a_typeof(arg,fi);pt:=ptlist[k-1]
+?a_compatvalue(pt,arg,fi)==false{
+a_fail("method '"+bt+"."+mn+"' ka argument "+pt+" hai, "+t+" diya",arg,"");^
+}
+k+=1
+}
+^
+}
+owner:=""
+?a_isstruct(bt){owner:=a_resolve_method(bt,mn)}
+?a_ambig!=""{
+a_fail("method '"+mn+"' ambiguous hai: "+a_ambig+" dono se aata hai (struct)",a_snode[a_sidx(bt)],"");^
+}
+?owner==""{
+a_fail("struct '"+bt+"' ka method '"+mn+"' define nahi hai (struct)",node,"Define $"+bt+"."+mn+"(...){...} first.");^
+}
+tfi:=a_fnidx(owner+"."+mn)
 ?nkids(node)!=a_fpcount[tfi]{
 a_fail("method '"+bt+nv[node]+"' ko "+ts(a_fpcount[tfi]-1)+" argument chahiye, "+ts(nkids(node)-1)+" diye",node,"");^
 }
@@ -1208,9 +1633,16 @@ a_fail(lt+" aur "+rt+" array/map nahi jod sakte",node,"");^
 a_fail(lt+" aur "+rt+" array/map nahi jod sakte",node,"");^
 }
 }
+eqok:b:=(lt==rt)||(a_compat(lt,rt))||(a_compat(rt,lt))
+?((a_isresult(lt))&&(nk[kidat(node,1)]=="Call")&&(nv[kidat(node,1)]=="bad"))||((a_isresult(rt))&&(nk[kidat(node,0)]=="Call")&&(nv[kidat(node,0)]=="bad")){eqok=true}
 ?(a_isstruct(lt))||(a_isstruct(rt)){
-?(a_isin(op,"== !=")==false)||(lt!=rt){
+?(a_isin(op,"== !=")==false)||(eqok==false){
 a_fail("struct par sirf ==/!= chalta hai, woh bhi same struct se (struct)",node,"");^
+}
+}
+?(a_isresult(lt))||(a_isresult(rt))||(a_isiface(lt))||(a_isiface(rt)){
+?(a_isin(op,"== !=")==false)||(eqok==false){
+a_fail("Result/interface par sirf ==/!= chalta hai, woh bhi same type se (struct)",node,"");^
 }
 }
 ?((lt=="string")||(rt=="string"))&&(a_isin(op,"+ == != < <= > >=")==false){
@@ -1227,7 +1659,7 @@ a_fail("string ki tulna sirf string se hoti hai",node,"");^
 ?kind=="UnaryOp"{
 a_check_expr(kidat(node,0),fi);?aerrmsg!=""{^}
 ot:=a_typeof(kidat(node,0),fi)
-?(nv[node]=="-")&&((ot=="string")||a_iscomp(ot)||a_isstruct(ot)){
+?(nv[node]=="-")&&((ot=="string")||a_iscomp(ot)||a_isstruct(ot)||a_isresult(ot)||a_isiface(ot)){
 a_fail("string/array/map par '-' nahi chalta",node,"")
 }
 ^
@@ -1254,7 +1686,7 @@ kind:=nk[stmt]
 ?kind=="Match"{
 a_check_expr(kidat(stmt,0),fi);?aerrmsg!=""{^}
 st:=a_typeof(kidat(stmt,0),fi)
-?(a_iscomp(st))||(a_isstruct(st))||(st=="void"){
+?(a_iscomp(st))||(a_isstruct(st))||(st=="void")||(a_isresult(st))||(a_isiface(st)){
 a_fail("match subject sirf int/float/string/bool ho sakta hai (match pattern)",stmt,"");^
 }
 # pehle normal cases, phir default (Python order)
@@ -1278,6 +1710,9 @@ phase+=1
 ^
 }
 ?kind=="FieldAssign"{
+?(nk[kidat(stmt,0)]=="Field")&&a_isresult(a_typeof(kidat(kidat(stmt,0),0),fi)){
+a_fail("Result ke field (.ok/.val/.err) read-only hain; naya ok()/bad() banao (struct)",stmt,"");^
+}
 a_check_expr(kidat(stmt,0),fi);?aerrmsg!=""{^}
 a_check_expr(kidat(stmt,1),fi);?aerrmsg!=""{^}
 ft:=a_typeof(kidat(stmt,0),fi);vt:=a_typeof(kidat(stmt,1),fi)
@@ -1307,6 +1742,9 @@ a_fail("khaali array ka type samajh nahi aaya",stmt,"");^
 a_fail("khaali array/map ka type samajh nahi aaya (m:mi:={} likho)",stmt,"");^
 }
 target:=cur;?target==""{target:="int"}
+?(nk[v]=="Call")&&(nv[v]=="bad")&&(a_isresult(target)==false){
+a_fail("bad() ka Result type samajh nahi aaya; annotate karo, jaise x:ri:=bad(\"msg\")",stmt,"");^
+}
 ?(naux[stmt]=="%=")&&((target=="float")||(t=="float")){
 a_fail("'%' sirf int par chalta hai",stmt,"");^
 }
@@ -1446,6 +1884,14 @@ a_fail("⇥ exit code sirf int hota hai",stmt,"");^
 ?kind=="Block"{a_check_stmts(stmt,0,fi,depth);^}
 }
 $a_check(root:i){
+k:=0;~k<|a_implstruct|{
+probs:=a_iface_problems(a_implstruct[k],a_implname[k])
+?probs!=""{
+a_fail("struct '"+a_implstruct[k]+"' interface '"+a_implname[k]+"' ko satisfy nahi karta: "+probs+" (struct)",a_snode[a_sidx(a_implstruct[k])],"Method signatures annotate karo: $"+a_implstruct[k]+".method(args):retv{...}")
+^
+}
+k+=1
+}
 k:=0;~k<nkids(root){
 stmt:=kidat(root,k);k+=1
 ?nk[stmt]=="FuncDef"{
@@ -1467,7 +1913,15 @@ kind:=nk[node]
 ?kind=="Call"{
 a_cname<<nv[node]
 ?pre(nv[node],".")&&nkids(node)>0{
-a_cname<<a_typeof(kidat(node,0),ctx)+nv[node]
+bt0:=a_typeof(kidat(node,0),ctx)
+a_cname<<bt0+nv[node]
+?a_isstruct(bt0){
+owner:=a_resolve_method(bt0,nv[node][1:])
+?owner!=""{a_cname<<owner+nv[node]}
+}
+?has(" .map .then "," "+nv[node]+" ")&&(nkids(node)==2)&&(nk[kidat(node,1)]=="Name"){
+a_cname<<nv[kidat(node,1)]
+}
 }
 ?a_isin(nv[node],"map flt red")&&(nkids(node)>0){
 last:=kidat(node,nkids(node)-1)
@@ -1631,6 +2085,8 @@ $analyze(root:i):b{
 *aerrmsg,aerrline,aerrcol,aerrhint
 *fnames,fnode,fret,a_fpstart,a_fpcount,a_fpname,a_fptype,a_fpann
 *gname,gtype,sname,a_sfstart,a_sfcount,a_sfname,a_sftype,a_sdone,a_snode
+*iname,a_imstart,a_imcount,a_imname,a_imptypes,a_imret,a_inode
+*a_embstruct,a_embname,a_implstruct,a_implname
 *a_lname,a_ltype,a_lfn,a_lstart,a_lbase,a_ltail,a_gdname,a_gdfn
 *warncode,warnmsg,warnline,warncol,warnhint,a_uname,a_ufn,a_cname
 aerrmsg:="";aerrline:=0;aerrcol:=0;aerrhint:=""
@@ -1639,6 +2095,9 @@ a_fpname:=[];a_fptype:=[];a_fpann:=[]
 gname:=[];gtype:=[]
 sname:=[];a_sfstart:=[];a_sfcount:=[];a_sfname:=[];a_sftype:=[]
 a_sdone:=[];a_snode:=[]
+iname:=[];a_imstart:=[];a_imcount:=[];a_imname:=[];a_imptypes:=[]
+a_imret:=[];a_inode:=[]
+a_embstruct:=[];a_embname:=[];a_implstruct:=[];a_implname:=[]
 a_lname:=[];a_ltype:=[];a_lfn:=[]
 a_lstart:=[];a_lbase:=[];a_ltail:=1000000000
 a_gdname:=[];a_gdfn:=[]

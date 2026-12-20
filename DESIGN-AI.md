@@ -206,3 +206,19 @@ deliberate); structs are value types. String index/slice/case are
 byte/ASCII-based. `rd()` at EOF returns `""` (use `eof()`). `sort` does
 not work on struct arrays. Functions/structs/imports top-level only. No
 overflow/div-zero checks (C semantics).
+
+## v6.2 additions (embedding, interfaces, Result, always-on trace, packages)
+
+Composition over inheritance, spelled with one sigil each: embedding
+`%Dog{+Animal}` (flatten + promote + implicit conversion), interfaces
+`%%Shape{area():i}` with implements `%Rect:Shape{...}` verified at
+compile time, Result `ri` with `ok(v)`/`bad("msg")` and
+`.orelse/.map/.then/.must`, and a package manager with semver
+constraints, `kshana.json` manifest, `kshana.lock` lockfile and a local
+`kshana-index.json` registry index. The stack trace is always on via a
+frame-pointer walk (zero per-call instrumentation): error JSON always
+has `"stack"`, `trace()` returns it as a string. Measured fib(35):
+75ms always-on vs 24ms no-trace vs 156ms old per-call tracking. Exact
+frames require `noinline` user functions and no sibling-call
+optimization, so deep tail recursion can overflow — stated plainly in
+SPEC.md section 11.

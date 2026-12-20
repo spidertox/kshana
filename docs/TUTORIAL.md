@@ -4,7 +4,7 @@ KSHANA is a programming language designed exclusively for AI coding agents:
 symbol-dense ASCII syntax, one spelling per construct, structured JSON
 errors, and native speed (source → C → `gcc -O2` binary). This tutorial is
 progressive: each example builds on the previous one, and **every example
-was run against the v6.1.0 binary** — the output shown is the real output.
+was run against the v6.2.0 binary** — the output shown is the real output.
 
 You need: the `kshana` binary and any C compiler (`cc`/`gcc`/`clang`).
 
@@ -510,14 +510,38 @@ receive on closed channel
 5050 0
 ```
 
-**Packages, REPL, debugger.** `kshana install user/repo` clones into
-`~/.kshana/packages/`; `&"pkg:name"` imports it (`kshana list` /
-`kshana remove name`; no version resolution or lockfile yet).
-`kshana repl` is a stateful session — bare expressions print, errors do
-not kill it, `:q` quits, `:reset` clears (each entry reruns the session,
-so earlier side effects repeat). `kshana run --debug x.ksh` traces every
-line and function entry to stderr and puts the call stack into
-runtime-error JSON; there are no breakpoints — it is a trace.
+**Embedding and interfaces (v6.2).** `%Dog{+Animal,breed:s}` embeds
+Animal: fields flatten in order, fields/methods are promoted (Dog's own
+method wins; ambiguous promotion is a compile error), and a Dog converts
+to Animal wherever Animal is expected; `d.Animal` reads/writes the
+embedded part. `%%Shape{area():i,name():s}` declares an interface and
+`%Rect:Shape{w:i,h:i}` implements it — the method set is verified at
+compile time with exact signature types. Concrete values box into
+interface values (`shapes:aShape:=[Rect{3,4},Circle{2}]`), interfaces can
+embed interfaces (`%%Sized{+Shape,perimeter():i}`), and calling a method
+on an empty interface value is catchable `R109`.
+
+**Result type (v6.2).** `ri`/`rs`/`rPoint` (recursive `r<elem>`) with
+`ok(v)` / `bad("msg")` constructors — `bad` needs an expected-type
+context like a return type or annotation. Read `.ok/.val/.err`
+(nil-safe), unwrap with `.orelse(d)`, transform with `.map(f)` /
+`.then(f)`, or `.must()` to throw catchable `R108`. Prefer Result for
+expected failures, `??{ }:{ }` for the unexpected.
+
+**Packages, REPL, debugger.** `kshana install user/repo@^1.2.0` resolves
+the highest satisfying semver tag into `~/.kshana/packages/`;
+`&"pkg:name"` imports it. `kshana.json` declares dependencies (installed
+transitively by bare `kshana install`), `kshana.lock` pins exact
+ref+commit (`install --locked` reproduces it), bare names resolve
+through a `kshana-index.json` registry index, and `list`/`update`/
+`remove` manage installed packages. `kshana repl` is a stateful session
+— bare expressions print, errors do not kill it, `:q` quits, `:reset`
+clears (each entry reruns the session, so earlier side effects repeat).
+Stack traces are always on: runtime-error JSON carries `"stack"` and
+`trace()` returns the last error's stack (`main:1 > outer:3 > inner:1`,
+definition lines). `kshana run --debug x.ksh` additionally traces every
+line and function entry to stderr; there are no breakpoints — it is a
+trace.
 
 ## Rules of thumb for generating KSHANA
 
@@ -528,8 +552,8 @@ runtime-error JSON; there are no breakpoints — it is a trace.
 4. **String + number is an error** — `ts(n)` first.
 5. **`sort`/`rev` need a variable**, not a literal: `a:=[3,1];sort(a)`.
 6. **Empty array/map needs a type**: `a:ai:=[]`, `m:mi:={}`.
-7. **No lambdas, classes/inheritance, sockets** — use `$function` names,
-   struct methods + composition, `sh()`/`sys()`.
+7. **No lambdas, classes, sockets** — use `$function` names, struct
+   embedding (`%Dog{+Animal}`) + interfaces (`%%Shape`), `sh()`/`sys()`.
 8. **Division by zero is `R103`** — catch it with `??{ }:{ }` or guard.
 9. **Check `fe()`** after file/JSON/HTTP/regex/path calls that can fail.
 10. **Parenthesize** mixed `&&`/`||` with comparisons.

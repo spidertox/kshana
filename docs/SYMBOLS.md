@@ -1,9 +1,9 @@
 # KSHANA Symbol Table (one page)
 
-Canonical ASCII syntax, v6.1.0. One spelling per construct;
+Canonical ASCII syntax, v6.2.0. One spelling per construct;
 `kshana check --canonical` rejects every alias (Hinglish / English / Unicode)
 with error `E104` plus the canonical replacement. Verified against
-`SPEC.md` / `DESIGN-AI.md` and the v6.1.0 binary. Full semantics: `SPEC.md`;
+`SPEC.md` / `DESIGN-AI.md` and the v6.2.0 binary. Full semantics: `SPEC.md`;
 quick reference: [CHEATSHEET.md](CHEATSHEET.md).
 
 ## Statements
@@ -71,13 +71,18 @@ quick reference: [CHEATSHEET.md](CHEATSHEET.md).
 | `b` | bool | `ab` | array of bool |
 | `v` | void (function return) | `aName` | array of struct `Name` |
 | `aai` `aas` `aaName` | nested arrays (recursive `a<elem>`) | `mi` `ms` `mai` `mName` | map, string keys (recursive `m<value>`) |
+| `ri` `rs` `rName` | Result (recursive `r<elem>`) | `aShape` | array of interface values |
 
 Annotate as `x:f:=1.5`, `a:ai:=[]`, `m:mi:={}` (empty literal needs the
 annotation or a later push/assign to infer from). Unannotated types are
 inferred; int→float promotes, including inside composites (`aaf:=[[1]]`).
-Arrays and maps are reference types (assignment/params share); structs are
-value types (copied). Map iteration/print is insertion order; map `==` is
-by key, order-insensitive.
+Arrays, maps and Results are reference types (assignment/params share);
+structs are value types (copied); interface values box a copy of the
+concrete struct. Map iteration/print is insertion order; map `==` is
+by key, order-insensitive. Struct embedding `%Dog{+Animal}` promotes
+fields/methods and converts Dog→Animal; interfaces `%%Shape{area():i}`
+with `%Rect:Shape{...}` are verified at compile time. `ok(v)`/`bad("msg")`
+build Results; `trace()` returns the always-on stack trace.
 
 ## Precedence (total, high → low)
 

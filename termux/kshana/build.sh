@@ -4,7 +4,7 @@ TERMUX_PKG_LICENSE="MIT"
 TERMUX_PKG_MAINTAINER="@spidertox"
 # NOTE: bump to the actual upstream release tag before submitting, and
 # replace SHA256 with the checksum of that tag's tarball (see SUBMIT.md).
-TERMUX_PKG_VERSION=6.1.0
+TERMUX_PKG_VERSION=6.2.0
 TERMUX_PKG_SRCURL=https://github.com/spidertox/kshana/archive/refs/tags/v${TERMUX_PKG_VERSION}.tar.gz
 TERMUX_PKG_SHA256=REPLACE_WITH_SHA256_OF_RELEASE_TARBALL
 # Runtime deps: kshana compiles programs by invoking a C compiler on the
@@ -19,7 +19,7 @@ termux_step_make() {
 	# $CC/$CFLAGS/$LDFLAGS are set by the termux-packages build system
 	# for the target architecture; do not hardcode the host compiler.
 	$CC $CPPFLAGS $CFLAGS $LDFLAGS \
-		-O2 -std=c11 -w \
+		-O2 -std=c11 -w -fno-omit-frame-pointer \
 		release/kshana.c -o kshana -lm
 }
 

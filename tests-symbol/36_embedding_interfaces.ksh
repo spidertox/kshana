@@ -1,0 +1,47 @@
+# v6.2: struct embedding (composition) + interfaces
+%Animal{name:s,legs:i}
+$Animal.speak():s{^self.name+" bolta hai"}
+$Animal.describe():s{^self.name+":"+ts(self.legs)}
+%Dog{+Animal,breed:s}
+$Dog.speak():s{^self.name+" bhau bhau"}
+%Cat{+Animal}
+$show(a:Animal):s{^a.describe()}
+d:=Dog{"rex",4,"lab"}
+!d
+!d.name,d.legs,d.breed
+!d.speak()
+!d.describe()
+!show(d)
+a:Animal:=d
+!a
+!d.Animal
+d.Animal:=Animal{"max",4}
+!d.name,d.breed
+c:=Cat{"mimi",4}
+animals:aAnimal:=[d,c]
+@x:animals{!x.describe()}
+%%Shape{area():i,name():s}
+%Rect:Shape{w:i,h:i}
+$Rect.area():i{^self.w*self.h}
+$Rect.name():s{^"rect"}
+%Circle:Shape{r:i}
+$Circle.area():i{^3*self.r*self.r}
+$Circle.name():s{^"circle"}
+%%Named{name():s}
+%%SizedShape{+Shape,perimeter():i}
+%Square:Shape,Named{side:i}
+$Square.area():i{^self.side*self.side}
+$Square.name():s{^"square"}
+$describe(s:Shape):s{^s.name()+":"+ts(s.area())}
+!describe(Rect{3,4})
+!describe(Circle{2})
+shapes:aShape:=[Rect{2,5},Circle{1},Square{3}]
+total:=0
+@s:shapes{total+=s.area();!describe(s)}
+!total
+one:Shape:=Square{4}
+!one,one==Square{4}
+$noshape():Shape{?false{^Rect{0,0}}}
+!noshape()
+m:mShape:={"r":Rect{1,2}}
+!m["r"].area()

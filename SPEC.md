@@ -1,4 +1,4 @@
-# Kshana Language Specification v6.1
+# Kshana Language Specification v6.2
 
 **KSHANA is a programming language designed exclusively for AI coding agents.**
 Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):
@@ -581,3 +581,126 @@ matching `spn`'s `(int)->int` model.
 Try/catch state, `ex()`, `fe()`, RNG state and the call stack are
 per-thread, so `??{ }:{ }` and error-as-value work inside spawned
 threads.
+
+## 11. v6.2 additions — embedding, interfaces, Result, stack trace, packages
+
+All of these are implemented identically in both compilers; the bootstrap
+fixpoint (byte-identical emitted C) still holds. Demo:
+`examples/v62.ksh`; tests: `tests-symbol/36_embedding_interfaces.ksh`,
+`37_result_trace.ksh`, `run_v62_tests.py`.
+
+### Struct embedding (composition)
+
+`%Dog{+Animal,breed:s}` embeds Animal: its fields are flattened in
+declaration order (`Dog{"rex",4,"lab"}`), field access is promoted
+(`d.name`), and methods are promoted (`d.speak()` uses Animal's unless
+Dog defines its own — own method wins). If two embedded structs promote
+the same method, calling it is a compile error (ambiguous promotion);
+define the method on the outer struct to resolve it. A duplicate field
+name after flattening is a compile error, as is an embedding cycle.
+Where an Animal is expected (assignment, parameter, return, struct/array/
+map element), a Dog converts implicitly by copying the embedded fields.
+`d.Animal` reads the embedded part as an Animal value; `d.Animal:=a`
+writes it back field by field. Embedding is composition, not
+inheritance: there are no vtables and no subtype polymorphism beyond
+interfaces. Literal widening uses the common type: `[dog,cat]` where both
+embed Animal is `aAnimal`.
+
+### Interfaces
+
+`%%Shape{area():i,name():s}` declares an interface: a method set.
+Parameters may be `name:type` or bare `type`; an omitted return type is
+void. An interface may embed other interfaces (`%%Sized{+Shape,
+perimeter():i}`), flattening their methods; conflicting signatures for
+the same method are a compile error, as is an embedding cycle.
+`%Rect:Shape,Drawable{...}` declares that Rect implements those
+interfaces; the compiler verifies the full method set at compile time
+and lists missing or signature-mismatched methods. Signature match is
+exact types (int does not satisfy float), so annotate interface methods
+and their implementations. Defining a method on an interface, or giving
+an interface fields, is a compile error.
+
+A concrete struct value boxes into an interface value wherever the
+interface type is expected (assignment, parameter, return, array/map
+element, push, index-assign, field-assign). Interface types compose
+recursively: `aShape`, `mShape`, `rShape`. `[rect,circle]` widens to
+`aShape` by common interface. Method calls dispatch through a generated
+switch on a tag (struct-definition order among satisfying structs).
+Printing an interface value prints the concrete value; the default
+(empty) interface value prints `nil`, and calling a method on it is
+runtime error **R109** (catchable). Equality compares tag then concrete
+value; `shape==Rect{3,4}` boxes the right side. There is no conversion
+between two different interface types.
+
+### Result type
+
+`r<elem>` is recursive like arrays/maps: `ri`, `rs`, `rf`, `rb`,
+`rPoint`, `rai`, `rri`. `ok(v)` constructs a success; `bad("msg")`
+constructs a failure and needs an expected-type context (annotation
+`x:ri:=bad("msg")`, return type, parameter, array/map element) because
+the payload type cannot be inferred from the message. Read-only fields
+`.ok` (bool), `.val` (payload), `.err` (string) are nil-safe: on the
+default nil result they read `false` / payload default / `"nil result"`.
+Methods: `.orelse(d)` unwraps or returns `d`; `.map(f)` applies
+`f: T -> U` to a success payload; `.then(f)` applies `f: T -> rU` and
+flattens; `.must()` unwraps or throws runtime error **R108** with the
+error message (catchable with `??{ }:{ }`). `f` is a `$function` name,
+like `map`/`flt`. Printing is `ok(3)` / `bad("msg")` / `bad("nil")`.
+Equality is same-type only (`r==ok(3)`, `e==bad("msg")` work). Results
+are reference types like arrays/maps; the default value is a nil result.
+`ok`, `bad` and `trace` are reserved builtin names.
+
+### Always-on stack trace
+
+Every runtime error carries a stack trace, with no `--debug` or `??`
+required: the JSON error always includes `"stack":["main:1","outer:3",
+"inner:1"]` (outermost first; the line is the function's definition
+line, main is `main:1`), and the `trace()` builtin returns the last
+caught error's stack as `"main:1 > outer:3 > inner:1"` (or the current
+stack if no error has been caught). Implementation: generated code
+keeps frame pointers (`-fno-omit-frame-pointer`), user functions are
+`noinline`, and sibling-call optimization is off
+(`-fno-optimize-sibling-calls`), so the runtime can walk the
+frame-pointer chain at error time and map return addresses to functions
+through an emitted table. There is zero per-call instrumentation.
+Measured fib(35): 75ms always-on vs 24ms with no trace support vs 156ms
+for the previous per-call tracking. Runtime and generated-helper frames
+are skipped; deep tail recursion is not optimized and can overflow the
+C stack. `--debug` still adds per-line/function-entry tracing.
+
+### Package manager: versions, lockfile, registry index
+
+Install spec: `user/repo[@constraint][#branch]`, git URL, local
+directory, or a bare name resolved through the registry index.
+Constraints are semver: exact `1.2.3`, caret `^1.2.3` (with 0.x
+semantics), tilde `~1.2`, comparisons `>=1.0.0,<2.0.0` (comma = AND),
+wildcards `1.2.x`, `*`. For git sources the highest satisfying semver
+tag is cloned (`git ls-remote --tags`, `v` prefix optional); `#branch`
+pins a branch head. A plain local directory is copied and its
+`kshana.json` version verified against the constraint; a local git
+repository with a constraint/branch is cloned at the resolved ref.
+
+Manifest `./kshana.json`: `{"name","version","entry","dependencies":
+{name: spec}}`. `kshana install` with no spec installs the manifest
+dependencies transitively (each package's own `kshana.json`
+dependencies; constraints accumulate, conflicts are errors) and writes
+the lockfile. `kshana install <spec> --save` (or any direct install when
+a manifest exists) records the dependency in the manifest and lockfile.
+Lockfile `./kshana.lock`: `{"version":1,"packages":{name:{"source",
+"version","ref","commit","constraint"}}}`; `kshana install --locked`
+reproduces the exact ref and commit. Each installed package keeps
+`.kshana-meta.json` (source/version/ref/commit/constraint) in
+`~/.kshana/packages/<name>`.
+
+Registry index `kshana-index.json`:
+`{"packages":{name:{"source":"user/repo","versions":["1.0.0",...]}}}`,
+or versions as an object `{"1.0.0":{"ref":"release-1"}}` for custom
+tags. Lookup order: `--index <path>`, `$KSHANA_INDEX`,
+`./kshana-index.json`, `~/.kshana/index.json`. Index versions are also
+the offline fallback when `git ls-remote` fails. `kshana list` prints
+`name<TAB>version<TAB>entry`; `kshana update [name]` re-resolves under
+the manifest/meta constraint (branch pins fetch the latest head) and
+rewrites the lockfile; `kshana remove <name>` deletes the package and
+its manifest/lockfile entries. There is no hosted registry service yet.
+Note: the self-hosted binary rewrites manifests preserving
+name/version/entry/dependencies only.

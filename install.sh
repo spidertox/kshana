@@ -13,7 +13,7 @@ if [ -z "$CC_BIN" ]; then
 fi
 [ -n "$CC_BIN" ] || { echo "ERROR: no C compiler (cc/gcc/clang) found" >&2; exit 1; }
 echo "Building kshana-bin with $CC_BIN (no Python)..."
-"$CC_BIN" -O2 -std=c11 -w release/kshana.c -o kshana-bin -lm -pthread
+"$CC_BIN" -O2 -std=c11 -w -fno-omit-frame-pointer release/kshana.c -o kshana-bin -lm -pthread
 SMOKE="${TMPDIR:-/tmp}/kshana-smoke.ksh"
 printf '$fib(n){?n<2{^n}^fib(n-1)+fib(n-2)}!fib(20)\n' > "$SMOKE"
 OUT="$(./kshana-bin run --json "$SMOKE")"

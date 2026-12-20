@@ -1,0 +1,12 @@
+ok(3) sach 3
+3 ok(6) ok(4) 3
+bad("zero se divide") jhooth zero se divide -1
+bad("zero se divide") bad("zero se divide")
+sach sach
+ok(1) 1
+bad("x") 0
+ok(3) 3
+bad("nil") jhooth nil result 7
+zero se divide
+division by zero
+main:1 > outer:20 > mid:19 > inner:18

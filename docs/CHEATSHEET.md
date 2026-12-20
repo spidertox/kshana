@@ -1,6 +1,6 @@
 # KSHANA Cheatsheet (one page)
 
-Canonical syntax, v6.1.0 — for AI agents generating KSHANA.
+Canonical syntax, v6.2.0 — for AI agents generating KSHANA.
 Symbols in depth: [SYMBOLS.md](SYMBOLS.md) · Learn it: [TUTORIAL.md](TUTORIAL.md) ·
 Full spec: `SPEC.md` in the repo (github.com/spidertox/kshana).
 
@@ -20,8 +20,9 @@ kshana fmt file.ksh [-w]             # rewrite any alias form to canonical
 kshana check --strict file.ksh       # warnings W201-W205 become errors
 kshana check --strict-canonical f.ksh # + 'str', ++/--, ->, 1_000 rejected
 kshana repl                          # stateful session, :q quit, :reset clear
-kshana install user/repo             # package -> ~/.kshana/packages/repo
-kshana list / kshana remove repo     # &"pkg:repo" imports it (no versions yet)
+kshana install user/repo@^1.2.0      # semver package -> ~/.kshana/packages/repo
+kshana install                       # manifest deps + kshana.lock (--locked reproduces)
+kshana list / update / remove repo   # versions shown; &"pkg:repo" imports it
 kshana run --debug file.ksh          # line/function trace + error stack
 ```
 
@@ -30,7 +31,7 @@ kshana run --debug file.ksh          # line/function trace + error stack
 `i` int · `f` float · `s` string · `b` bool · `v` void ·
 `ai af as ab` arrays · `aName` array of struct. Composite spelling is
 recursive: `aai`/`aas`/`aaPoint` nested arrays, `mi`/`ms`/`mai`/`mPoint`
-string-key maps. Inference is automatic; annotate when needed: `x:f:=1.5`,
+string-key maps, `ri`/`rs`/`rPoint` Result, `aShape` array of interface. Inference is automatic; annotate when needed: `x:f:=1.5`,
 `a:ai:=[]`, `m:mi:={}` (empty array/map needs annotation or a later push). `true/false` print as `sach/jhooth`. Floats print `%.15g`.
 Strings: `"..."`, escapes `\n \t \r \\ \" \' \0`, byte-indexed (ASCII ops).
 
@@ -96,7 +97,11 @@ type like arrays. Empty map: `m:mi:={}`.
 p:=Point{3,4};!p,p.x           # Point{x=3, y=4}; value type, == fieldwise
 p.x+=1;p.x++                    # field assignment
 $Point.dist2():i{^self.x*self.x+self.y*self.y}  # method, implicit self
-!p.dist2()                      # no inheritance; composition instead
+!p.dist2()                      # method call
+%Dog{+Animal,breed:s}           # embedding: fields/methods promoted, Dog->Animal converts
+%%Shape{area():i,name():s}      # interface = method set (%%Sized{+Shape,...} embeds)
+%Rect:Shape{w:i,h:i}            # implements: verified at compile time, exact sig types
+shapes:aShape:=[Rect{3,4}]      # concrete boxes into interface; nil call = R109
 tasks:aTask:=[Task{"a",true}]   # array of structs
 &"mod/util.ksh"                 # import, include-once, relative to file
 ```
@@ -124,6 +129,8 @@ tasks:aTask:=[Task{"a",true}]   # array of structs
 | Locks | `lnew():i` `lock(h)` `unlock(h)` `ltry(h):b` — errorcheck mutex, misuse = R106 |
 | Channels | `chnew(cap):i` (0=rendezvous) `chsend(ch,v)` `chrecv(ch):i` `chsendt(ch,v,ms):b` `chrecvt(ch,ms):ai` `[1,v]`/`[0,0]` `chclose(ch)` — int values, closed = R107 |
 | Try/catch | `??{ }:{ }` statement · `thr(msg)` throw · `ex():s` caught message |
+| Result | `ok(v)` `bad("msg")` (needs expected type) · `r.ok/.val/.err` · `r.orelse(d)` `r.map(f)` `r.then(f)` `r.must()` (R108) |
+| Trace | `trace():s` last error stack `"main:1 > outer:3 > inner:1"` — always on, also in error JSON |
 
 **Error-as-value:** file/JSON/HTTP/regex/path builtins never throw — failure
 returns `""`/`0`/`false`/`[]` and `fe()` holds the message. Branch on it:
@@ -138,15 +145,17 @@ non-canonical (hint = canonical spelling) · `E201` undefined (did-you-mean) ·
 reserved · `E206` import cycle · `E900` backend · `E901` file ·
 `R101` index out of bounds · `R102` out of memory · `R103` division by
 zero · `R104` map key not found · `R105` invalid lock/channel handle ·
-`R106` lock misuse · `R107` channel closed · `R199` `thr()`. Runtime
-errors are catchable with `??{ }:{ }`.
+`R106` lock misuse · `R107` channel closed · `R108` Result `must()` ·
+`R109` nil interface method call · `R199` `thr()`. Runtime errors are
+catchable with `??{ }:{ }` and always carry a `"stack"` in JSON.
 Warnings: `W201` unused var · `W202` unused function · `W203` missing return ·
 `W204` unreachable · `W205` shadows global.
 
-## Honest limitations (v6.1.0)
+## Honest limitations (v6.2.0)
 
-No classes/inheritance, lambdas, or socket/listen builtin (HTTP client
-only). Maps have string keys only; channels carry ints only (matching
+No classes/class inheritance (embedding + interfaces instead), lambdas,
+or socket/listen builtin (HTTP client only). Interface signature match
+is exact types; no conversion between different interfaces. Maps have string keys only; channels carry ints only (matching
 `spn`'s `(int)->int`); lock/channel handles are plain ints (max 256 each),
 and multi-lock ordering deadlock can still block (`ltry`/timed channel ops
 are the escape hatch). Arena memory freed at exit — no per-object free,
@@ -154,5 +163,7 @@ so long-running processes grow. String ops are byte/ASCII, not Unicode.
 Integer overflow wraps; division by zero is structured `R103`.
 `jget` re-validates the whole document per call; keys with a literal `.`
 are unaddressable. PRNG is deterministic xorshift64*, not cryptographic.
-Package manager has no version resolution/lockfile; REPL reruns the
-session per entry, so earlier side effects repeat.
+Package manager has semver/lockfile/local registry index but no hosted
+registry; REPL reruns the session per entry, so earlier side effects
+repeat. Stack trace lines are function definition lines; tail calls are
+not optimized (exact traces), so deep tail recursion can overflow.

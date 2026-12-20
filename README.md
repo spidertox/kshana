@@ -101,6 +101,10 @@ tasks:=[Task{"design",true,30},Task{"code",false,90}]
 | `aai aas aaName` | nested arrays (recursive `a<elem>`) | `mi mai mName` `{"k":1}` | string-key maps (recursive `m<value>`) |
 | `mhas mdel mkeys mget` | map ops | `lnew lock unlock ltry` | errorcheck mutex locks |
 | `chnew chsend chrecv chclose` | int channels (+ timed variants) | `&"pkg:name"` | package import |
+| `%Dog{+Animal}` | struct embedding (composition) | `%%Shape{area():i}` | interface definition |
+| `%Rect:Shape{...}` | implements (checked at compile time) | `aShape` | array of interface values |
+| `ri` `ok(v)` `bad("msg")` | Result type (recursive `r<elem>`) | `r.orelse(d)` `r.map(f)` `r.then(f)` `r.must()` | Result ops |
+| `trace()` | last error's stack trace string | `kshana install user/repo@^1.2.0` | semver packages + lockfile |
 | `kshana repl` / `install` / `--debug` | REPL, packages, trace | `self/bootstrap.sh` | fixpoint test |
 | `self/` | **compiler written in KSHANA (v5)** | `release/kshana.c` | compiler as single-file C |
 
@@ -127,6 +131,61 @@ else is quoted/escaped.
 Legacy keyword syntax (Hinglish, English, and Unicode aliases) still
 compiles for backward compatibility, but it is non-canonical; `kshana fmt`
 rewrites any alias form into the canonical symbol form.
+
+## What's new in v6.2.0
+
+Struct embedding + interfaces, a Result type, always-on stack traces, and
+a real package manager — in both compilers, fixpoint (byte-identical
+emitted C) intact. Demo in `examples/v62.ksh`; full semantics in
+[SPEC.md](SPEC.md#11-v62-additions--embedding-interfaces-result-stack-trace-packages).
+
+```kshana
+%Animal{name:s,legs:i}
+$Animal.speak():s{^self.name+" bolta hai"}
+%Dog{+Animal,breed:s}                 # embedding: fields+methods promoted
+%%Shape{area():i,name():s}            # interface (method set)
+%Rect:Shape{w:i,h:i}                  # implements: verified at compile time
+$Rect.area():i{^self.w*self.h}
+$Rect.name():s{^"rect"}
+shapes:aShape:=[Rect{3,4}]            # concrete values box into Shape
+$divr(a:i,b:i):ri{?b==0{^bad("zero")};^ok(a/b)}   # Result type ri
+!divr(10,2),divr(1,0).orelse(-1)      # ok(5) -1
+```
+
+- **Embedding (composition)**: `%Dog{+Animal,breed:s}` flattens Animal's
+  fields in order (`Dog{"rex",4,"lab"}`), promotes fields and methods
+  (own method wins; ambiguous promotion is a compile error), converts
+  implicitly `Dog` → `Animal` where Animal is expected, and `d.Animal`
+  reads/writes the embedded part. No vtables, no class hierarchy.
+- **Interfaces**: `%%Shape{area():i}` declares a method set;
+  `%Rect:Shape{...}` is verified at compile time (missing/mismatched
+  methods are listed). Concrete structs box into interface values
+  anywhere a Shape is expected (`aShape`, `mShape`, params, returns);
+  dispatch is a generated switch. Interfaces can embed interfaces
+  (`%%Sized{+Shape,perimeter():i}`). Calling a method on an empty
+  (nil) interface value is catchable **R109**. Signature match is exact
+  types — annotate interface methods.
+- **Result**: recursive `r<elem>` (`ri`, `rs`, `rPoint`, `rai`, `rri`).
+  `ok(v)` / `bad("msg")` construct (bad needs an expected-type context:
+  annotation/return/parameter), read-only `.ok/.val/.err` (nil-safe),
+  `.orelse(d)`, `.map(f)`, `.then(f)` (f: T → rU), `.must()` throws
+  catchable **R108**. Prints as `ok(3)` / `bad("msg")`. Reference
+  semantics like arrays/maps; default is a nil result.
+- **Stack trace always on**: runtime-error JSON always carries
+  `"stack":[...]` and `trace()` returns the last error's stack
+  (`"main:1 > outer:3 > inner:1"`, line = function definition line) —
+  no `--debug` or `??` needed. Implemented by walking the frame-pointer
+  chain (zero per-call instrumentation; user functions are `noinline`
+  and sibling-call optimization is off so frames are exact). Measured
+  fib(35): 75ms vs 24ms without trace support vs 156ms for the old
+  per-call tracking — always-on and 2.1x faster than the old opt-in.
+- **Package manager**: semver constraints (`@^1.2.0`, `@~1.2`, `@>=1,<2`,
+  `@1.2.x`, exact), branch pins (`#dev`), manifest `kshana.json` with
+  transitive dependencies, lockfile `kshana.lock` (`install --locked`
+  reproduces exact ref+commit), registry index `kshana-index.json`
+  (bare names resolve through it; `--index` / `$KSHANA_INDEX` /
+  `./kshana-index.json` / `~/.kshana/index.json`), and
+  `install`/`list`/`remove`/`update` with versions shown.
 
 ## What's new in v6.1.0
 
@@ -208,7 +267,7 @@ a:=spn(sq,7);b:=spn(sq,8);!join(a),join(b)
 Requirements: any C compiler (`cc`/`gcc`/`clang`). **Python is not needed** —
 the compiler ships as a single generated C file, `release/kshana.c`
 (the KSHANA-written compiler from `self/`, emitted as C), and one command
-builds the native `kshana-bin` (292 KB on linux-x86_64):
+builds the native `kshana-bin` (427 KB on linux-x86_64):
 
 ```bash
 ./install.sh                          # build ./kshana-bin, no Python
@@ -222,7 +281,10 @@ builds the native `kshana-bin` (292 KB on linux-x86_64):
 ./kshana fmt file.ksh                 # rewrite to canonical form (-w in place)
 ./kshana check --strict file.ksh      # unused/unreachable/missing-return = error
 ./kshana repl                         # interactive REPL (state, expr prints)
-./kshana install user/repo            # package -> ~/.kshana/packages/repo
+./kshana install user/repo@^1.2.0     # semver package -> ~/.kshana/packages/repo
+./kshana install                      # manifest deps (kshana.json) + write kshana.lock
+./kshana install --locked             # reproduce lockfile exactly
+./kshana update                       # re-resolve installed packages
 ./kshana run --debug file.ksh         # line/function trace + error stack
 ./kshana run examples/app.ksh         # structs + modules + file I/O demo
 ./demo                                # run the binary directly, no Python needed
@@ -275,13 +337,20 @@ away:
 
 | | Time |
 |---|---:|
-| KSHANA native | **23.1 ms** |
+| KSHANA native | **75 ms** |
 | Python | **1.58 s** |
-| Speedup | **~68x** |
+| Speedup | **~21x** |
+
+Since v6.2.0 the stack trace is always on (frame-pointer walk, user
+functions `noinline`, sibling-call optimization off), which costs
+fib(35) 24ms → 75ms on this machine; the old opt-in per-call tracking
+measured 156ms for the same program, so always-on traces are 2.1x
+cheaper than the previous mechanism. Recursion-heavy code pays the
+most; straight-line code is unaffected.
 
 A loop-sum benchmark (`1..100,000,000`) runs in 0.84 ms natively versus
 9.70 s in Python, but `gcc -O2` optimizes that particular loop toward a
-closed form, so the 68x figure above is the honest estimate of native-code
+closed form, so the fib figure above is the honest estimate of native-code
 speed.
 
 **Token efficiency** — same data-processing program in both languages
@@ -332,9 +401,10 @@ freed at process exit; out-of-memory is a structured `R102` error.
 
 ```bash
 python3 tests/run_tests.py               # 8 legacy-syntax tests
-python3 tests-symbol/run_tests.py        # 35 canonical tests (structs, match, modules, v6, maps, ...)
-python3 tests-symbol/run_fmt_tests.py    # 43 formatter idempotence checks
+python3 tests-symbol/run_tests.py        # 37 canonical tests (structs, match, modules, v6, maps, ...)
+python3 tests-symbol/run_fmt_tests.py    # 45 formatter idempotence checks
 python3 tests-symbol/run_v6_tests.py     # 13 REPL/package/strict/debug/HTTP-header checks
+KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v62_tests.py  # 54 embedding/iface/Result/trace/package checks (both compilers)
 python3 self/compare_lexer.py            # KSHANA lexer vs Python lexer, token-for-token
 python3 self/compare_expr.py             # KSHANA expression parser vs Python parser
 python3 self/compare_ast.py             # KSHANA parser vs Python parser, AST-for-AST
@@ -344,12 +414,13 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 ```
 
 Every test program is compiled to a native binary and verified against its
-expected output. Latest run (v6.1.0): **8/8 legacy, 35/35 canonical,
-43/43 formatter, 8/8 v4, 13/13 v6, lexer 71/71, expr 23/23, AST 71/71,
-fixpoint identical (Python/stage1/stage2 emit byte-identical C, 13,365
-lines), 114/114 under the self-compiler with emit-c byte-identical 65/65,
-tutorial examples 20/20 re-run**. fib(35) is unchanged at ~24ms on the
-development machine (call-stack tracking is opt-in, see above).
+expected output. Latest run (v6.2.0): **8/8 legacy, 37/37 canonical,
+45/45 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
+lexer 74/74, expr 23/23, AST 74/74, fixpoint identical
+(Python/stage1/stage2 emit byte-identical C, 16,717 lines), 119/119
+under the self-compiler with emit-c byte-identical 68/68**.
+fib(35) is ~75ms on the development machine with the always-on stack
+trace (24ms without trace support; see Benchmarks).
 
 **v5.2.0** — Termux/Android fixes (temp files under `$TMPDIR`, default C
 compiler `$CC` or first of `cc`/`gcc`/`clang`, `--cc` overrides), plus
@@ -386,8 +457,13 @@ wrong C type. Regression coverage: `tests-symbol/26_regressions.ksh`.
 
 Stated plainly:
 
-- No classes/inheritance (structs have methods since v6, but no vtables).
-  Maps have string keys only; `sort` is primitive arrays only.
+- No classes or class inheritance: composition is struct embedding
+  (`%Dog{+Animal}`) plus interfaces (`%%Shape`, `%Rect:Shape`), both
+  since v6.2. Interface signature match is exact types (annotate
+  methods); there is no interface-to-interface conversion between
+  different interfaces, and no generics beyond the recursive
+  `a<elem>`/`m<value>`/`r<elem>` type spelling.
+- Maps have string keys only; `sort` is primitive arrays only.
 - Memory is arena-allocated and freed at process exit — no per-object
   free during the run, so long-running servers would grow.
 - String indexing and case mapping are byte/ASCII-based, not
@@ -398,17 +474,24 @@ Stated plainly:
   channel handles are plain ints (max 256 each); multi-lock ordering
   deadlock can still block. Racing on shared mutable state without a
   lock/channel is undefined.
-- The package manager has no version resolution or lockfile; the REPL
-  reruns the session per entry, so earlier side effects repeat.
+- The package manager resolves semver tags/branch pins with a lockfile
+  and a local registry index file, but there is no hosted registry
+  service yet; the self-hosted binary's manifest rewrite preserves
+  name/version/entry/dependencies (unknown manifest fields are dropped).
+  The REPL reruns the session per entry, so earlier side effects repeat.
+- Stack traces name the function and its definition line (not the call
+  line); runtime/helper frames are skipped. Tail calls are not
+  optimized (sibling-call optimization is off) so traces stay exact —
+  deep tail recursion can overflow the C stack.
 - `sort` works on primitive arrays only, not nested arrays or arrays of
   structs.
 
 ## Roadmap
 
-1. Result/option type; generic channel values
+1. Generic channel values
 2. LLVM backend (direct LLVM IR instead of C)
 3. MCP server so agents can call the compiler as a structured tool
-4. Package versions/lockfile; KSHANA playground inside the Intelli AI app
+4. Hosted package registry; KSHANA playground inside the Intelli AI app
 5. Self-hosting: **done in v5.0.0** — the whole compiler (lexer, parser,
    analyzer, codegen, formatter, CLI) is written in KSHANA and passes the
    bootstrap fixpoint test; `bootstrap/compiler.py` is the seed/reference —
