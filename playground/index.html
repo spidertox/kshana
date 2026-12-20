@@ -28,7 +28,7 @@
 <body>
 <header>
   <h1>KSHANA <span>playground</span></h1>
-  <div class="sub">Symbol language for AI coding agents — v6.8.0 subset, runs entirely in your browser. Ctrl+Enter to run.</div>
+  <div class="sub">Symbol language for AI coding agents — v6.9.0 subset, runs entirely in your browser. Ctrl+Enter to run.</div>
 </header>
 <main>
   <section>
@@ -370,7 +370,7 @@ function kClone(v){ // struct value semantics: copy scalars, share arrays/maps
 function kshanaFormat(v,inArray){
   if(v===undefined||v===null)return "";
   if(v===KNIL)return "nil";
-  if(typeof v==="boolean")return v?"sach":"jhooth";
+  if(typeof v==="boolean")return v?"true":"false";
   if(typeof v==="number"||v instanceof KFloat){
     const n=+v;
     if(Number.isInteger(n)&&!kIsFloat(v))return String(n);

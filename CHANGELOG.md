@@ -10,6 +10,32 @@ before that), so early entries summarize what those documents record
 rather than quoting per-commit history. Dates are given only where the
 project record states them.
 
+## [6.9.0] - 2026-12-20
+
+External AI testing report: all P0-P3 items verified against v6.8.0,
+valid ones fixed in both compilers, fixpoint intact.
+
+### Fixed
+- String concat O(N^2): owned-variable `s += x` uses a
+  capacity-doubling builder (alias analysis; local 100k concats
+  17.9 s -> ~3 ms wall).
+- Temp-file leakage in self-hosted CLI build/run (cleanup on all
+  paths, unique temp names).
+- Array backing buffers malloc/realloc/free on growth.
+- Bool prints `true`/`false` (input `sach`/`jhooth` still accepted).
+- Variables may shadow builtin names (`mv:=5`); W201 real line +
+  `_` discard; W205 excludes top-level loop counters; `absp` hint.
+- Bounds check inline fast-path; gcc warning noise silenced;
+  redundant fallback return skipped; dead concat OOM branch removed.
+
+### Added
+- `--check-overflow` (catchable R113), `--release` (fast +
+  unchecked indexing).
+- `sorted(a)` copy, `sortcmp(a,cmp)` comparator sort.
+- `jparse/jgeth/jfree` JSON handle; HTTP bodies via curl stdin.
+- Canonical test 42, `tests-symbol/run_v69_tests.py` (44 checks,
+  both compilers).
+
 ## [6.8.0] - 2026-12-20
 
 Generics complete, string futures, TLS, SQLite, test framework,

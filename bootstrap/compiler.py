@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-VERSION = "6.8.0"
+VERSION = "6.9.0"
 # Deeply nested (but valid) programs recurse in parser/analyzer/codegen;
 # CPython frames are heap-allocated, so a generous limit is safe and
 # matches the self-hosted compiler, which handles thousands of levels.
@@ -84,7 +84,7 @@ def _valid_type_word(word) -> bool:
 # reserved.  len/push are non-canonical aliases for |a| and a<<v.
 BUILTINS = {"abs": (1, 1), "min": (2, 2), "max": (2, 2), "sqrt": (1, 1),
             "pow": (2, 2), "floor": (1, 1), "ceil": (1, 1),
-            "sort": (1, 1), "rev": (1, 1), "sum": (1, 1), "pop": (1, 1),
+            "sort": (1, 1), "rev": (1, 1), "sorted": (1, 1), "sortcmp": (2, 2), "sum": (1, 1), "pop": (1, 1),
             "sp": (2, 2), "jn": (2, 2), "rd": (0, 0), "rdi": (0, 0),
             "rdf": (0, 0), "eof": (0, 0), "ti": (1, 1), "tf": (1, 1),
             "ts": (1, 1), "len": (1, 1), "push": (2, 2),
@@ -104,7 +104,7 @@ BUILTINS = {"abs": (1, 1), "min": (2, 2), "max": (2, 2), "sqrt": (1, 1),
             "sys": (1, 1), "pid": (0, 0), "cwd": (0, 0), "env": (1, 1),
             # v5.1 agent stdlib: JSON / HTTP(curl) / time+random /
             # regex / process capture / path utils (see SPEC.md)
-            "js": (1, 1), "jget": (2, 2), "jnum": (2, 2), "jarr": (2, 2), "jkeys": (1, 2), "jesc": (1, 1), "jobj": (2, 2), "hget": (1, 1), "hpost": (2, 2), "hcode": (1, 1), "now": (0, 0), "today": (0, 0), "date": (1, 1), "clock": (0, 0), "rnd": (0, 0), "rndi": (2, 2), "seed": (1, 1), "rxm": (2, 2), "rxf": (2, 2), "rxr": (3, 3), "sh": (1, 1), "shc": (1, 1), "ls": (1, 1), "mkd": (1, 1), "rm": (1, 1), "cp": (2, 2), "mv": (2, 2), "isd": (1, 1), "base": (1, 1), "dir": (1, 1), "ext": (1, 1),
+            "js": (1, 1), "jget": (2, 2), "jnum": (2, 2), "jarr": (2, 2), "jkeys": (1, 2), "jesc": (1, 1), "jobj": (2, 2), "jparse": (1, 1), "jgeth": (2, 2), "jfree": (1, 1), "hget": (1, 1), "hpost": (2, 2), "hcode": (1, 1), "now": (0, 0), "today": (0, 0), "date": (1, 1), "clock": (0, 0), "rnd": (0, 0), "rndi": (2, 2), "seed": (1, 1), "rxm": (2, 2), "rxf": (2, 2), "rxr": (3, 3), "sh": (1, 1), "shc": (1, 1), "ls": (1, 1), "mkd": (1, 1), "rm": (1, 1), "cp": (2, 2), "mv": (2, 2), "isd": (1, 1), "base": (1, 1), "dir": (1, 1), "ext": (1, 1),
             # v6 stdlib: math/string/file/http-headers/crypto/base64/
             # try-catch (thr/ex) / concurrency (spn/join) -- see SPEC.md
             "sin": (1, 1), "cos": (1, 1), "tan": (1, 1), "asin": (1, 1), "acos": (1, 1), "atan": (1, 1), "atan2": (2, 2), "log": (1, 1), "log10": (1, 1), "exp": (1, 1), "sinh": (1, 1), "cosh": (1, 1), "tanh": (1, 1), "hypot": (2, 2), "sgn": (1, 1), "clamp": (3, 3), "padl": (3, 3), "padr": (3, 3), "rpt": (2, 2), "rvs": (1, 1), "cap": (1, 1), "ttl": (1, 1), "cnt": (2, 2), "fsz": (1, 1), "fmtm": (1, 1), "apth": (1, 1), "home": (0, 0), "tmpd": (0, 0), "exe": (0, 0), "slp": (1, 1), "hgeth": (2, 2), "hposth": (3, 3), "hhead": (1, 1), "sha256": (1, 1), "md5": (1, 1), "b64e": (1, 1), "b64d": (1, 1), "hex": (1, 1), "unhex": (1, 1), "uuid": (0, 0), "thr": (1, 1), "ex": (0, 0), "spn": (2, 2), "join": (1, 1), "nproc": (0, 0),
@@ -2113,6 +2113,14 @@ class Analyzer:
         if name in ("sort", "rev", "push", "err", "seed", "slp", "thr", "out",
                     "lock", "unlock", "chsend", "chclose", "chsends"):
             return "void"
+        if name in ("sorted", "sortcmp"):
+            return arg_t[0] if arg_t else "unknown"
+        if name == "jparse":
+            return "int"
+        if name == "jgeth":
+            return "string"
+        if name == "jfree":
+            return "bool"
         if name == "mget":
             return self.elem_of(arg_t[0]) if arg_t else "unknown"
         if name == "mkeys":
@@ -2292,8 +2300,8 @@ class Analyzer:
                     if not self._compatible_value(ft, stmt.value, scope):
                         self.error(f"field {ft} hai, usme {vt} nahi daal sakte (struct)", stmt)
             elif isinstance(stmt, Assign):
-                if stmt.name in BUILTINS:
-                    self.error(f"'{stmt.name}' reserved naam hai (built-in function)", stmt)
+                # v6.9: variables may shadow builtins (mv:=5); call
+                # position name(...) still resolves to the builtin.
                 t = self.type_of(stmt.value, scope)
                 self._check_expr(stmt.value, scope)
                 cur = scope.get(stmt.name,
@@ -2417,7 +2425,7 @@ class Analyzer:
             self.error(f"builtin '{name}' ko {lo} argument chahiye, "
                        f"{len(expr.args)} diye", expr)
         check_args = expr.args
-        if name in ("map", "flt", "red"):
+        if name in ("map", "flt", "red", "sortcmp"):
             check_args = expr.args[:-1]
         elif name in ("spn", "fut", "futs"):
             check_args = expr.args[1:]
@@ -2441,6 +2449,31 @@ class Analyzer:
             if name in ("sort", "rev"):
                 need(isinstance(expr.args[0], Name),
                      "sort/rev sirf variable par chalta hai (in-place)")
+        elif name == "sorted":
+            need(arg_t[0] in ARRAY_TYPES,
+                 "sorted sirf ai/af/as/ab par chalta hai (struct array nahi)")
+        elif name == "sortcmp":
+            need(arg_t[0] in ("ai", "af", "as"),
+                 "sortcmp sirf ai/af/as par chalta hai")
+            need(isinstance(expr.args[0], Name),
+                 "sortcmp sirf variable par chalta hai (in-place)")
+            cmp_arg = expr.args[1] if len(expr.args) > 1 else None
+            cmp_fn = self.functions.get(cmp_arg.id) if isinstance(cmp_arg, Name) else None
+            need(cmp_fn is not None,
+                 "sortcmp(a, cmp) mein cmp ek $function ka naam ho")
+            if cmp_fn is not None and arg_t[0] in ("ai", "af", "as"):
+                elem = self.elem_of(arg_t[0])
+                need(len(cmp_fn.params) == 2
+                     and self._compatible_exact(cmp_fn.param_types[0], elem)
+                     and self._compatible_exact(cmp_fn.param_types[1], elem)
+                     and cmp_fn.return_type == "int",
+                     f"cmp ko ({elem},{elem})->int hona chahiye")
+        elif name == "jparse":
+            need(arg_t == ["string"], "jparse(string) chahiye")
+        elif name == "jgeth":
+            need(arg_t == ["int", "string"], "jgeth(handle, path) chahiye")
+        elif name == "jfree":
+            need(arg_t == ["int"], "jfree(handle) chahiye")
         elif name == "sum":
             need(arg_t[0] in ("ai", "af"), "ai/af array chahiye")
         elif name == "sp":
@@ -2737,9 +2770,9 @@ class Analyzer:
                 if node.func in ("map", "flt", "red") and node.args \
                         and isinstance(node.args[-1], Name):
                     called.add(node.args[-1].id)
-                if node.func in ("spn", "fut", "futs") and node.args \
-                        and isinstance(node.args[0], Name):
-                    called.add(node.args[0].id)
+                if node.func in ("spn", "fut", "futs", "sortcmp") and node.args \
+                        and isinstance(node.args[-1], Name):
+                    called.add(node.args[-1].id)
             for v in vars(node).values() if hasattr(node, "__dict__") else []:
                 if isinstance(v, Node):
                     walk(v, in_fn)
@@ -2757,6 +2790,20 @@ class Analyzer:
                                             walk(s2, in_fn)
         for stmt in self.program.body:
             walk(stmt, stmt if isinstance(stmt, FuncDef) else None)
+        top_loop_vars = set()
+        def collect_loop_vars(body):
+            for st in body:
+                if isinstance(st, (ForRange, ForEach)):
+                    top_loop_vars.add(st.var)
+                for attr in ("then_body", "else_body", "body",
+                             "default_body", "handler"):
+                    if hasattr(st, attr):
+                        collect_loop_vars(getattr(st, attr))
+                if isinstance(st, Match):
+                    for _, b in st.cases:
+                        collect_loop_vars(b)
+        collect_loop_vars([s for s in self.program.body
+                           if not isinstance(s, FuncDef)])
         for stmt in self.program.body:
             if isinstance(stmt, FuncDef):
                 if stmt.name not in called:
@@ -2764,13 +2811,14 @@ class Analyzer:
                 for pname, _ in stmt.params:
                     if pname == "self" and "." in stmt.name:
                         continue
-                    if (id(stmt), pname) not in used_names:
+                    if pname != "_" and (id(stmt), pname) not in used_names:
                         self.warn("W201", f"parameter '{pname}' use nahi hua", stmt)
                 for vname in self.local_types[id(stmt)]:
-                    if vname not in [p for p, _ in stmt.params] \
+                    if vname != "_" and vname not in [p for p, _ in stmt.params] \
                             and (id(stmt), vname) not in used_names:
                         self.warn("W201", f"variable '{vname}' use nahi hua", stmt)
-                    if vname in self.global_types and vname not in [p for p, _ in stmt.params]:
+                    if vname in self.global_types and vname not in top_loop_vars \
+                            and vname not in [p for p, _ in stmt.params]:
                         self.warn("W205", f"local '{vname}' global ko shadow karta hai", stmt)
                 if stmt.return_type != "void" and not self._always_returns(stmt.body):
                     self.warn("W203", f"function '{stmt.name}' har path par value wapas nahi karta", stmt)
@@ -2782,10 +2830,27 @@ class Analyzer:
                     not any((fid, vname) in used_names for fid, _ in used_names):
                 pass  # globals may be read inside functions; checked below
             read_anywhere = any(n == vname for _, n in used_names)
-            if not read_anywhere:
+            if not read_anywhere and vname != "_":
+                def find_decl(body):
+                    for st in body:
+                        if isinstance(st, Assign) and st.name == vname:
+                            return st
+                        if isinstance(st, (ForRange, ForEach)) and st.var == vname:
+                            return st
+                        for attr in ("then_body", "else_body", "body",
+                                     "default_body", "handler"):
+                            if hasattr(st, attr):
+                                found = find_decl(getattr(st, attr))
+                                if found is not None:
+                                    return found
+                        if isinstance(st, Match):
+                            for _, b in st.cases:
+                                found = find_decl(b)
+                                if found is not None:
+                                    return found
+                    return None
                 self.warn("W201", f"variable '{vname}' use nahi hua",
-                          next((s for s in self.program.body
-                                if isinstance(s, Assign) and s.name == vname), self.program))
+                          find_decl(self.program.body) or self.program)
 
     def _always_returns(self, body) -> bool:
         if not body:
@@ -3121,7 +3186,8 @@ def c_escape(text: str) -> str:
 
 class CodeGen:
     def __init__(self, program: Program, analyzer: Analyzer, debug=False,
-                 fast=False, prof=False, cov=False):
+                 fast=False, prof=False, cov=False, chkof=False,
+                 release=False):
         self.program, self.an = program, analyzer
         self.lines: list[str] = []
         self.scope: dict[str, str] = {}
@@ -3137,6 +3203,12 @@ class CodeGen:
         # to stderr at exit (atexit), keeping program stdout clean.
         self.prof = prof
         self.cov = cov
+        # v6.9: --check-overflow (R113 on int +,-,*), --release
+        # (unchecked indexing; implies fast at the CLI layer).
+        self.chkof = chkof
+        self.release = release
+        self.cur_fn = ""
+        self.owned_str = self._owned_string_vars()
         self.prof_idx = {name: i for i, name in enumerate(analyzer.functions)}
         self.cov_lines = []
         if cov:
@@ -3350,6 +3422,20 @@ class CodeGen:
         e('void *ptr = kshana_alloc_raw(n);', 1)
         e('memcpy(ptr, old, oldn < n ? oldn : n); return ptr;', 1)
         e('}')
+        e('/* Array backing buffers: first growth mallocs, later growths realloc')
+        e('   (freeing the old buffer) instead of leaking arena copies (v6.9). */')
+        e('static void *kshana_grow(void *data, int *owned, size_t elem, long long len, long long cap) {')
+        e('    if (*owned) {')
+        e('        void *nd = realloc(data, elem * (size_t)cap);')
+        e('        if (!nd) kshana_oom();')
+        e('        return nd;')
+        e('    }')
+        e('    void *nd = malloc(elem * (size_t)cap);')
+        e('    if (!nd) kshana_oom();')
+        e('    if (data && len > 0) memcpy(nd, data, elem * (size_t)len);')
+        e('    *owned = 1;')
+        e('    return nd;')
+        e('}')
         e('static void *kshana_alloc(size_t n) { return kshana_alloc2(n, 1); }')
         e('static void *kshana_alloc_raw(size_t n) { return kshana_alloc2(n, 0); }')
         e('static void kshana_arena_free(void) {')
@@ -3362,9 +3448,10 @@ class CodeGen:
         e('snprintf(buf, sizeof(buf), "index %lld out of bounds (length %lld)", idx, len);', 1)
         e('kshana_rt_error("R101", buf, line);', 1)
         e("}")
-        e("static long long kshana_norm(long long idx, long long len, int line) {")
+        e("static int kshana_rt_unchecked = 0;")
+        e("static inline long long kshana_norm(long long idx, long long len, int line) {")
         e("long long j = idx < 0 ? idx + len : idx;", 1)
-        e("if (j < 0 || j >= len) kshana_oob(idx, len, line);", 1)
+        e("if (!kshana_rt_unchecked && (unsigned long long)j >= (unsigned long long)len) kshana_oob(idx, len, line);", 1)
         e("return j;", 1)
         e("}")
         e("static void kshana_slice_bounds(long long len, long long lo, int has_lo,"
@@ -3380,7 +3467,7 @@ class CodeGen:
         fmt = {"i": "%lld", "f": "%.15g", "s": "%s", "b": "%s"}
         for code, ct in elem_c.items():
             arr = f"kshana_arr_{code}"
-            e(f"typedef struct {arr} {{ long long len; long long cap; {ct} *data; }} {arr};")
+            e(f"typedef struct {arr} {{ long long len; long long cap; int owned; {ct} *data; }} {arr};")
             e(f"static {arr} *kshana_arr_{code}_new(void) {{")
             e(f"{arr} *a = ({arr} *)kshana_alloc(sizeof({arr}));", 1)
             e("a->len = 0; a->cap = 0; a->data = NULL; return a;", 1)
@@ -3388,7 +3475,7 @@ class CodeGen:
             e(f"static {arr} *kshana_push_{code}({arr} *a, {ct} v) {{")
             e(f"if (!a) a = kshana_arr_{code}_new();", 1)
             e("if (a->len == a->cap) { a->cap = a->cap ? a->cap * 2 : 8;", 1)
-            e(f"a->data = ({ct} *)kshana_realloc(a->data, sizeof({ct}) * (size_t)a->cap); }}", 2)
+            e(f"a->data = ({ct} *)kshana_grow(a->data, &a->owned, sizeof({ct}), a->len, a->cap); }}", 2)
             e("a->data[a->len++] = v; return a;", 1)
             e("}")
             e(f"static {arr} *kshana_arr_{code}_of(int n, ...) {{")
@@ -3451,7 +3538,7 @@ class CodeGen:
             e('printf("[");', 1)
             e("if (a) for (long long k = 0; k < a->len; k++) {", 1)
             if code == "b":
-                e('printf("%s%s", k ? ", " : "", a->data[k] ? "sach" : "jhooth");', 2)
+                e('printf("%s%s", k ? ", " : "", a->data[k] ? "true" : "false");', 2)
             elif code == "s":
                 e('printf("%s\\"%s\\"", k ? ", " : "", a->data[k]);', 2)
             else:
@@ -3497,7 +3584,7 @@ class CodeGen:
         e('        for (char *p = buf; p < buf + n; p++) {')
         e('            if (*p == sep[0]) {')
         e('                *p = 0;')
-        e('                if (r->len == r->cap) { r->cap *= 2; r->data = (const char **)kshana_realloc(r->data, sizeof(const char *) * (size_t)r->cap); }')
+        e('                if (r->len == r->cap) { r->cap *= 2; r->data = (const char **)kshana_grow(r->data, &r->owned, sizeof(const char *), r->len, r->cap); }')
         e('                r->data[r->len++] = p + 1;')
         e('            }')
         e('        }')
@@ -3507,7 +3594,7 @@ class CodeGen:
         e('    for (;;) { char *q = strstr(w, sep);')
         e('        if (!q) break;')
         e('        *q = 0; w = q + sl;')
-        e('        if (r->len == r->cap) { r->cap *= 2; r->data = (const char **)kshana_realloc(r->data, sizeof(const char *) * (size_t)r->cap); }')
+        e('        if (r->len == r->cap) { r->cap *= 2; r->data = (const char **)kshana_grow(r->data, &r->owned, sizeof(const char *), r->len, r->cap); }')
         e('        r->data[r->len++] = w; }')
         e('    return r;')
         e('}')
@@ -4014,6 +4101,7 @@ class CodeGen:
         e('    kshana_rt_file_err = code == 0 ? "" : "command exited with non-zero status";')
         e('    return code;')
         e('}')
+        e('static const char *kshana_capture_stdin(const char *cmd, const char *body, long long *code);')
         e('static const char *kshana_hget(const char *url) {')
         e('    kshana_sb b = {0, 0, 0};')
         e('    kshana_sb_puts(&b, "curl -g -sS -L -m 30 --proto \'=http,https\' --proto-redir \'=http,https\' -- ");')
@@ -4027,13 +4115,12 @@ class CodeGen:
         e('static const char *kshana_hpost(const char *url, const char *body) {')
         e('    if (kshana_hush_flag) { kshana_rt_file_err = ""; return ""; }')
         e('    kshana_sb b = {0, 0, 0};')
-        e('    kshana_sb_puts(&b, "curl -g -sS -L -m 30 --proto \'=http,https\' --proto-redir \'=http,https\' -H \'Content-Type: application/json\' --data-raw ");')
-        e('    kshana_sb_puts(&b, kshana_shq(body));')
+        e('    kshana_sb_puts(&b, "curl -g -sS -L -m 30 --proto \'=http,https\' --proto-redir \'=http,https\' -H \'Content-Type: application/json\' --data-binary @-");')
         e('    kshana_sb_puts(&b, " -- ");')
         e('    kshana_sb_puts(&b, kshana_shq(url));')
         e('    kshana_sb_puts(&b, " 2>/dev/null");')
         e('    long long code = 0;')
-        e('    const char *out = kshana_capture(kshana_sb_done(&b), &code);')
+        e('    const char *out = kshana_capture_stdin(kshana_sb_done(&b), body, &code);')
         e('    kshana_rt_file_err = code == 0 ? "" : "http request failed (curl missing or network error)";')
         e('    return out;')
         e('}')
@@ -4360,7 +4447,7 @@ class CodeGen:
         e('    fprintf(stderr, "%s:%s = ", v->name, v->type);')
         e('    if (!strcmp(v->type, "i")) fprintf(stderr, "%lld\\n", *(long long *)v->ptr);')
         e('    else if (!strcmp(v->type, "f")) fprintf(stderr, "%g\\n", *(double *)v->ptr);')
-        e('    else if (!strcmp(v->type, "b")) fprintf(stderr, "%s\\n", *(int *)v->ptr ? "sach" : "jhooth");')
+        e('    else if (!strcmp(v->type, "b")) fprintf(stderr, "%s\\n", *(int *)v->ptr ? "true" : "false");')
         e('    else if (!strcmp(v->type, "s")) {')
         e('        const char *s = *(const char **)v->ptr;')
         e('        fprintf(stderr, "\\"%s\\"\\n", s ? s : "");')
@@ -4796,14 +4883,13 @@ class CodeGen:
         e('        }')
         e('    }')
         e('    if (is_post) {')
-        e('        kshana_sb_puts(&b, " --data-raw ");')
-        e('        kshana_sb_puts(&b, kshana_shq(body));')
+        e('        kshana_sb_puts(&b, " --data-binary @-");')
         e('    }')
         e('    kshana_sb_puts(&b, " -- ");')
         e('    kshana_sb_puts(&b, kshana_shq(url));')
         e('    kshana_sb_puts(&b, " 2>/dev/null");')
         e('    long long code = 0;')
-        e('    const char *out = kshana_capture(kshana_sb_done(&b), &code);')
+        e('    const char *out = kshana_capture_stdin(kshana_sb_done(&b), body, &code);')
         e('    kshana_rt_file_err = code == 0 ? "" : "http request failed (curl missing or network error)";')
         e('    return out;')
         e('}')
@@ -5327,7 +5413,7 @@ class CodeGen:
         e('    kshana_rt_file_err = "";')
         e('    return kshana_arr_i_of(2, 1LL, kshana_thr_join(id));')
         e('}')
-        e('typedef struct { long long len; long long cap; long long *data; } kshana_arr_ll;')
+        e('typedef struct { long long len; long long cap; int owned; long long *data; } kshana_arr_ll;')
         e('static kshana_arr_i *kshana_futall(void *vp) {')
         e('    kshana_arr_ll *a = (kshana_arr_ll *)vp;')
         e('    kshana_arr_i *r = kshana_arr_i_new();')
@@ -5604,14 +5690,13 @@ class CodeGen:
         e('        }')
         e('    }')
         e('    if (body && body[0]) {')
-        e('        kshana_sb_puts(&b, " --data-raw ");')
-        e('        kshana_sb_puts(&b, kshana_shq(body));')
+        e('        kshana_sb_puts(&b, " --data-binary @-");')
         e('    }')
         e('    kshana_sb_puts(&b, " -- ");')
         e('    kshana_sb_puts(&b, kshana_shq(url));')
         e('    kshana_sb_puts(&b, " 2>/dev/null");')
         e('    long long code = 0;')
-        e('    const char *out = kshana_capture(kshana_sb_done(&b), &code);')
+        e('    const char *out = kshana_capture_stdin(kshana_sb_done(&b), body, &code);')
         e('    kshana_rt_file_err = code == 0 ? "" : "http request failed (curl missing or network error)";')
         e('    return out;')
         e('}')
@@ -6199,6 +6284,211 @@ class CodeGen:
         e('static kshana_arr_s *kshana_sqlquery(long long h, const char *sql) { (void)h; (void)sql; kshana_rt_sql_err = "SQLite is not supported on Windows yet"; return kshana_arr_s_new(); }')
         e('static int kshana_sqlclose(long long h) { (void)h; return 0; }')
         e('#endif')
+        e('/* ---- v6.9: string builder append, overflow checks, sorted/sortcmp,')
+        e('   JSON parsed handle, stdin capture for HTTP bodies ---- */')
+        e('/* Capacity-doubling append for owned string vars (codegen only emits')
+        e('   this when the variable provably does not alias). Buffers are malloc\'d')
+        e('   and tracked in a table; growth frees the old buffer. */')
+        e('typedef struct { char *buf; size_t len; size_t cap; } kshana_strb;')
+        e('static kshana_strb kshana_strb_table[1024];')
+        e('static pthread_mutex_t kshana_strb_mu = PTHREAD_MUTEX_INITIALIZER;')
+        e('static const char *kshana_str_append(const char *a, const char *b) {')
+        e('    size_t bl = strlen(b);')
+        e('    pthread_mutex_lock(&kshana_strb_mu);')
+        e('    for (int k = 0; k < 1024; k++) {')
+        e('        if (kshana_strb_table[k].buf && kshana_strb_table[k].buf == a) {')
+        e('            kshana_strb *s = &kshana_strb_table[k];')
+        e('            if (s->len + bl + 1 > s->cap) {')
+        e('                size_t ncap = s->cap ? s->cap : 64;')
+        e('                while (ncap < s->len + bl + 1) ncap *= 2;')
+        e('                char *nb = (char *)malloc(ncap);')
+        e('                if (!nb) { pthread_mutex_unlock(&kshana_strb_mu); kshana_oom(); }')
+        e('                memcpy(nb, s->buf, s->len + 1);')
+        e('                free(s->buf);')
+        e('                s->buf = nb; s->cap = ncap;')
+        e('            }')
+        e('            memcpy(s->buf + s->len, b, bl + 1);')
+        e('            s->len += bl;')
+        e('            const char *r = s->buf;')
+        e('            pthread_mutex_unlock(&kshana_strb_mu);')
+        e('            return r;')
+        e('        }')
+        e('    }')
+        e('    size_t al = strlen(a);')
+        e('    size_t cap = 64;')
+        e('    while (cap < al + bl + 1) cap *= 2;')
+        e('    char *buf = (char *)malloc(cap);')
+        e('    if (!buf) { pthread_mutex_unlock(&kshana_strb_mu); kshana_oom(); }')
+        e('    memcpy(buf, a, al);')
+        e('    memcpy(buf + al, b, bl + 1);')
+        e('    for (int k = 0; k < 1024; k++) {')
+        e('        if (!kshana_strb_table[k].buf) {')
+        e('            kshana_strb_table[k].buf = buf;')
+        e('            kshana_strb_table[k].len = al + bl;')
+        e('            kshana_strb_table[k].cap = cap;')
+        e('            break;')
+        e('        }')
+        e('    }')
+        e('    pthread_mutex_unlock(&kshana_strb_mu);')
+        e('    return buf;')
+        e('}')
+        e('static long long kshana_add_chk(long long a, long long b, int line) {')
+        e('    long long r;')
+        e('#if defined(__GNUC__) || defined(__clang__)')
+        e('    if (__builtin_add_overflow(a, b, &r)) kshana_rt_error("R113", "integer overflow", line);')
+        e('#else')
+        e('    r = a + b;')
+        e('#endif')
+        e('    return r;')
+        e('}')
+        e('static long long kshana_sub_chk(long long a, long long b, int line) {')
+        e('    long long r;')
+        e('#if defined(__GNUC__) || defined(__clang__)')
+        e('    if (__builtin_sub_overflow(a, b, &r)) kshana_rt_error("R113", "integer overflow", line);')
+        e('#else')
+        e('    r = a - b;')
+        e('#endif')
+        e('    return r;')
+        e('}')
+        e('static long long kshana_mul_chk(long long a, long long b, int line) {')
+        e('    long long r;')
+        e('#if defined(__GNUC__) || defined(__clang__)')
+        e('    if (__builtin_mul_overflow(a, b, &r)) kshana_rt_error("R113", "integer overflow", line);')
+        e('#else')
+        e('    r = a * b;')
+        e('#endif')
+        e('    return r;')
+        e('}')
+        e('static kshana_arr_i *kshana_sorted_i(kshana_arr_i *a) {')
+        e('    kshana_arr_i *r = kshana_arr_i_new();')
+        e('    if (a) for (long long k = 0; k < a->len; k++) kshana_push_i(r, a->data[k]);')
+        e('    kshana_sort_i(r);')
+        e('    return r;')
+        e('}')
+        e('static kshana_arr_f *kshana_sorted_f(kshana_arr_f *a) {')
+        e('    kshana_arr_f *r = kshana_arr_f_new();')
+        e('    if (a) for (long long k = 0; k < a->len; k++) kshana_push_f(r, a->data[k]);')
+        e('    kshana_sort_f(r);')
+        e('    return r;')
+        e('}')
+        e('static kshana_arr_s *kshana_sorted_s(kshana_arr_s *a) {')
+        e('    kshana_arr_s *r = kshana_arr_s_new();')
+        e('    if (a) for (long long k = 0; k < a->len; k++) kshana_push_s(r, a->data[k]);')
+        e('    kshana_sort_s(r);')
+        e('    return r;')
+        e('}')
+        e('static kshana_arr_b *kshana_sorted_b(kshana_arr_b *a) {')
+        e('    kshana_arr_b *r = kshana_arr_b_new();')
+        e('    if (a) for (long long k = 0; k < a->len; k++) kshana_push_b(r, a->data[k]);')
+        e('    kshana_sort_b(r);')
+        e('    return r;')
+        e('}')
+        e('typedef long long (*kshana_cmp_i_fn)(long long, long long);')
+        e('typedef long long (*kshana_cmp_s_fn)(const char *, const char *);')
+        e('typedef long long (*kshana_cmp_f_fn)(double, double);')
+        e('static kshana_arr_i *kshana_sortcmp_i(kshana_arr_i *a, kshana_cmp_i_fn cmp) {')
+        e('    if (!a) return a;')
+        e('    for (long long i = 1; i < a->len; i++) {')
+        e('        long long v = a->data[i]; long long j = i - 1;')
+        e('        while (j >= 0 && cmp(a->data[j], v) > 0) { a->data[j + 1] = a->data[j]; j--; }')
+        e('        a->data[j + 1] = v;')
+        e('    }')
+        e('    return a;')
+        e('}')
+        e('static kshana_arr_s *kshana_sortcmp_s(kshana_arr_s *a, kshana_cmp_s_fn cmp) {')
+        e('    if (!a) return a;')
+        e('    for (long long i = 1; i < a->len; i++) {')
+        e('        const char *v = a->data[i]; long long j = i - 1;')
+        e('        while (j >= 0 && cmp(a->data[j], v) > 0) { a->data[j + 1] = a->data[j]; j--; }')
+        e('        a->data[j + 1] = v;')
+        e('    }')
+        e('    return a;')
+        e('}')
+        e('static kshana_arr_f *kshana_sortcmp_f(kshana_arr_f *a, kshana_cmp_f_fn cmp) {')
+        e('    if (!a) return a;')
+        e('    for (long long i = 1; i < a->len; i++) {')
+        e('        double v = a->data[i]; long long j = i - 1;')
+        e('        while (j >= 0 && cmp(a->data[j], v) > 0) { a->data[j + 1] = a->data[j]; j--; }')
+        e('        a->data[j + 1] = v;')
+        e('    }')
+        e('    return a;')
+        e('}')
+        e('/* JSON parsed handle: validate once, look up many times. */')
+        e('static const char *kshana_jdocs[256];')
+        e('static long long kshana_jparse(const char *json) {')
+        e('    if (!kshana_js(json)) { kshana_rt_file_err = "invalid json"; return -1; }')
+        e('    for (int k = 0; k < 256; k++) {')
+        e('        if (!kshana_jdocs[k]) {')
+        e('            kshana_jdocs[k] = kshana_strdup_n(json, strlen(json));')
+        e('            kshana_rt_file_err = "";')
+        e('            return k;')
+        e('        }')
+        e('    }')
+        e('    kshana_rt_file_err = "too many json handles";')
+        e('    return -1;')
+        e('}')
+        e('static const char *kshana_jgeth(long long h, const char *key) {')
+        e('    if (h < 0 || h >= 256 || !kshana_jdocs[h]) {')
+        e('        kshana_rt_file_err = "invalid json handle";')
+        e('        return "";')
+        e('    }')
+        e('    return kshana_jget(kshana_jdocs[h], key);')
+        e('}')
+        e('static int kshana_jfree(long long h) {')
+        e('    if (h < 0 || h >= 256 || !kshana_jdocs[h]) return 0;')
+        e('    kshana_jdocs[h] = NULL;')
+        e('    return 1;')
+        e('}')
+        e('/* Run cmd feeding body on stdin (HTTP bodies must not ride argv). */')
+        e('static const char *kshana_capture_stdin(const char *cmd, const char *body, long long *code) {')
+        e('#ifdef _WIN32')
+        e('    (void)body;')
+        e('    return kshana_capture(cmd, code);')
+        e('#else')
+        e('    int inpipe[2]; int outpipe[2];')
+        e('    if (pipe(inpipe) != 0 || pipe(outpipe) != 0) {')
+        e('        kshana_rt_file_err = "cannot start process"; *code = -1; return "";')
+        e('    }')
+        e('    pid_t pid = fork();')
+        e('    if (pid == 0) {')
+        e('        dup2(inpipe[0], 0);')
+        e('        dup2(outpipe[1], 1);')
+        e('        close(inpipe[0]); close(inpipe[1]);')
+        e('        close(outpipe[0]); close(outpipe[1]);')
+        e('        execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);')
+        e('        _exit(127);')
+        e('    }')
+        e('    close(inpipe[0]); close(outpipe[1]);')
+        e('    size_t bl = strlen(body); size_t sent = 0;')
+        e('    kshana_sb b = {0, 0, 0};')
+        e('    int infd = inpipe[1]; int outfd = outpipe[0];')
+        e('    while (infd >= 0 || outfd >= 0) {')
+        e('        struct pollfd pf[2];')
+        e('        pf[0].fd = infd; pf[0].events = POLLOUT; pf[0].revents = 0;')
+        e('        pf[1].fd = outfd; pf[1].events = POLLIN; pf[1].revents = 0;')
+        e('        if (poll(pf, 2, 30000) < 0) break;')
+        e('        if (infd >= 0 && (pf[0].revents & (POLLOUT | POLLERR | POLLHUP))) {')
+        e('            ssize_t w = write(infd, body + sent, bl - sent > 8192 ? 8192 : bl - sent);')
+        e('            if (w > 0) sent += (size_t)w;')
+        e('            if (w <= 0 || sent >= bl) { close(infd); infd = -1; }')
+        e('        }')
+        e('        if (outfd >= 0 && (pf[1].revents & (POLLIN | POLLERR | POLLHUP))) {')
+        e('            char tmp[8192];')
+        e('            ssize_t got = read(outfd, tmp, sizeof(tmp));')
+        e('            if (got > 0) kshana_sb_putn(&b, tmp, (size_t)got);')
+        e('            else { close(outfd); outfd = -1; }')
+        e('        }')
+        e('    }')
+        e('    if (infd >= 0) close(infd);')
+        e('    if (outfd >= 0) close(outfd);')
+        e('    int status = 0;')
+        e('    waitpid(pid, &status, 0);')
+        e('    if (WIFEXITED(status)) *code = WEXITSTATUS(status);')
+        e('    else if (WIFSIGNALED(status)) *code = 128 + WTERMSIG(status);')
+        e('    else *code = -1;')
+        e('    return kshana_sb_done(&b);')
+        e('#endif')
+        e('}')
         e('static void kshana_rt_end(void) { }')
         e()
         e('/* kshana:runtime-end */')
@@ -6268,7 +6558,6 @@ class CodeGen:
         self.emit("static const char *kshana_concat(const char *a, const char *b) {")
         self.emit("size_t la = strlen(a), lb = strlen(b);", 1)
         self.emit("char *r = (char *)kshana_alloc_raw(la + lb + 1);", 1)
-        self.emit('if (!r) { fprintf(stderr, "memory khatam\\n"); exit(1); }', 1)
         self.emit("memcpy(r, a, la); memcpy(r + la, b, lb + 1);", 1)
         self.emit("return r;", 1)
         self.emit("}")
@@ -6385,7 +6674,7 @@ class CodeGen:
         # Array-of-struct runtime (aName), same shape as primitive arrays.
         for name in self._struct_order():
             arr, ct = f"kshana_arr_{name}", f"ks_{name}"
-            self.emit(f"typedef struct {arr} {{ long long len; long long cap;"
+            self.emit(f"typedef struct {arr} {{ long long len; long long cap; int owned;"
                       f" {ct} *data; }} {arr};")
             self.emit(f"static {arr} *kshana_arr_{name}_new(void) {{")
             self.emit(f"{arr} *a = ({arr} *)kshana_alloc(sizeof({arr}));", 1)
@@ -6394,8 +6683,8 @@ class CodeGen:
             self.emit(f"static {arr} *kshana_push_{name}({arr} *a, {ct} v) {{")
             self.emit(f"if (!a) a = kshana_arr_{name}_new();", 1)
             self.emit("if (a->len == a->cap) { a->cap = a->cap ? a->cap * 2 : 8;", 1)
-            self.emit(f"a->data = ({ct} *)kshana_realloc(a->data,"
-                      f" sizeof({ct}) * (size_t)a->cap); }}", 2)
+            self.emit(f"a->data = ({ct} *)kshana_grow(a->data, &a->owned,"
+                      f" sizeof({ct}), a->len, a->cap); }}", 2)
             self.emit("a->data[a->len++] = v; return a;", 1)
             self.emit("}")
             self.emit(f"static {arr} *kshana_arr_{name}_of(int n, ...) {{")
@@ -6567,7 +6856,7 @@ class CodeGen:
         arr = f"kshana_arr_{code}"
         ect = self.c_type(elem)
         e = self.emit
-        e(f"typedef struct {arr} {{ long long len; long long cap; {ect} *data; }} {arr};")
+        e(f"typedef struct {arr} {{ long long len; long long cap; int owned; {ect} *data; }} {arr};")
         e(f"static {arr} *kshana_arr_{code}_new(void) {{")
         e(f"{arr} *a = ({arr} *)kshana_alloc(sizeof({arr}));", 1)
         e("a->len = 0; a->cap = 0; a->data = NULL; return a;", 1)
@@ -6575,7 +6864,7 @@ class CodeGen:
         e(f"static {arr} *kshana_push_{code}({arr} *a, {ect} v) {{")
         e(f"if (!a) a = kshana_arr_{code}_new();", 1)
         e("if (a->len == a->cap) { a->cap = a->cap ? a->cap * 2 : 8;", 1)
-        e(f"a->data = ({ect} *)kshana_realloc(a->data, sizeof({ect}) * (size_t)a->cap); }}", 2)
+        e(f"a->data = ({ect} *)kshana_grow(a->data, &a->owned, sizeof({ect}), a->len, a->cap); }}", 2)
         e("a->data[a->len++] = v; return a;", 1)
         e("}")
         e(f"static {arr} *kshana_arr_{code}_of(int n, ...) {{")
@@ -6728,7 +7017,7 @@ class CodeGen:
         elif t == "float":
             self.emit(f'printf("%.15g", {code});', indent)
         elif t == "bool":
-            self.emit(f'printf("%s", ({code} ? "sach" : "jhooth"));', indent)
+            self.emit(f'printf("%s", ({code} ? "true" : "false"));', indent)
         elif t == "string":
             self.emit(f'printf("%s", {code});', indent)
         else:
@@ -6850,7 +7139,107 @@ class CodeGen:
             self.emit(f'kshana_dbg_push("{fname}", 0, 0);', 1)
         self.emit(f'kshana_dbg_enter("{fname}", {line});', 1)
 
+    def _owned_string_vars(self):
+        """String vars whose += may use the capacity-doubling builder:
+        the var must never alias (no copy in/out, no return, no store
+        into containers, no non-read-only call argument, not a param,
+        not a loop var, not global-referenced from another function)."""
+        SAFE = {"len", "ts", "has", "pre", "suf", "up", "lo", "tr",
+                "ord", "ulen", "uat", "ucode", "uslice", "uvalid",
+                "cnt", "idx", "js", "jesc", "sha256", "md5", "b64e",
+                "b64d", "hex", "unhex", "cap", "ttl", "rvs", "alp",
+                "dig", "aln", "spc", "fx", "isd", "fsz", "fmtm",
+                "base", "dir", "ext", "apth", "env", "assert",
+                "assertm", "err", "out"}
+        scopes = {}
+        def scope_of(key):
+            return scopes.setdefault(key, {"cand": set(), "unsafe": set()})
+        def names_in(node, out):
+            if isinstance(node, Name):
+                out.add(node.id)
+            for v in vars(node).values() if hasattr(node, "__dict__") else []:
+                if isinstance(v, Node):
+                    names_in(v, out)
+                elif isinstance(v, list):
+                    for item in v:
+                        if isinstance(item, Node):
+                            names_in(item, out)
+                        elif isinstance(item, tuple):
+                            for sub in item:
+                                if isinstance(sub, Node):
+                                    names_in(sub, out)
+                                elif isinstance(sub, list):
+                                    for s2 in sub:
+                                        if isinstance(s2, Node):
+                                            names_in(s2, out)
+        def walk(node, key):
+            sc = scope_of(key)
+            if isinstance(node, Assign):
+                if node.op == "+=":
+                    sc["cand"].add(node.name)
+                if node.op == "=" and isinstance(node.value, Name):
+                    sc["unsafe"].add(node.value.id)
+                    sc["unsafe"].add(node.name)
+            elif isinstance(node, Return):
+                if isinstance(node.value, Name):
+                    sc["unsafe"].add(node.value.id)
+            elif isinstance(node, Call):
+                if node.func not in SAFE:
+                    for a in node.args:
+                        if isinstance(a, Name):
+                            sc["unsafe"].add(a.id)
+            elif isinstance(node, (ArrayLit, MapLit, StructLit)):
+                found = set()
+                names_in(node, found)
+                sc["unsafe"].update(found)
+            elif isinstance(node, (PushStmt, IndexAssign, FieldAssign)):
+                found = set()
+                names_in(node.value, found)
+                sc["unsafe"].update(found)
+            elif isinstance(node, ForEach):
+                sc["unsafe"].add(node.var)
+            elif isinstance(node, GlobalDecl):
+                sc["unsafe"].update(node.names)
+            for v in vars(node).values() if hasattr(node, "__dict__") else []:
+                if isinstance(v, Node):
+                    walk(v, key)
+                elif isinstance(v, list):
+                    for item in v:
+                        if isinstance(item, Node):
+                            walk(item, key)
+                        elif isinstance(item, tuple):
+                            for sub in item:
+                                if isinstance(sub, Node):
+                                    walk(sub, key)
+                                elif isinstance(sub, list):
+                                    for s2 in sub:
+                                        if isinstance(s2, Node):
+                                            walk(s2, key)
+        for stmt in self.program.body:
+            if isinstance(stmt, FuncDef):
+                sc = scope_of(stmt.name)
+                for pname, _ in stmt.params:
+                    sc["unsafe"].add(pname)
+                for st in stmt.body:
+                    walk(st, stmt.name)
+            else:
+                walk(stmt, "")
+        main_cand = scope_of("")["cand"]
+        if main_cand:
+            for stmt in self.program.body:
+                if isinstance(stmt, FuncDef):
+                    found = set()
+                    for st in stmt.body:
+                        names_in(st, found)
+                    scope_of("")["unsafe"].update(found & main_cand)
+        owned = set()
+        for key, sc in scopes.items():
+            for name in sc["cand"] - sc["unsafe"]:
+                owned.add((key, name))
+        return owned
+
     def gen_function(self, fn: FuncDef):
+        self.cur_fn = fn.name
         self.scope = self.an.local_types[id(fn)]
         self.ret_type = fn.return_type
         self.in_function = True
@@ -6884,7 +7273,8 @@ class CodeGen:
             self.emit("kshana_dbg_pop();", 1)
             self.emit("if (kshana_rt_stack_depth > 0) "
                       "kshana_rt_stack_depth--;", 1)
-        if fn.return_type != "void":
+        if fn.return_type != "void" and not (
+                fn.body and isinstance(fn.body[-1], Return)):
             self.emit(f"return {self.default_expr(fn.return_type)};", 1)
         self.emit("}")
         if self.prof:
@@ -6907,6 +7297,7 @@ class CodeGen:
         self.in_function = False
 
     def gen_main(self):
+        self.cur_fn = ""
         self.scope = self.an.main_types
         self.ret_type = "void"
         self.in_function = False
@@ -6922,6 +7313,8 @@ class CodeGen:
                   "sizeof(kshana_fn_table_data[0]));", 1)
         self.emit('kshana_rt_debug = getenv("KSHANA_DEBUG") ? 1 : 0;', 1)
         self.emit("kshana_guard_install();", 1)
+        if self.release:
+            self.emit("kshana_rt_unchecked = 1;", 1)
         if self.debug:
             self.emit("kshana_rt_debug = 1;", 1)
         if self.cov:
@@ -7211,7 +7604,15 @@ class CodeGen:
                 self.emit(f"ku_{stmt.name} = {fn}(ku_{stmt.name}, {value}, "
                           f"{stmt.line});", indent)
             elif stmt.op == "+=" and tt == "string":
-                self.emit(f"ku_{stmt.name} = kshana_concat(ku_{stmt.name}, {value});", indent)
+                fn = ("kshana_str_append"
+                      if (self.cur_fn, stmt.name) in self.owned_str
+                      else "kshana_concat")
+                self.emit(f"ku_{stmt.name} = {fn}(ku_{stmt.name}, {value});", indent)
+            elif self.chkof and tt in ("int", "bool") and stmt.op in ("+=", "-=", "*="):
+                fn = {"+=": "kshana_add_chk", "-=": "kshana_sub_chk",
+                      "*=": "kshana_mul_chk"}[stmt.op]
+                self.emit(f"ku_{stmt.name} = {fn}(ku_{stmt.name}, {value}, "
+                          f"{stmt.line});", indent)
             elif stmt.op == "+=" and self.an.is_array(tt):
                 self.emit(f"ku_{stmt.name} = kshana_cat_{self.arr_code(tt)}"
                           f"(ku_{stmt.name}, {value});", indent)
@@ -7235,7 +7636,7 @@ class CodeGen:
                 elif t == "float":
                     self.emit(f'printf("%.15g", {code});', indent)
                 elif t == "bool":
-                    self.emit(f'printf("%s", ({code} ? "sach" : "jhooth"));', indent)
+                    self.emit(f'printf("%s", ({code} ? "true" : "false"));', indent)
                 elif t == "string":
                     self.emit(f'printf("%s", {code});', indent)
                 else:
@@ -7520,6 +7921,10 @@ class CodeGen:
                 return f"kshana_idiv({left}, {right}, {expr.line})"
             if expr.op == "%":
                 return f"kshana_imod({left}, {right}, {expr.line})"
+            if self.chkof and lt in ("int", "bool") and expr.op in ("+", "-", "*"):
+                fn = {"+": "kshana_add_chk", "-": "kshana_sub_chk",
+                      "*": "kshana_mul_chk"}[expr.op]
+                return f"{fn}({left}, {right}, {expr.line})"
             return f"({left} {expr.op} {right})"
         raise AssertionError(f"unknown expr {expr!r}")
 
@@ -7594,6 +7999,12 @@ class CodeGen:
             return f"{name}({args[0]})"
         if name in ("sort", "rev"):
             return f"kshana_{name}_{self.arr_code(arg_t[0])}({args[0]})"
+        if name == "sorted":
+            return f"kshana_sorted_{self.arr_code(arg_t[0])}({args[0]})"
+        if name == "sortcmp":
+            return f"kshana_sortcmp_{self.arr_code(arg_t[0])}({args[0]}, kf_{expr.args[1].id})"
+        if name in ("jparse", "jgeth", "jfree"):
+            return f"kshana_{name}({', '.join(args)})"
         if name == "sum":
             return f"kshana_sum_{TYPE_CODE[arg_t[0]][-1]}({args[0]})"
         if name == "pop":
@@ -7751,7 +8162,7 @@ class CodeGen:
             if arg_t[0] == "float":
                 return f"kshana_f2s({args[0]})"
             if arg_t[0] == "bool":
-                return f'({args[0]} ? "sach" : "jhooth")'
+                return f'({args[0]} ? "true" : "false")'
             if self.an.is_composite(arg_t[0]):
                 raise AssertionError("ts(array/map) unsupported")
             return f"kshana_i2s({args[0]})"
@@ -8788,10 +9199,12 @@ def canonical_violations(source: str, filename: str,
 # --------------------------------------------------------------------------
 def compile_to_c(source: str, filename: str, debug: bool = False,
                  fast: bool = False, prof: bool = False,
-                 cov: bool = False) -> str:
+                 cov: bool = False, chkof: bool = False,
+                 release: bool = False) -> str:
     program, analyzer = analyze(source, filename)
     return CodeGen(program, analyzer, debug=debug, fast=fast,
-                   prof=prof, cov=cov).generate()
+                   prof=prof, cov=cov, chkof=chkof,
+                   release=release).generate()
 
 
 def default_cc() -> str:
@@ -8815,7 +9228,9 @@ RUNTIME_MARKER = "/* kshana:runtime-end */"
 CC_FLAGS = ["-O2", "-fwrapv", "-fno-omit-frame-pointer",
             "-fno-optimize-sibling-calls", "-std=c11",
             "-Wall", "-Wextra",
-            "-Wno-unused-variable", "-Wno-unused-but-set-variable"]
+            "-Wno-unused-variable", "-Wno-unused-but-set-variable",
+            "-Wno-unused-function", "-Wno-parentheses-equality",
+            "-Wno-unused-function", "-Wno-parentheses-equality"]
 # --fast (v6.6): drop frame pointers + sibling-call ban (and KS_NOINLINE
 # via CodeGen.fast). Measured fib(35): 73ms default (exact traces) ->
 # 44ms sibling-only -> 24ms fast (= no-trace baseline). Trade-off:
@@ -8823,7 +9238,8 @@ CC_FLAGS = ["-O2", "-fwrapv", "-fno-omit-frame-pointer",
 # recursion becomes constant-stack. Default stays exact for agents.
 CC_FLAGS_FAST = ["-O2", "-fwrapv", "-std=c11",
                  "-Wall", "-Wextra",
-                 "-Wno-unused-variable", "-Wno-unused-but-set-variable"]
+                 "-Wno-unused-variable", "-Wno-unused-but-set-variable",
+            "-Wno-unused-function", "-Wno-parentheses-equality"]
 
 
 def _hashkey(text: str) -> str:
@@ -8855,8 +9271,19 @@ def _runtime_header(runtime: str) -> str:
     """Declarations-only view of the runtime for the user translation unit.
     The runtime template is regular: top-level lines are #include/typedef/
     static globals/static function signatures; bodies are indented."""
-    out, in_comment = [], False
+    out, in_comment, in_inline = [], False, False
     for line in runtime.split("\n"):
+        if in_inline:
+            out.append(line)
+            if line == "}":
+                in_inline = False
+            continue
+        if line.startswith("static inline "):
+            # v6.9: header-inline helpers (kshana_norm) ship their body
+            # to the user TU so indexing inlines there too.
+            out.append(line)
+            in_inline = True
+            continue
         if in_comment:
             if "*/" in line:
                 in_comment = False
@@ -8898,12 +9325,13 @@ def build(source_path: Path, output: Optional[Path] = None,
           keep_c: bool = False, cc: Optional[str] = None,
           use_cache: bool = True, debug: bool = False,
           fast: bool = False, prof: bool = False,
-          cov: bool = False) -> Path:
+          cov: bool = False, chkof: bool = False,
+          release: bool = False) -> Path:
     cc = cc or default_cc()
     flags = CC_FLAGS_FAST if fast else CC_FLAGS
     source = _read_source(source_path)
     c_code = compile_to_c(source, str(source_path), debug=debug, fast=fast,
-                          prof=prof, cov=cov)
+                          prof=prof, cov=cov, chkof=chkof, release=release)
     output = output or source_path.with_suffix("")
     if str(output) == str(source_path):
         output = source_path.with_name(source_path.name + ".out")
@@ -8973,7 +9401,12 @@ LSP_BUILTIN_DOCS = [
     ('pow', 'pow(a,b):f — a raised to b'),
     ('floor', 'floor(x):f — round down'),
     ('ceil', 'ceil(x):f — round up'),
-    ('sort', 'sort(a) — sort ai/af/as/ab in place, returns a'),
+    ('sort', 'sort(a) — sort ai/af/as/ab in place (void); sorted(a) returns a copy'),
+    ('sorted', 'sorted(a):ai/af/as/ab — sorted copy, original unchanged'),
+    ('sortcmp', 'sortcmp(a,cmp) — in-place sort with $cmp(x,y):i, returns a'),
+    ('jparse', 'jparse(json):i — parse+validate once, handle or -1+fe()'),
+    ('jgeth', 'jgeth(h,path):s — lookup in parsed JSON handle'),
+    ('jfree', 'jfree(h):b — release JSON handle'),
     ('rev', 'rev(a) — reverse array in place, returns a'),
     ('sum', 'sum(a) — sum of numeric array'),
     ('pop', 'pop(a) — remove and return last element'),
@@ -10402,6 +10835,10 @@ def main(argv=None) -> int:
                         help="profiling: function calls/time report (stderr)")
     parser.add_argument("--coverage", action="store_true",
                         help="coverage: statement-line hit report (stderr)")
+    parser.add_argument("--check-overflow", action="store_true",
+                        help="int overflow par R113 error (default: wrap)")
+    parser.add_argument("--release", action="store_true",
+                        help="release: --fast + unchecked indexing")
     parser.add_argument("--break", dest="breaks", action="append",
                         default=[], metavar="LINE|FN",
                         help="interactive debugger breakpoint (run/debug)")
@@ -10441,6 +10878,12 @@ def main(argv=None) -> int:
         p.add_argument("--coverage", action="store_true",
                        default=argparse.SUPPRESS,
                        help="coverage report (stderr)")
+        p.add_argument("--check-overflow", action="store_true",
+                       default=argparse.SUPPRESS,
+                       help="int overflow par R113 error")
+        p.add_argument("--release", action="store_true",
+                       default=argparse.SUPPRESS,
+                       help="release: --fast + unchecked indexing")
         p.add_argument("--break", dest="breaks", action="append",
                        default=argparse.SUPPRESS, metavar="LINE|FN",
                        help="debugger breakpoint line/function")
@@ -10508,6 +10951,8 @@ def main(argv=None) -> int:
     if args.command == "prof":
         args.command = "run"
         args.prof = True
+    if getattr(args, "release", False):
+        args.fast = True
     if args.command == "list":
         return pkg_list()
     if args.command == "install":
@@ -10570,7 +11015,9 @@ def main(argv=None) -> int:
                                debug=getattr(args, "debug", False),
                                fast=getattr(args, "fast", False),
                                prof=getattr(args, "prof", False),
-                               cov=getattr(args, "coverage", False)), end="")
+                               cov=getattr(args, "coverage", False),
+                               chkof=getattr(args, "check_overflow", False),
+                               release=getattr(args, "release", False)), end="")
         elif args.command == "build":
             out = build(source_path, Path(args.output) if args.output else None,
                         keep_c=args.keep_c, cc=args.cc,
@@ -10578,7 +11025,9 @@ def main(argv=None) -> int:
                         debug=getattr(args, "debug", False),
                         fast=getattr(args, "fast", False),
                         prof=getattr(args, "prof", False),
-                        cov=getattr(args, "coverage", False))
+                        cov=getattr(args, "coverage", False),
+                               chkof=getattr(args, "check_overflow", False),
+                               release=getattr(args, "release", False))
             if getattr(args, "json", False):
                 print(json.dumps({"ok": True, "binary": str(out)}))
             else:
@@ -10590,7 +11039,9 @@ def main(argv=None) -> int:
                            debug=getattr(args, "debug", False),
                            fast=getattr(args, "fast", False),
                            prof=getattr(args, "prof", False),
-                           cov=getattr(args, "coverage", False))
+                           cov=getattr(args, "coverage", False),
+                               chkof=getattr(args, "check_overflow", False),
+                               release=getattr(args, "release", False))
                 run_env = None
                 if interactive:
                     run_env = dict(os.environ, KSHANA_DBG="1")

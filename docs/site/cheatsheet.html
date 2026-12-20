@@ -9,7 +9,7 @@ table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
 nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
 h1,h2,h3{color:#16213e}
 </style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>KSHANA Cheatsheet (one page)</h1>
-<p>Canonical syntax, v6.8.0 — for AI agents generating KSHANA.</p>
+<p>Canonical syntax, v6.9.0 — for AI agents generating KSHANA.</p>
 <p>Symbols in depth: <a href="symbols.html">SYMBOLS.md</a> · Learn it: <a href="tutorial.html">TUTORIAL.md</a> ·</p>
 <p>Full spec: <code>SPEC.md</code> in the repo (github.com/spidertox/kshana).</p>
 <pre><code class="language-kshana">$fib(n){?n&lt;2{^n}^fib(n-1)+fib(n-2)}t:=0;@i:1..10{t+=fib(i)}!t</code></pre>
@@ -32,7 +32,9 @@ kshana run --break 12 --break fib f.ksh  # debugger with line/function breakpoin
 kshana lsp                           # language server (stdio JSON-RPC)
 kshana --fast run file.ksh           # inline/tail-call; trace approximate, fib35 73-&gt;24ms
 kshana test [file|dir] [--json]      # *_test.ksh/test_*.ksh, $test_*() + assert
-kshana prof file.ksh [--coverage]    # per-function calls+ms (stderr); coverage lines</code></pre>
+kshana prof file.ksh [--coverage]    # per-function calls+ms (stderr); coverage lines
+kshana run --check-overflow f.ksh    # int overflow = catchable R113 (default wraps)
+kshana run --release f.ksh           # --fast + unchecked indexing (OOB = UB)</code></pre>
 <h2>Types &amp; literals</h2>
 <p><code>i</code> int · <code>f</code> float · <code>s</code> string · <code>b</code> bool · <code>v</code> void ·</p>
 <p><code>ai af as ab</code> arrays · <code>aName</code> array of struct. Composite spelling is</p>
@@ -43,7 +45,7 @@ kshana prof file.ksh [--coverage]    # per-function calls+ms (stderr); coverage 
 <p>(<code>aui</code> = array of futures). Generic functions: <code>$id&lt;T&gt;(x:T):T{^x}</code></p>
 <p>(monomorphized per call-site type; type args inferred syntactically</p>
 <p>from literals/annotated vars — annotate the argument if inference fails). Inference is automatic; annotate when needed: <code>x:f:=1.5</code>,</p>
-<p><code>a:ai:=[]</code>, <code>m:mi:={}</code> (empty array/map needs annotation or a later push). <code>true/false</code> print as <code>sach/jhooth</code>. Floats print <code>%.15g</code>.</p>
+<p><code>a:ai:=[]</code>, <code>m:mi:={}</code> (empty array/map needs annotation or a later push). <code>true/false</code> print as <code>true/false</code>. Floats print <code>%.15g</code>.</p>
 <p>Strings: <code>&quot;...&quot;</code>, escapes <code>\n \t \r \\ \&quot; \&#x27; \0</code>, byte-indexed (ASCII ops).</p>
 <h2>Control</h2>
 <pre><code class="language-kshana">?cond{a}:{b}            # if/else        :?cond{} = else-if
@@ -125,6 +127,7 @@ tasks:aTask:=[Task{&quot;a&quot;,true}]   # array of structs
 <tr><th>SQLite</th><th><code>sqlopen(path):i</code> (<code>&quot;:memory:&quot;</code> ok) <code>sqlexec(db,sql):b</code> <code>sqlquery(db,sql):as</code> rows tab-joined <code>sqlclose(db):b</code> <code>sqlerr():s</code> — libsqlite3 via dlopen; no param binding, escape values; pure-KSHANA KV: <code>stdlib/kkv.ksh</code></th></tr>
 <tr><th>Assert/test</th><th><code>assert(cond):b</code> <code>assertm(cond,msg):b</code> — catchable R112; <code>kshana test</code> discovery</th></tr>
 <tr><th>Generics</th><th><code>$id&lt;T&gt;(x:T):T</code> return-context inference (<code>xs:as:=empty()</code>); method <code>$Point.pick&lt;T&gt;(v:T):T</code>; struct <code>%Box&lt;T&gt;{v:T}</code> + <code>$Box&lt;T&gt;.get():T</code>, <code>Box{42}</code>/<code>Box&lt;s&gt;</code>/<code>aBox&lt;i&gt;</code></th></tr>
+<tr><th>Sort/JSON handle</th><th><code>sorted(a)</code> copy (ai/af/as/ab) <code>sortcmp(a,cmp)</code> in-place <code>$cmp(x,y):i</code> returns a; <code>jparse(json):i</code> handle <code>jgeth(h,path):s</code> <code>jfree(h):b</code></th></tr>
 <tr><th>UTF-8</th><th><code>ulen(s):i</code> codepoints (not bytes) <code>uat(s,i):s</code> <code>ucode(s,i):i</code> (-1 OOB) <code>uchr(cp):s</code> <code>uslice(s,lo,hi):s</code> <code>uvalid(s):b</code> — Hindi text counts correctly</th></tr>
 <tr><th>Dry-run</th><th><code>hush(b):b</code> suppress <code>!</code>/<code>out</code>/<code>err</code> + side-effect builtins no-op; returns previous (REPL replay uses it)</th></tr>
 </table>
@@ -157,10 +160,15 @@ n:=kjparse(&quot;{\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&q
 <p>catchable with <code>??{ }:{ }</code> and always carry a <code>&quot;stack&quot;</code> in JSON.</p>
 <p>Warnings: <code>W201</code> unused var · <code>W202</code> unused function · <code>W203</code> missing return ·</p>
 <p><code>W204</code> unreachable · <code>W205</code> shadows global.</p>
-<h2>Honest limitations (v6.8.0)</h2>
+<h2>Honest limitations (v6.9.0)</h2>
 <p>No classes/class inheritance (embedding + interfaces instead) or</p>
 <p>lambdas. Sockets are TCP/text only (POSIX; Windows stubs return -1 +</p>
-<p><code>tcperr()</code>), futures carry int (<code>ui</code>) or string (<code>us</code>) results, single-await;</p>
+<p><code>tcperr()</code>), bool prints <code>true</code>/<code>false</code> (<code>sach</code>/<code>jhooth</code> input still accepted);</p>
+<p>variables may shadow builtin names (call position stays builtin);</p>
+<p>string <code>+=</code> is O(N) only for provably non-aliasing vars (others copy);</p>
+<p>integer overflow wraps unless <code>--check-overflow</code>; <code>--release</code></p>
+<p>indexing is unchecked (OOB undefined). Futures carry int (<code>ui</code>) or</p>
+<p>string (<code>us</code>) results, single-await;</p>
 <p>generics infer type arguments syntactically + expected-type context</p>
 <p>(annotate to help), uninstantiated templates are not type-checked,</p>
 <p>bare <code>Box</code> without <code>&lt;...&gt;</code> is not a complete type. TLS/SQLite load</p>

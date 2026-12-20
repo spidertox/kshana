@@ -57,7 +57,7 @@ const CASES = [
   ["match", "@i:1..3{?=i{1{!\"one\"}2,3{!\"two-three\"}:{!\"other\"}}}",
    "one\ntwo-three\ntwo-three\n"],
   ["json", "j:=\"{\\\"a\\\":[1,2]}\";!js(j),jget(j,\"a.1\"),jkeys(j),jobj([\"x\"],[\"1\"])",
-   "sach 2 [\"a\"] {\"x\":1}\n"],
+   "true 2 [\"a\"] {\"x\":1}\n"],
   ["power-intdiv", "!2**10,-2**2,7/2,7.0/2", "1024 -4 3 3.5\n"],
   ["exit-code", "!\"hi\";^^3", "hi\n", 3],
 ];

@@ -268,4 +268,15 @@ h1,h2,h3{color:#16213e}
 <p>values. <code>assert</code>/<code>assertm</code> + <code>kshana test</code> discovery give agents a</p>
 <p>verify loop inside the language; <code>kshana prof</code>/<code>--coverage</code> report</p>
 <p>calls+inclusive ms and statement-line coverage on stderr. Full</p>
-<p>semantics: SPEC.md section 16.</p></body></html>
+<p>semantics: SPEC.md section 16.</p>
+<h2>v6.9 additions (external-report fixes)</h2>
+<p>Agent-facing summary: bool output is <code>true</code>/<code>false</code> now (parse that;</p>
+<p><code>sach</code>/<code>jhooth</code> still accepted as input). Variables may shadow</p>
+<p>builtin names (<code>mv:=5</code>), call position stays builtin. <code>s += x</code> is</p>
+<p>O(N) total for non-aliasing string vars (builder); keep the var</p>
+<p>unaliased to get it. <code>--check-overflow</code> turns silent wrap into</p>
+<p>catchable R113; <code>--release</code> is fast + unchecked indexing (OOB UB).</p>
+<p><code>sorted(a)</code> copies, <code>sort(a)</code>/<code>sortcmp(a,cmp)</code> mutate; <code>jparse</code></p>
+<p>handle avoids revalidating JSON per lookup; HTTP bodies ride curl</p>
+<p>stdin, not argv. W201 lines are real, <code>_</code> discards. Full semantics:</p>
+<p>SPEC.md section 17.</p></body></html>

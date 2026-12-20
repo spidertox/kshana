@@ -110,7 +110,7 @@ with tempfile.TemporaryDirectory() as td:
         f'!has(hhead("http://127.0.0.1:{port}/"), "200")\n')
     r = run(["run", str(http)])
     server.shutdown()
-    check("http-headers", r.stdout == '{"ok":true}\ncreated\nsach\n'
+    check("http-headers", r.stdout == '{"ok":true}\ncreated\ntrue\n'
           and seen.get("auth") == "Bearer abc"
           and seen.get("post_auth") == "yes"
           and seen.get("body") == "payload",

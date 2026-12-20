@@ -68,9 +68,9 @@ warnhint:as:=[]
 a_uname:as:=[]
 a_ufn:ai:=[]
 a_cname:as:=[]
-bname:as:=["abs","min","max","sqrt","pow","floor","ceil","sort","rev","sum","pop","sp","jn","rd","rdi","rdf","eof","ti","tf","ts","len","push","fr","fw","fa","fx","fe","up","lo","tr","has","rep","pre","suf","map","flt","red","idx","args","err","ord","chr","alp","dig","aln","spc","sys","pid","cwd","env","js","jget","jnum","jarr","jkeys","jesc","jobj","hget","hpost","hcode","now","today","date","clock","rnd","rndi","seed","rxm","rxf","rxr","sh","shc","ls","mkd","rm","cp","mv","isd","base","dir","ext","sin","cos","tan","asin","acos","atan","atan2","log","log10","exp","sinh","cosh","tanh","hypot","sgn","clamp","padl","padr","rpt","rvs","cap","ttl","cnt","fsz","fmtm","apth","home","tmpd","exe","slp","hgeth","hposth","hhead","sha256","md5","b64e","b64d","hex","unhex","uuid","thr","ex","spn","join","nproc","rln","tty","out","mhas","mdel","mkeys","mget","lnew","lock","unlock","ltry","chnew","chsend","chrecv","chsendt","chrecvt","chclose","ok","bad","trace","rdb","chnews","chsends","chrecvs","chsendts","chrecvts","hush","tcplisten","tcpaccept","tcpacceptt","tcpconnect","tcpsend","tcprecv","tcpclose","tcpport","tcperr","ulen","uat","ucode","uchr","uslice","uvalid","fut","await","awaitt","futdone","futall","futrace","futs","awaits","awaitts","futsall","futsrace","assert","assertm","hreq","tlslisten","tlsaccept","tlsacceptt","tlsconnect","tlsconnectv","tlssend","tlsrecv","tlsclose","tlsport","tlserr","sqlopen","sqlexec","sqlquery","sqlclose","sqlerr"]
-bmin:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,1,1,1,1,1,1,1,0,0,1,1,2,2,2,1,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,1,1,2,1,3,3,3,2,1,1,1,2,1,1,1,0,0,0,1,2,3,1,1,1,1,1,1,1,0,1,0,2,1,0,0,0,1,2,2,1,3,0,1,1,1,1,2,1,3,2,1,1,1,0,1,1,2,1,3,2,1,1,1,2,2,2,2,1,1,0,1,2,2,1,3,1,2,1,2,1,1,1,2,1,2,1,1,1,2,4,3,1,2,2,2,2,2,1,1,0,1,2,2,1,0]
-bmax:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,2,1,1,1,1,1,1,0,0,1,1,2,2,2,2,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,1,1,2,1,3,3,3,2,1,1,1,2,1,1,1,0,0,0,1,2,3,1,1,1,1,1,1,1,0,1,0,2,1,0,0,0,1,2,2,1,3,0,1,1,1,1,2,1,3,2,1,1,1,0,1,1,2,1,3,2,1,1,1,2,2,2,2,1,1,0,1,2,2,1,3,1,2,1,2,1,1,1,2,1,2,1,1,1,2,4,3,1,2,2,2,2,2,1,1,0,1,2,2,1,0]
+bname:as:=["abs","min","max","sqrt","pow","floor","ceil","sort","rev","sum","pop","sp","jn","rd","rdi","rdf","eof","ti","tf","ts","len","push","fr","fw","fa","fx","fe","up","lo","tr","has","rep","pre","suf","map","flt","red","idx","args","err","ord","chr","alp","dig","aln","spc","sys","pid","cwd","env","js","jget","jnum","jarr","jkeys","jesc","jobj","hget","hpost","hcode","now","today","date","clock","rnd","rndi","seed","rxm","rxf","rxr","sh","shc","ls","mkd","rm","cp","mv","isd","base","dir","ext","sin","cos","tan","asin","acos","atan","atan2","log","log10","exp","sinh","cosh","tanh","hypot","sgn","clamp","padl","padr","rpt","rvs","cap","ttl","cnt","fsz","fmtm","apth","home","tmpd","exe","slp","hgeth","hposth","hhead","sha256","md5","b64e","b64d","hex","unhex","uuid","thr","ex","spn","join","nproc","rln","tty","out","mhas","mdel","mkeys","mget","lnew","lock","unlock","ltry","chnew","chsend","chrecv","chsendt","chrecvt","chclose","ok","bad","trace","rdb","chnews","chsends","chrecvs","chsendts","chrecvts","hush","tcplisten","tcpaccept","tcpacceptt","tcpconnect","tcpsend","tcprecv","tcpclose","tcpport","tcperr","ulen","uat","ucode","uchr","uslice","uvalid","fut","await","awaitt","futdone","futall","futrace","futs","awaits","awaitts","futsall","futsrace","assert","assertm","hreq","tlslisten","tlsaccept","tlsacceptt","tlsconnect","tlsconnectv","tlssend","tlsrecv","tlsclose","tlsport","tlserr","sqlopen","sqlexec","sqlquery","sqlclose","sqlerr","sorted","sortcmp","jparse","jgeth","jfree"]
+bmin:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,1,1,1,1,1,1,1,0,0,1,1,2,2,2,1,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,1,1,2,1,3,3,3,2,1,1,1,2,1,1,1,0,0,0,1,2,3,1,1,1,1,1,1,1,0,1,0,2,1,0,0,0,1,2,2,1,3,0,1,1,1,1,2,1,3,2,1,1,1,0,1,1,2,1,3,2,1,1,1,2,2,2,2,1,1,0,1,2,2,1,3,1,2,1,2,1,1,1,2,1,2,1,1,1,2,4,3,1,2,2,2,2,2,1,1,0,1,2,2,1,0,1,2,1,2,1]
+bmax:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,2,1,1,1,1,1,1,0,0,1,1,2,2,2,2,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,1,1,2,1,3,3,3,2,1,1,1,2,1,1,1,0,0,0,1,2,3,1,1,1,1,1,1,1,0,1,0,2,1,0,0,0,1,2,2,1,3,0,1,1,1,1,2,1,3,2,1,1,1,0,1,1,2,1,3,2,1,1,1,2,2,2,2,1,1,0,1,2,2,1,3,1,2,1,2,1,1,1,2,1,2,1,1,1,2,4,3,1,2,2,2,2,2,1,1,0,1,2,2,1,0,1,2,1,2,1]
 
 # ---- chhote helpers -------------------------------------------------------
 $a_fail(msg:s,node:i,hint:s){
@@ -439,6 +439,10 @@ k:=0;~k<na{at<<a_typeof(kidat(node,k),fi);k+=1}
 }
 ?a_isin(name,"sqrt pow floor ceil rdf tf jnum clock rnd sin cos tan asin acos atan atan2 log log10 exp sinh cosh tanh hypot"){^"float"}
 ?a_isin(name,"sort rev push err seed slp thr out lock unlock chsend chclose chsends"){^"void"}
+?a_isin(name,"sorted sortcmp"){?na>=1{^at[0]}^"unknown"}
+?name=="jparse"{^"int"}
+?name=="jgeth"{^"string"}
+?name=="jfree"{^"bool"}
 ?name=="mget"{?(na>=1){^a_elem(at[0])}^"unknown"}
 ?name=="mkeys"{?(na>=1)&&a_isimap(at[0]){^"ai"}^"as"}
 ?name=="chrecvt"{^"ai"}
@@ -1232,7 +1236,7 @@ a_fail("builtin '"+name+"' ko "+ts(bmin[bi])+" argument chahiye, "+ts(na)+" diye
 ^
 }
 lim:=na
-?a_isin(name,"map flt red"){lim:=na-1}
+?a_isin(name,"map flt red sortcmp"){lim:=na-1}
 k:=0;?a_isin(name,"spn fut futs"){k:=1}
 ~k<lim{
 a_check_expr(kidat(node,k),fi)
@@ -1258,6 +1262,19 @@ a_need(nk[kidat(node,0)]=="Name",name,"sort/rev sirf variable par chalta hai (in
 }
 ^
 }
+?name=="sorted"{a_need(a_isin(at[0],"ai af as ab"),name,"sorted sirf ai/af/as/ab par chalta hai (struct array nahi)",node);^}
+?name=="sortcmp"{
+a_need(a_isin(at[0],"ai af as"),name,"sortcmp sirf ai/af/as par chalta hai",node);?aerrmsg!=""{^}
+a_need(nk[kidat(node,0)]=="Name",name,"sortcmp sirf variable par chalta hai (in-place)",node);?aerrmsg!=""{^}
+cmpnode:=kidat(node,1)
+a_need(nk[cmpnode]=="Name"&&a_fnidx(nv[cmpnode])>=0,name,"sortcmp(a, cmp) mein cmp ek $function ka naam ho",node);?aerrmsg!=""{^}
+cfi:=a_fnidx(nv[cmpnode]);elem:=a_elem(at[0])
+a_need(a_fpcount[cfi]==2&&a_fptype[a_fpstart[cfi]]==elem&&a_fptype[a_fpstart[cfi]+1]==elem&&fret[cfi]=="int",name,"cmp ko ("+elem+","+elem+")->int hona chahiye",node)
+^
+}
+?name=="jparse"{a_need(at[0]=="string",name,"jparse(string) chahiye",node);^}
+?name=="jgeth"{a_need(at[0]=="int"&&at[1]=="string",name,"jgeth(handle, path) chahiye",node);^}
+?name=="jfree"{a_need(at[0]=="int",name,"jfree(handle) chahiye",node);^}
 ?name=="sum"{a_need(a_isin(at[0],"ai af"),name,"ai/af array chahiye",node);^}
 ?name=="sp"{a_need((at[0]=="string")&&(at[1]=="string"),name,"sp(string, separator) chahiye",node);^}
 ?name=="jn"{a_need((at[0]=="as")&&(at[1]=="string"),name,"jn(as array, separator) chahiye",node);^}
@@ -1840,9 +1857,8 @@ a_fail("field "+ft+" hai, usme "+vt+" nahi daal sakte (struct)",stmt,"");^
 ^
 }
 ?kind=="Assign"{
-?a_isbuiltin(nv[stmt]){
-a_fail("'"+nv[stmt]+"' reserved naam hai (built-in function)",stmt,"");^
-}
+# v6.9: variables may shadow builtins (mv:=5); call position
+# name(...) still resolves to the builtin.
 v:=kidat(stmt,0);t:=a_typeof(v,fi)
 a_check_expr(v,fi);?aerrmsg!=""{^}
 cur:=a_scopetype(fi,nv[stmt])
@@ -2034,7 +2050,7 @@ owner:=a_resolve_method(bt0,nv[node][1:])
 a_cname<<nv[kidat(node,1)]
 }
 }
-?a_isin(nv[node],"map flt red")&&(nkids(node)>0){
+?a_isin(nv[node],"map flt red sortcmp")&&(nkids(node)>0){
 last:=kidat(node,nkids(node)-1)
 ?nk[last]=="Name"{a_cname<<nv[last]}
 }
@@ -2131,7 +2147,32 @@ a_warn_unreach_stmts(stmt,0)
 }
 }
 }
+a_toploop:as:=[]
+$a_collect_toploop(node:i){
+*a_toploop
+?has(" ForRange ForEach "," "+nk[node]+" "){
+?idx(a_toploop,nv[node])<0{a_toploop<<nv[node]}
+}
+c:=nkid[node];~c!=-1{nx:=nnext[c];a_collect_toploop(c);c:=nx}
+}
+$a_find_decl(node:i,name:s):i{
+?has(" Assign ForRange ForEach "," "+nk[node]+" ")&&(nv[node]==name){^node}
+c:=nkid[node]
+~c!=-1{
+nx:=nnext[c]
+found:=a_find_decl(c,name)
+?found>=0{^found}
+c:=nx
+}
+^-1
+}
 $a_warnings(root:i){
+*a_toploop
+a_toploop:=[]
+k0:=0;~k0<nkids(root){
+stmt0:=kidat(root,k0);k0+=1
+?nk[stmt0]!="FuncDef"{a_collect_toploop(stmt0)}
+}
 k:=0;~k<nkids(root){
 stmt:=kidat(root,k);k+=1
 ?nk[stmt]=="FuncDef"{
@@ -2150,7 +2191,7 @@ a_warn("W202","function '"+fnames[fi]+"' kabhi call nahi hua",stmt,"")
 i:=0;~i<a_fpcount[fi]{
 pn:=a_fpname[a_fpstart[fi]+i]
 ?(pn=="self")&&has(fnames[fi],"."){i+=1;~~}
-?a_isused(fi,pn)==false{
+?(pn!="_")&&(a_isused(fi,pn)==false){
 a_warn("W201","parameter '"+pn+"' use nahi hua",stmt,"")
 }
 i+=1
@@ -2158,10 +2199,10 @@ i+=1
 i:=0;~i<|a_lname|{
 ?a_lfn[i]==fi{
 vn:=a_lname[i]
-?(a_isparam(fi,vn)==false)&&(a_isused(fi,vn)==false){
+?(vn!="_")&&(a_isparam(fi,vn)==false)&&(a_isused(fi,vn)==false){
 a_warn("W201","variable '"+vn+"' use nahi hua",stmt,"")
 }
-?(a_gidx(vn)>=0)&&(a_isparam(fi,vn)==false){
+?(a_gidx(vn)>=0)&&(idx(a_toploop,vn)<0)&&(a_isparam(fi,vn)==false){
 a_warn("W205","local '"+vn+"' global ko shadow karta hai",stmt,"")
 }
 }
@@ -2179,12 +2220,9 @@ a_warn_unreach_stmts(stmt,-1)
 gi:=0;~gi<|gname|{
 read:=false
 @u:a_uname{?u==gname[gi]{read:=true}}
-?read==false{
-node:=root
-k:=0;~k<nkids(root){
-stmt:=kidat(root,k)
-?(nk[stmt]=="Assign")&&(nv[stmt]==gname[gi]){node:=stmt;k:=nkids(root)}:{k+=1}
-}
+?(read==false)&&(gname[gi]!="_"){
+node:=a_find_decl(root,gname[gi])
+?node<0{node:=root}
 a_warn("W201","variable '"+gname[gi]+"' use nahi hua",node,"")
 }
 gi+=1

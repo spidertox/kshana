@@ -62,9 +62,9 @@ for label, cmd in COMPILERS:
     # --- memory safety regressions (found by ASan/fuzz) ---
     r = run_src(cmd, '!hex("")=="",hex("ab"),unhex("")==""\n')
     check(f"{label} hex empty terminator",
-          r.returncode == 0 and r.stdout == "sach 6162 sach\n", r.stdout + r.stderr)
+          r.returncode == 0 and r.stdout == "true 6162 true\n", r.stdout + r.stderr)
     r = run_src(cmd, '!b64d("aGVsbG8"),b64e(""),b64d("")==""\n')
-    check(f"{label} b64 edges", r.stdout == "hello  sach\n", r.stdout)
+    check(f"{label} b64 edges", r.stdout == "hello  true\n", r.stdout)
     # rpt multiplication overflow used to heap-overflow (ASan); now R102
     r = run_src(cmd, '!|rpt("abcd",4611686018427387904)|\n')
     check(f"{label} rpt overflow R102 not crash",
@@ -77,7 +77,7 @@ for label, cmd in COMPILERS:
     r = run_src(cmd, '!abs(-9223372036854775807-1)\n!ti("99999999999999999999999")\n'
                      '!chr(0)=="",chr(256)==""\n')
     check(f"{label} int edges",
-          r.stdout == "-9223372036854775808\n9223372036854775807\nsach sach\n",
+          r.stdout == "-9223372036854775808\n9223372036854775807\ntrue true\n",
           r.stdout)
 
     # --- numeric literal range (E105) ---
@@ -88,7 +88,7 @@ for label, cmd in COMPILERS:
         check(f"{label} literal range {src.strip()}",
               r.returncode == 1 and needle in r.stderr, r.stderr[:160])
     r = run_src(cmd, "!9223372036854775807\n!1e308>0.0\n")
-    check(f"{label} literal max ok", r.stdout == "9223372036854775807\nsach\n",
+    check(f"{label} literal max ok", r.stdout == "9223372036854775807\ntrue\n",
           r.stdout + r.stderr)
 
     # --- nesting depth limit (E105), no segfault/hang ---
@@ -128,7 +128,7 @@ for label, cmd in COMPILERS:
         secret.write_text("SECRET\n")
         r = run_src(cmd, f'!hget("file://{secret}")==""\n!fe()!=""\n')
         check(f"{label} hget file:// blocked",
-              r.stdout == "sach\nsach\n", r.stdout + r.stderr)
+              r.stdout == "true\ntrue\n", r.stdout + r.stderr)
         pwn = Path(td) / "pwn"
         r = run_src(cmd, f"!hget(\"x';touch {pwn};echo '\")\n")
         check(f"{label} hget shell injection blocked", not pwn.exists())
@@ -193,7 +193,7 @@ for label, cmd in COMPILERS:
     r = run_src(cmd, f'h:as:=["X-Test: a\\r\\nInjected: b"]\n'
                      f'!hgeth("http://127.0.0.1:{port}/",h)==""\n!fe()\n')
     check(f"{label} header CRLF rejected",
-          r.stdout == "sach\ninvalid header (CR/LF)\n", r.stdout + r.stderr)
+          r.stdout == "true\ninvalid header (CR/LF)\n", r.stdout + r.stderr)
 server.shutdown()
 
 print(f"\n{passed}/{passed + failed} v6.4 tests pass")

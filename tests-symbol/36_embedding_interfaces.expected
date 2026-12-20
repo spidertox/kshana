@@ -14,6 +14,6 @@ rect:10
 circle:3
 square:9
 22
-Square{side=4} sach
+Square{side=4} true
 nil
 2

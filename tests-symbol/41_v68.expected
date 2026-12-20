@@ -5,10 +5,10 @@
 z z
 2 1
 x 9 3
-["1", "body:x"] jhooth
+["1", "body:x"] false
 ["body:a", "body:b"]
 ek do nahi
-sach sach sach
+true true true
 ["1	namaste", "2	duniya"]
-jhooth sach
-sach sach
+false true
+true true

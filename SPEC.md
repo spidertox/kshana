@@ -1,4 +1,4 @@
-# Kshana Language Specification v6.8
+# Kshana Language Specification v6.9
 
 **KSHANA is a programming language designed exclusively for AI coding agents.**
 Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):
@@ -157,7 +157,7 @@ atom        = NUMBER | STRING | "sach" | "jhooth"
 ### Print
 - `bolo` prints values space-separated with a trailing newline. A bare
   `bolo` prints an empty line.
-- `bool` prints as `sach`/`jhooth`. `float` uses `%.15g`.
+- `bool` prints as `true`/`false` (v6.9; was `sach`/`jhooth`). `float` uses `%.15g`.
 
 ## 4. Compilation model
 
@@ -916,3 +916,34 @@ C/KSHANA runtime boundary: `docs/RUNTIME-KSHANA.md` and
   `--coverage` reports statement-line coverage
   `coverage: hit/total lines (pct%)` + up to 50 uncovered lines
   (lines >99999 ignored; not branch coverage).
+
+## 17. v6.9 additions — external-report fixes
+
+- Bool values print as `true`/`false` everywhere (print, `ts`,
+  arrays/maps, debugger); `sach`/`jhooth` remain accepted input
+  literals (legacy syntax).
+- Variables and parameters may shadow builtin names (`mv:=5`);
+  call position `name(...)` still resolves to the builtin, and
+  `$function` definitions may not reuse builtin names (E205).
+- String `s += x` uses a capacity-doubling builder when `s`
+  provably never aliases (no copy in/out, return, container store,
+  non-read-only call argument, parameter, loop variable, or
+  cross-function reference); otherwise copy semantics as before.
+  Array backing buffers are malloc/realloc/free on growth; other
+  allocations remain arena-freed at exit.
+- `--check-overflow`: int `+`/`-`/`*` and `+=`/`-=`/`*=` raise
+  catchable `R113` on overflow (default wraps, `-fwrapv`).
+  `--release`: `--fast` plus unchecked indexing (negative index
+  adjusts; out-of-bounds is undefined behaviour). Default bounds
+  check is an inline unsigned comparison.
+- `sorted(a)` returns a sorted copy (ai/af/as/ab); `sortcmp(a,cmp)`
+  sorts ai/af/as in place with `$cmp(x,y):i` and returns `a`
+  (`sort(a)` remains in-place void).
+- `jparse(json):i` validates once and returns a handle (-1 + `fe()`
+  on invalid), `jgeth(h,path):s` looks up, `jfree(h):b` releases.
+  HTTP request bodies are passed to curl on stdin
+  (`--data-binary @-`), not argv.
+- W201 reports the declaration line (including loop variables);
+  `_` is a discard variable that never warns; top-level loop
+  counters do not trigger W205. Build/run temp files are always
+  cleaned up (binary cache excluded).

@@ -75,7 +75,7 @@ def lsp_suite(label, cmd, td):
               caps["hoverProvider"] and caps["documentSymbolProvider"]
               and caps["documentFormattingProvider"]
               and caps["textDocumentSync"] == 2
-              and init["result"]["serverInfo"]["version"] == "6.8.0",
+              and init["result"]["serverInfo"]["version"] == "6.9.0",
               json.dumps(init)[:300])
         lsp.send({"jsonrpc": "2.0", "method": "initialized", "params": {}})
         lsp.send({"jsonrpc": "2.0", "method": "textDocument/didOpen",
@@ -261,14 +261,14 @@ def platform_suite(label, cmd, td):
         r = subprocess.run([str(exe)], capture_output=True, text=True,
                            timeout=60)
         check(f"{label}-platform-exe-runs",
-              r.stdout.strip() == "sach sach sach sach",
+              r.stdout.strip() == "true true true true",
               r.stdout + r.stderr)
     # clang build (macOS compiler family; simulated, not a Mac)
     if shutil.which("clang"):
         r = run(cmd, ["run", "--cc", "clang", str(f)])
         check(f"{label}-platform-clang-build",
               r.returncode == 0
-              and r.stdout.strip() == "sach sach sach sach",
+              and r.stdout.strip() == "true true true true",
               r.stdout + r.stderr)
     else:
         print(f"SKIP {label}-platform-clang-build (no clang)")

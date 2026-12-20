@@ -69,7 +69,7 @@ class Lsp:
 
 def suite(label, cmd, td):
     r = run(cmd, ["--version"])
-    check(f"{label} version 6.8.0", "6.8.0" in r.stdout, r.stdout + r.stderr)
+    check(f"{label} version 6.9.0", "6.9.0" in r.stdout, r.stdout + r.stderr)
 
     # int-key maps
     r = prog(cmd, td, "im.ksh",
@@ -93,7 +93,7 @@ def suite(label, cmd, td):
              'h:=spn(w,0)\n!chrecvs(ch),join(h)\n'
              '!chsendts(ch,"x",20),fe()\n')
     check(f"{label} string channel rendezvous",
-          r.stdout.startswith("ping 0\njhooth"), r.stdout + r.stderr)
+          r.stdout.startswith("ping 0\nfalse"), r.stdout + r.stderr)
     r = prog(cmd, td, "ch2.ksh",
              'ch:=chnew(1)\n??{chsends(ch,"x")}:{!ex()}\n'
              'cs:=chnews(1)\n??{chsend(cs,1)}:{!ex()}\n')
@@ -106,7 +106,7 @@ def suite(label, cmd, td):
              f'hush(true)\n!"no"\nerr("no")\nout("no")\n'
              f'!fw("{side}","x"),sys("true")\n!hush(false)\n!"yes"\n')
     check(f"{label} hush suppresses + no side effects",
-          r.stdout == "sach\nyes\n" and r.stderr == ""
+          r.stdout == "true\nyes\n" and r.stderr == ""
           and not side.exists(), r.stdout + r.stderr)
 
     # REPL: side effects / output do not repeat
@@ -115,7 +115,7 @@ def suite(label, cmd, td):
            f'err("oops")\n!x*2\n:q\n')
     r = run(cmd, ["repl"], inp=inp, cwd=td)
     check(f"{label} repl no-repeat",
-          r.stdout == "5\nsach\nB\n10\n" and r.stderr.count("oops") == 1
+          r.stdout == "5\ntrue\nB\n10\n" and r.stderr.count("oops") == 1
           and repl_file.read_text() == "B",
           repr(r.stdout) + repr(r.stderr))
 

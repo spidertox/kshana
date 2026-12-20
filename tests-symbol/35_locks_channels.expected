@@ -6,6 +6,6 @@ receive on closed channel
 channel send timed out
 deadlock: lock already held by this thread
 unlock of a lock not held by this thread
-sach
+true
 send on closed channel
-jhooth send on closed channel
+false send on closed channel

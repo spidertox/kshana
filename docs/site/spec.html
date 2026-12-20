@@ -8,7 +8,7 @@ overflow-x:auto} pre code{background:none;color:inherit;padding:0}
 table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
 nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
 h1,h2,h3{color:#16213e}
-</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Kshana Language Specification v6.8</h1>
+</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Kshana Language Specification v6.9</h1>
 <p><strong>KSHANA is a programming language designed exclusively for AI coding agents.</strong></p>
 <p>Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):</p>
 <p><code>$</code> function, <code>^</code> return, <code>?</code>/<code>:</code> if/else, <code>@i:a..b[;step]</code> for-range,</p>
@@ -182,7 +182,7 @@ atom        = NUMBER | STRING | &quot;sach&quot; | &quot;jhooth&quot;
 </ul>
 <p>  <code>bolo</code> prints an empty line.</p>
 <ul>
-<li><code>bool</code> prints as <code>sach</code>/<code>jhooth</code>. <code>float</code> uses <code>%.15g</code>.</li>
+<li><code>bool</code> prints as <code>true</code>/<code>false</code> (v6.9; was <code>sach</code>/<code>jhooth</code>). <code>float</code> uses <code>%.15g</code>.</li>
 </ul>
 <h2>4. Compilation model</h2>
 <p>KSHANA source -&gt; AST -&gt; C11 source -&gt; <code>gcc -O2</code> -&gt; native binary. Every</p>
@@ -858,4 +858,47 @@ kshana remove repo</code></pre>
 <p>  stderr at exit, <code>main</code> included; <code>exit()</code> may omit main total.</p>
 <p>  <code>--coverage</code> reports statement-line coverage</p>
 <p>  <code>coverage: hit/total lines (pct%)</code> + up to 50 uncovered lines</p>
-<p>  (lines &gt;99999 ignored; not branch coverage).</p></body></html>
+<p>  (lines &gt;99999 ignored; not branch coverage).</p>
+<h2>17. v6.9 additions — external-report fixes</h2>
+<ul>
+<li>Bool values print as <code>true</code>/<code>false</code> everywhere (print, <code>ts</code>,</li>
+</ul>
+<p>  arrays/maps, debugger); <code>sach</code>/<code>jhooth</code> remain accepted input</p>
+<p>  literals (legacy syntax).</p>
+<ul>
+<li>Variables and parameters may shadow builtin names (<code>mv:=5</code>);</li>
+</ul>
+<p>  call position <code>name(...)</code> still resolves to the builtin, and</p>
+<p>  <code>$function</code> definitions may not reuse builtin names (E205).</p>
+<ul>
+<li>String <code>s += x</code> uses a capacity-doubling builder when <code>s</code></li>
+</ul>
+<p>  provably never aliases (no copy in/out, return, container store,</p>
+<p>  non-read-only call argument, parameter, loop variable, or</p>
+<p>  cross-function reference); otherwise copy semantics as before.</p>
+<p>  Array backing buffers are malloc/realloc/free on growth; other</p>
+<p>  allocations remain arena-freed at exit.</p>
+<ul>
+<li><code>--check-overflow</code>: int <code>+</code>/<code>-</code>/<code><em></code> and <code>+=</code>/<code>-=</code>/<code></em>=</code> raise</li>
+</ul>
+<p>  catchable <code>R113</code> on overflow (default wraps, <code>-fwrapv</code>).</p>
+<p>  <code>--release</code>: <code>--fast</code> plus unchecked indexing (negative index</p>
+<p>  adjusts; out-of-bounds is undefined behaviour). Default bounds</p>
+<p>  check is an inline unsigned comparison.</p>
+<ul>
+<li><code>sorted(a)</code> returns a sorted copy (ai/af/as/ab); <code>sortcmp(a,cmp)</code></li>
+</ul>
+<p>  sorts ai/af/as in place with <code>$cmp(x,y):i</code> and returns <code>a</code></p>
+<p>  (<code>sort(a)</code> remains in-place void).</p>
+<ul>
+<li><code>jparse(json):i</code> validates once and returns a handle (-1 + <code>fe()</code></li>
+</ul>
+<p>  on invalid), <code>jgeth(h,path):s</code> looks up, <code>jfree(h):b</code> releases.</p>
+<p>  HTTP request bodies are passed to curl on stdin</p>
+<p>  (<code>--data-binary @-</code>), not argv.</p>
+<ul>
+<li>W201 reports the declaration line (including loop variables);</li>
+</ul>
+<p>  <code>_</code> is a discard variable that never warns; top-level loop</p>
+<p>  counters do not trigger W205. Build/run temp files are always</p>
+<p>  cleaned up (binary cache excluded).</p></body></html>

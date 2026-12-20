@@ -47,13 +47,12 @@ done
 > The `(blank line ...)` line above is an annotation, not output. Every
 > other output block in this tutorial is byte-exact.
 
-## 2. Types — `i f s b`, inferred, bool prints `sach`/`jhooth`
+## 2. Types — `i f s b`, inferred, bool prints `true`/`false`
 
 Types are one letter: `i` int, `f` float, `s` string, `b` bool, `v` void.
 They are inferred from first assignment; annotate with `x:f:=1.5` to force.
 Int `/` truncates, `%` is int-only, string `+` needs strings on both sides
-(convert numbers with `ts()`), and bools print as `sach` (true) /
-`jhooth` (false) — remember this when reading output.
+(convert numbers with `ts()`), and bools print as `true`/`false` (legacy input `true`/`false` still works).
 
 ```kshana
 x:=7;y:=2
@@ -68,9 +67,9 @@ b:=x>y
 ```text
 3 1 -3
 3.5 3.14
-sach sach jhooth
+true true false
 n=7
-43 3 sach
+43 3 true
 ```
 
 ## 3. Branch — `?cond{}:{}` and else-if `:?`
@@ -90,7 +89,7 @@ done:=false
 
 ```text
 A pass fail
-sach
+true
 ```
 
 ## 4. Loop — `@i:1..10{}`, `~cond{}`, `!!` break, `~~` continue
@@ -225,7 +224,7 @@ w:=sp(s," ")
 h agent 11
 ["hello", "agent"] hello-agent
 KSHANA ai x
-sach sach sach a+b+c
+true true true a+b+c
 ```
 
 ## 8. Structs — `%Name{f:i}`, `Name{v}`, `p.f`
@@ -248,7 +247,7 @@ p.x+=10
 
 ```text
 Rect{origin=Point{x=1, y=2}, w=3, h=4, tags=["a", "b"]} 12 1
-Point{x=11, y=2} sach Point{x=1, y=2}
+Point{x=11, y=2} true Point{x=1, y=2}
 ```
 
 ## 9. Match and higher-order ops — `?=x{}`, `map/flt/red`
@@ -306,11 +305,11 @@ the last I/O error message. Branch on the value. `err(s)` writes to stderr,
 ```
 
 ```text
-sach
+true
 line1
 line2
-sach 3
-sach sach
+true 3
+true true
 ```
 
 ## 12. Agent stdlib — JSON, regex, shell, paths, time
@@ -334,13 +333,13 @@ seed(42);!rndi(1,100),rndi(1,100)
 ```
 
 ```text
-sach done 42 ["model", "choices", "usage"]
-{"status":"ok","tokens":42} sach
+true done 42 ["model", "choices", "usage"]
+{"status":"ok","tokens":42} true
 123 a#b#
 agent-ready 3
-c.txt /a/b txt sach
+c.txt /a/b txt true
 13 54
-sach
+true
 ```
 
 HTTP is a client only (via `curl`, 30s timeout, no custom headers/auth):
@@ -445,7 +444,7 @@ s:=0
 
 ```text
 [[1, 9], [3, 4, 6], [5]] 3 [1, 9]
-28 sach
+28 true
 ```
 
 **Maps.** String keys, recursive value type: `mi`, `ms`, `mai`, `mPoint`,
@@ -468,11 +467,11 @@ h["a"]<<9
 ```
 
 ```text
-{"x": 11, "y": 2, "z": 3} 3 sach 42
-sach ["x", "z"]
+{"x": 11, "y": 2, "z": 3} 3 true 42
+true ["x", "z"]
 x 11
 z 3
-{"a": [1, 2, 9]} sach
+{"a": [1, 2, 9]} true
 ```
 
 **Threads, locks, channels.** `spn(f,arg)` runs `$f(i):i` on a real
@@ -550,7 +549,7 @@ trace.
 1. **One spelling**: canonical sigils only; run `check --canonical`.
 2. **Reserved names**: builtin names (`up`, `pid`, `ts`, `dir`, `in`, …)
    cannot be variables — use `isup`, `srvpid`, `inp`.
-3. **Bool output is `sach`/`jhooth`** — parse that, not `true/false`.
+3. **Bool output is `true`/`false`** (v6.9; older output was `true`/`false`).
 4. **String + number is an error** — `ts(n)` first.
 5. **`sort`/`rev` need a variable**, not a literal: `a:=[3,1];sort(a)`.
 6. **Empty array/map needs a type**: `a:ai:=[]`, `m:mi:={}`.

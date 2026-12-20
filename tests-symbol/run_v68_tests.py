@@ -80,12 +80,12 @@ def suite(label, cmd, td):
              "!futsrace(rs)\n")
     check(f"{label} string futures",
           r.stdout.strip().splitlines()
-          == ['jhooth ["0", ""] body:x', '["body:a", "body:b"]',
+          == ['false ["0", ""] body:x', '["body:a", "body:b"]',
               "body:fast"], r.stdout + r.stderr)
     r = prog(cmd, td, "f2.ksh", "$w(u:s):s{^u}\nf:=futs(w,\"a\")\n"
              "!awaits(f),awaits(f)==\"\"\n")
     check(f"{label} string future single-await",
-          r.stdout.strip() == "a sach", r.stdout + r.stderr)
+          r.stdout.strip() == "a true", r.stdout + r.stderr)
     # --- assert ---
     r = prog(cmd, td, "a.ksh",
              "assert(1<2)\n??{assertm(1==2,\"ek do nahi\")}:{!ex()}\n")
@@ -106,8 +106,8 @@ def suite(label, cmd, td):
     else:
         check(f"{label} sqlite memory",
               r.stdout.strip().splitlines()
-              == ["sach sach sach", '["1\tx", "2\t"]',
-                  "jhooth sach sach"], r.stdout + r.stderr)
+              == ["true true true", '["1\tx", "2\t"]',
+                  "false true true"], r.stdout + r.stderr)
         dbfile = str(Path(td) / f"t-{label}.db")
         r = prog(cmd, td, "sql2.ksh",
                  f"db:=sqlopen(\"{dbfile}\")\n"
@@ -127,7 +127,7 @@ def suite(label, cmd, td):
         '!kvget(m2,"naam","?"),kvget(m2,"missing","default"),kvdel(m2,"lang"),|m2|\n')
     r = run(cmd, ["run", str(kv)], cwd=td)
     check(f"{label} kv stdlib",
-          r.stdout.strip().splitlines() == ["sach", "krishna default sach 1"],
+          r.stdout.strip().splitlines() == ["true", "krishna default true 1"],
           r.stdout + r.stderr)
     # --- hreq against a local TCP server future ---
     r = prog(cmd, td, "hreq.ksh",
@@ -142,7 +142,7 @@ def suite(label, cmd, td):
              "has(body,\"payload\")\n"
              "!await(sf),tcpclose(srv)\n")
     check(f"{label} hreq method+headers",
-          r.stdout.strip().splitlines() == ["sach sach sach", "1 sach"],
+          r.stdout.strip().splitlines() == ["true true true", "1 true"],
           r.stdout + r.stderr)
     # --- TLS server+client (self-signed) ---
     if shutil.which("openssl"):
@@ -168,8 +168,8 @@ def suite(label, cmd, td):
         else:
             check(f"{label} tls echo",
                   r.stdout.strip().splitlines()
-                  == ["sach sach", "echo:namaste", "sach sach",
-                      "sach sach"], r.stdout + r.stderr)
+                  == ["true true", "echo:namaste", "true true",
+                      "true true"], r.stdout + r.stderr)
     else:
         print(f"SKIP {label} tls (openssl missing)")
     # --- test framework discovery ---

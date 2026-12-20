@@ -41,12 +41,11 @@ answer 42
 done</code></pre>
 <p>&gt; The <code>(blank line ...)</code> line above is an annotation, not output. Every</p>
 <p>&gt; other output block in this tutorial is byte-exact.</p>
-<h2>2. Types — <code>i f s b</code>, inferred, bool prints <code>sach</code>/<code>jhooth</code></h2>
+<h2>2. Types — <code>i f s b</code>, inferred, bool prints <code>true</code>/<code>false</code></h2>
 <p>Types are one letter: <code>i</code> int, <code>f</code> float, <code>s</code> string, <code>b</code> bool, <code>v</code> void.</p>
 <p>They are inferred from first assignment; annotate with <code>x:f:=1.5</code> to force.</p>
 <p>Int <code>/</code> truncates, <code>%</code> is int-only, string <code>+</code> needs strings on both sides</p>
-<p>(convert numbers with <code>ts()</code>), and bools print as <code>sach</code> (true) /</p>
-<p><code>jhooth</code> (false) — remember this when reading output.</p>
+<p>(convert numbers with <code>ts()</code>), and bools print as <code>true</code>/<code>false</code> (legacy input <code>true</code>/<code>false</code> still works).</p>
 <pre><code class="language-kshana">x:=7;y:=2
 !x/y,x%y,-x/y
 !7.0/2,3.14
@@ -56,9 +55,9 @@ b:=x&gt;y
 !ti(&quot;42&quot;)+1,tf(3),ts(true)</code></pre>
 <pre><code class="language-text">3 1 -3
 3.5 3.14
-sach sach jhooth
+true true false
 n=7
-43 3 sach</code></pre>
+43 3 true</code></pre>
 <h2>3. Branch — <code>?cond{}:{}</code> and else-if <code>:?</code></h2>
 <p><code>?</code> is if, <code>:</code> after a block is else, <code>:?</code> chains else-if. Inside an</p>
 <p>expression <code>!</code> means NOT, so printing a negation needs parentheses:</p>
@@ -70,7 +69,7 @@ n=7
 done:=false
 !(!done)</code></pre>
 <pre><code class="language-text">A pass fail
-sach</code></pre>
+true</code></pre>
 <h2>4. Loop — <code>@i:1..10{}</code>, <code>~cond{}</code>, <code>!!</code> break, <code>~~</code> continue</h2>
 <p><code>@i:a..b{}</code> is an inclusive range (both ends run), <code>@i:a..b;step{}</code> sets a</p>
 <p>step, and literal reverse bounds count down. <code>~</code> is while. <code>!!</code> breaks,</p>
@@ -159,7 +158,7 @@ w:=sp(s,&quot; &quot;)
 <pre><code class="language-text">h agent 11
 [&quot;hello&quot;, &quot;agent&quot;] hello-agent
 KSHANA ai x
-sach sach sach a+b+c</code></pre>
+true true true a+b+c</code></pre>
 <h2>8. Structs — <code>%Name{f:i}</code>, <code>Name{v}</code>, <code>p.f</code></h2>
 <p>Structs are plain records: define with <code>%</code>, construct positionally with the</p>
 <p>Capital name, access fields with <code>.</code>. They are value types (copied on</p>
@@ -174,7 +173,7 @@ p:=r.origin
 p.x+=10
 !p,p==Point{11,2},r.origin</code></pre>
 <pre><code class="language-text">Rect{origin=Point{x=1, y=2}, w=3, h=4, tags=[&quot;a&quot;, &quot;b&quot;]} 12 1
-Point{x=11, y=2} sach Point{x=1, y=2}</code></pre>
+Point{x=11, y=2} true Point{x=1, y=2}</code></pre>
 <h2>9. Match and higher-order ops — <code>?=x{}</code>, <code>map/flt/red</code></h2>
 <p><code>?=x{...}</code> matches literal patterns (int/float/string/bool, comma lists,</p>
 <p><code>:{}</code> default); the subject is evaluated once. <code>map/flt/red</code> take a</p>
@@ -208,11 +207,11 @@ a:af:=[];~!eof(){a&lt;&lt;rdf()}sort(a);!a,sum(a)/|a|,a[0],a[-1]</code></pre>
 !fr(&quot;/tmp/kshana_tutorial.txt&quot;)
 !fa(&quot;/tmp/kshana_tutorial.txt&quot;,&quot;\nline3&quot;),|sp(fr(&quot;/tmp/kshana_tutorial.txt&quot;),&quot;\n&quot;)|
 !fr(&quot;/tmp/kshana_no_such_file.txt&quot;)==&quot;&quot;,fe()!=&quot;&quot;</code></pre>
-<pre><code class="language-text">sach
+<pre><code class="language-text">true
 line1
 line2
-sach 3
-sach sach</code></pre>
+true 3
+true true</code></pre>
 <h2>12. Agent stdlib — JSON, regex, shell, paths, time</h2>
 <p>This is where KSHANA earns its keep for agents. JSON uses dotted paths</p>
 <p>(<code>jget(j,&quot;choices.0.text&quot;)</code>); <code>jobj</code> embeds values that are already valid</p>
@@ -228,13 +227,13 @@ outj:=jobj([&quot;status&quot;,&quot;tokens&quot;],[&quot;ok&quot;,&quot;42&quot
 !base(&quot;/a/b/c.txt&quot;),dir(&quot;/a/b/c.txt&quot;),ext(&quot;c.txt&quot;),isd(&quot;/tmp&quot;)
 seed(42);!rndi(1,100),rndi(1,100)
 !rxm(today(),&quot;^[0-9]{4}-[0-9]{2}-[0-9]{2}$&quot;)</code></pre>
-<pre><code class="language-text">sach done 42 [&quot;model&quot;, &quot;choices&quot;, &quot;usage&quot;]
-{&quot;status&quot;:&quot;ok&quot;,&quot;tokens&quot;:42} sach
+<pre><code class="language-text">true done 42 [&quot;model&quot;, &quot;choices&quot;, &quot;usage&quot;]
+{&quot;status&quot;:&quot;ok&quot;,&quot;tokens&quot;:42} true
 123 a#b#
 agent-ready 3
-c.txt /a/b txt sach
+c.txt /a/b txt true
 13 54
-sach</code></pre>
+true</code></pre>
 <p>HTTP is a client only (via <code>curl</code>, 30s timeout, no custom headers/auth):</p>
 <p><code>hget(url)</code>, <code>hpost(url,jsonBody)</code>, <code>hcode(url)</code>. 4xx/5xx still return the</p>
 <p>body with <code>fe()==&quot;&quot;</code>, so check <code>hcode</code> when status matters. There is no</p>
@@ -302,7 +301,7 @@ s:=0
 @row:a{@v:row{s+=v}}
 !s,a==[[1,9],[3,4,6],[5]]</code></pre>
 <pre><code class="language-text">[[1, 9], [3, 4, 6], [5]] 3 [1, 9]
-28 sach</code></pre>
+28 true</code></pre>
 <p><strong>Maps.</strong> String keys, recursive value type: <code>mi</code>, <code>ms</code>, <code>mai</code>, <code>mPoint</code>,</p>
 <p><code>mmi</code>. Literal <code>{&quot;k&quot;:1}</code>, index/assign <code>m[&quot;k&quot;]</code>, <code>|m|</code> length, <code>@k:m{}</code></p>
 <p>iterates keys in insertion order, <code>+</code> merges (right wins), <code>==</code> compares</p>
@@ -318,11 +317,11 @@ m[&quot;x&quot;]+=10
 h:={&quot;a&quot;:[1,2]}
 h[&quot;a&quot;]&lt;&lt;9
 !h,m=={&quot;z&quot;:3,&quot;x&quot;:11}</code></pre>
-<pre><code class="language-text">{&quot;x&quot;: 11, &quot;y&quot;: 2, &quot;z&quot;: 3} 3 sach 42
-sach [&quot;x&quot;, &quot;z&quot;]
+<pre><code class="language-text">{&quot;x&quot;: 11, &quot;y&quot;: 2, &quot;z&quot;: 3} 3 true 42
+true [&quot;x&quot;, &quot;z&quot;]
 x 11
 z 3
-{&quot;a&quot;: [1, 2, 9]} sach</code></pre>
+{&quot;a&quot;: [1, 2, 9]} true</code></pre>
 <p><strong>Threads, locks, channels.</strong> <code>spn(f,arg)</code> runs <code>$f(i):i</code> on a real</p>
 <p>pthread, <code>join(h)</code> waits. Shared state needs a lock: <code>lk:=lnew()</code>,</p>
 <p><code>lock(lk)</code>/<code>unlock(lk)</code>, <code>ltry(lk):b</code> non-blocking. Locks are</p>
@@ -386,7 +385,7 @@ receive on closed channel
 <p>1. <strong>One spelling</strong>: canonical sigils only; run <code>check --canonical</code>.</p>
 <p>2. <strong>Reserved names</strong>: builtin names (<code>up</code>, <code>pid</code>, <code>ts</code>, <code>dir</code>, <code>in</code>, …)</p>
 <p>   cannot be variables — use <code>isup</code>, <code>srvpid</code>, <code>inp</code>.</p>
-<p>3. <strong>Bool output is <code>sach</code>/<code>jhooth</code></strong> — parse that, not <code>true/false</code>.</p>
+<p>3. <strong>Bool output is <code>true</code>/<code>false</code></strong> (v6.9; older output was <code>true</code>/<code>false</code>).</p>
 <p>4. <strong>String + number is an error</strong> — <code>ts(n)</code> first.</p>
 <p>5. <strong><code>sort</code>/<code>rev</code> need a variable</strong>, not a literal: <code>a:=[3,1];sort(a)</code>.</p>
 <p>6. <strong>Empty array/map needs a type</strong>: <code>a:ai:=[]</code>, <code>m:mi:={}</code>.</p>

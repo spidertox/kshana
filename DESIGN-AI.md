@@ -276,3 +276,16 @@ values. `assert`/`assertm` + `kshana test` discovery give agents a
 verify loop inside the language; `kshana prof`/`--coverage` report
 calls+inclusive ms and statement-line coverage on stderr. Full
 semantics: SPEC.md section 16.
+
+## v6.9 additions (external-report fixes)
+
+Agent-facing summary: bool output is `true`/`false` now (parse that;
+`sach`/`jhooth` still accepted as input). Variables may shadow
+builtin names (`mv:=5`), call position stays builtin. `s += x` is
+O(N) total for non-aliasing string vars (builder); keep the var
+unaliased to get it. `--check-overflow` turns silent wrap into
+catchable R113; `--release` is fast + unchecked indexing (OOB UB).
+`sorted(a)` copies, `sort(a)`/`sortcmp(a,cmp)` mutate; `jparse`
+handle avoids revalidating JSON per lookup; HTTP bodies ride curl
+stdin, not argv. W201 lines are real, `_` discards. Full semantics:
+SPEC.md section 17.

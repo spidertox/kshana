@@ -1,6 +1,6 @@
 # KSHANA Cheatsheet (one page)
 
-Canonical syntax, v6.8.0 — for AI agents generating KSHANA.
+Canonical syntax, v6.9.0 — for AI agents generating KSHANA.
 Symbols in depth: [SYMBOLS.md](SYMBOLS.md) · Learn it: [TUTORIAL.md](TUTORIAL.md) ·
 Full spec: `SPEC.md` in the repo (github.com/spidertox/kshana).
 
@@ -30,6 +30,8 @@ kshana lsp                           # language server (stdio JSON-RPC)
 kshana --fast run file.ksh           # inline/tail-call; trace approximate, fib35 73->24ms
 kshana test [file|dir] [--json]      # *_test.ksh/test_*.ksh, $test_*() + assert
 kshana prof file.ksh [--coverage]    # per-function calls+ms (stderr); coverage lines
+kshana run --check-overflow f.ksh    # int overflow = catchable R113 (default wraps)
+kshana run --release f.ksh           # --fast + unchecked indexing (OOB = UB)
 ```
 
 ## Types & literals
@@ -43,7 +45,7 @@ Result, `aShape` array of interface, `ui` future-of-int
 (`aui` = array of futures). Generic functions: `$id<T>(x:T):T{^x}`
 (monomorphized per call-site type; type args inferred syntactically
 from literals/annotated vars — annotate the argument if inference fails). Inference is automatic; annotate when needed: `x:f:=1.5`,
-`a:ai:=[]`, `m:mi:={}` (empty array/map needs annotation or a later push). `true/false` print as `sach/jhooth`. Floats print `%.15g`.
+`a:ai:=[]`, `m:mi:={}` (empty array/map needs annotation or a later push). `true/false` print as `true/false`. Floats print `%.15g`.
 Strings: `"..."`, escapes `\n \t \r \\ \" \' \0`, byte-indexed (ASCII ops).
 
 ## Control
@@ -151,6 +153,7 @@ tasks:aTask:=[Task{"a",true}]   # array of structs
 | SQLite | `sqlopen(path):i` (`":memory:"` ok) `sqlexec(db,sql):b` `sqlquery(db,sql):as` rows tab-joined `sqlclose(db):b` `sqlerr():s` — libsqlite3 via dlopen; no param binding, escape values; pure-KSHANA KV: `stdlib/kkv.ksh` |
 | Assert/test | `assert(cond):b` `assertm(cond,msg):b` — catchable R112; `kshana test` discovery |
 | Generics | `$id<T>(x:T):T` return-context inference (`xs:as:=empty()`); method `$Point.pick<T>(v:T):T`; struct `%Box<T>{v:T}` + `$Box<T>.get():T`, `Box{42}`/`Box<s>`/`aBox<i>` |
+| Sort/JSON handle | `sorted(a)` copy (ai/af/as/ab) `sortcmp(a,cmp)` in-place `$cmp(x,y):i` returns a; `jparse(json):i` handle `jgeth(h,path):s` `jfree(h):b` |
 | UTF-8 | `ulen(s):i` codepoints (not bytes) `uat(s,i):s` `ucode(s,i):i` (-1 OOB) `uchr(cp):s` `uslice(s,lo,hi):s` `uvalid(s):b` — Hindi text counts correctly |
 | Dry-run | `hush(b):b` suppress `!`/`out`/`err` + side-effect builtins no-op; returns previous (REPL replay uses it) |
 
@@ -191,11 +194,16 @@ catchable with `??{ }:{ }` and always carry a `"stack"` in JSON.
 Warnings: `W201` unused var · `W202` unused function · `W203` missing return ·
 `W204` unreachable · `W205` shadows global.
 
-## Honest limitations (v6.8.0)
+## Honest limitations (v6.9.0)
 
 No classes/class inheritance (embedding + interfaces instead) or
 lambdas. Sockets are TCP/text only (POSIX; Windows stubs return -1 +
-`tcperr()`), futures carry int (`ui`) or string (`us`) results, single-await;
+`tcperr()`), bool prints `true`/`false` (`sach`/`jhooth` input still accepted);
+variables may shadow builtin names (call position stays builtin);
+string `+=` is O(N) only for provably non-aliasing vars (others copy);
+integer overflow wraps unless `--check-overflow`; `--release`
+indexing is unchecked (OOB undefined). Futures carry int (`ui`) or
+string (`us`) results, single-await;
 generics infer type arguments syntactically + expected-type context
 (annotate to help), uninstantiated templates are not type-checked,
 bare `Box` without `<...>` is not a complete type. TLS/SQLite load

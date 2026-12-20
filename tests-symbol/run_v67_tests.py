@@ -74,13 +74,13 @@ def suite(label, cmd, td):
              '!ulen("नमस्ते"),uat("नमस्ते",0),ucode("अ",0),uchr(2309),'
              'uslice("नमस्ते दुनिया",0,6),uvalid("नमस्ते"),ulen("a😀b")\n')
     check(f"{label} utf8 hindi", r.stdout.strip()
-          == "6 न 2309 अ नमस्ते sach 3", r.stdout + r.stderr)
+          == "6 न 2309 अ नमस्ते true 3", r.stdout + r.stderr)
     r = prog(cmd, td, "u2.ksh",
              's:=chr(255)\n!uvalid(s),ulen(s)\n'
              '!uat("abc",-1),ucode("abc",9),uslice("abcdef",2,4),'
              'uslice("abcdef",-3,99),uchr(1114112)==""\n')
     check(f"{label} utf8 edges", r.stdout.strip().splitlines()
-          == ["jhooth 1", "c -1 cd def sach"], r.stdout + r.stderr)
+          == ["false 1", "c -1 cd def true"], r.stdout + r.stderr)
 
     # --- futures ---
     r = prog(cmd, td, "f.ksh",
@@ -137,7 +137,7 @@ def suite(label, cmd, td):
              "!tcpconnect(\"127.0.0.1\",port)<0,tcperr()!=\"\"\n"
              "!tcplisten(-1)<0||true\n")
     check(f"{label} tcp echo", r.stdout.strip().splitlines()
-          == ["pong:ping", "1 sach", "sach sach", "sach"],
+          == ["pong:ping", "1 true", "true true", "true"],
           r.stdout + r.stderr)
     r = prog(cmd, td, "tcp2.ksh",
              "srv:=tcplisten(0)\n!tcpacceptt(srv,30),tcperr()\n"

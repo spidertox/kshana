@@ -45,7 +45,7 @@ quick reference: [CHEATSHEET.md](CHEATSHEET.md).
 | `== != < <= > >=` | comparison (strings compare by content) | `n<2`, `s<"world"` |
 | `+ - * / %` | arithmetic; `+` also string/array concat and map merge (string+number is `E203` — convert with `ts(n)`); int `/` truncates; `%` int-only; `**` power | `7/2` → `3`, `2**10` → `1024` |
 | `-x` | unary minus | `-7/2` → `-3` |
-| `true` `false` | bool literals — **print as `sach` / `jhooth`** | `!true` → `sach` |
+| `true` `false` | bool literals — print as `true` / `false` | `!true` → `true` |
 | `"..."` | string, escapes `\n \t \r \\ \" \' \0` | `"a\nb"` |
 | `[1,2,3]` | array literal (nesting OK: `[[1],[2]]`) | `a:=[[1,2],[3]]` |
 | `{"k":1}` | map literal, string keys | `m:={"x":1,"y":2}` |

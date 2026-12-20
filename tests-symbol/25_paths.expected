@@ -1,8 +1,8 @@
 0
-sach sach jhooth
-sach sach
+true true false
+true true
 ["b.md", "sub"] []
-sach hi
-sach jhooth hi
-sach jhooth jhooth
-c.txt /a/b txt b . sach sach / file.txt
+true hi
+true false hi
+true false false
+c.txt /a/b txt b . true true / file.txt
