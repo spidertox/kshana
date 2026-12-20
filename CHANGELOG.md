@@ -10,6 +10,25 @@ before that), so early entries summarize what those documents record
 rather than quoting per-commit history. Dates are given only where the
 project record states them.
 
+## [6.7.0] - 2026-12-20
+
+Sockets, futures, Unicode, generics. Both compilers, fixpoint intact.
+
+### Added
+- TCP socket builtins `tcplisten/tcpaccept/tcpacceptt/tcpconnect/
+  tcpsend/tcprecv/tcpclose/tcpport/tcperr` (error-as-value, ephemeral
+  ports, `examples/webserver.ksh` HTTP server on a real socket).
+- Futures over `spn`: `fut(f,arg):ui`, `await`, `awaitt`, `futdone`,
+  `futall(aui)`, `futrace(aui)`; `ui` future-of-int type.
+- UTF-8 codepoint builtins `ulen/uat/ucode/uchr/uslice/uvalid`
+  (Hindi text tested).
+- Generic functions `$id<T>(x:T):T` — monomorphization in both
+  compilers, syntactic type-argument inference.
+- LSP `references`/`prepareRename`/`rename`; VS Code extension v0.4.0.
+- Docs site generator `scripts/build_docs.py` (static HTML +
+  examples gallery in `docs/site/`).
+- Canonical test 40, `tests-symbol/run_v67_tests.py` (41 checks).
+
 ## [6.6.0] - 2026-12-20
 
 Closing the remaining known gaps. Both compilers, fixpoint intact.

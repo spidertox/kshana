@@ -1,0 +1,800 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Spec — KSHANA</title><style>
+body{font-family:system-ui,sans-serif;max-width:860px;margin:2rem auto;
+padding:0 1rem;line-height:1.55;color:#1a1a2e;background:#fafafa}
+a{color:#0b7285} code{background:#e9ecef;padding:.1em .3em;border-radius:4px}
+pre{background:#1a1a2e;color:#e6e6fa;padding:1rem;border-radius:8px;
+overflow-x:auto} pre code{background:none;color:inherit;padding:0}
+table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
+nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
+h1,h2,h3{color:#16213e}
+</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Kshana Language Specification v6.7</h1>
+<p><strong>KSHANA is a programming language designed exclusively for AI coding agents.</strong></p>
+<p>Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):</p>
+<p><code>$</code> function, <code>^</code> return, <code>?</code>/<code>:</code> if/else, <code>@i:a..b[;step]</code> for-range,</p>
+<p><code>~</code> while, <code>!</code> print, <code>:=</code> assign, <code>&amp;&amp; || !</code> logic, <code>!!</code> break, <code>~~</code></p>
+<p>continue, <code>^^code</code> exit, <code>{}</code> blocks, <code>;</code> separator, types <code>i f s b v</code>,</p>
+<p>array types <code>ai af as ab</code>, <code>[1,2]</code> literal, <code>a[i]</code>/<code>a[lo:hi]</code> index/slice,</p>
+<p><code>|a|</code> length, <code>a&lt;&lt;v</code> push, <code>@x:a{}</code> for-each, input <code>rd()/rdi()/rdf()/eof()</code>,</p>
+<p>builtins <code>abs min max sqrt pow floor ceil sort rev sum pop sp jn ti tf ts</code>,</p>
+<p>self-hosting builtins <code>args() err(s) ord(s[,i]) chr(c) alp dig aln spc</code>,</p>
+<p>process builtins <code>sys(cmd):i pid():i cwd():s env(name):s</code> (v5),</p>
+<p>agent stdlib (v5.1, section 8): JSON <code>js jget jnum jarr jkeys jesc jobj</code>,</p>
+<p>HTTP <code>hget hpost hcode</code>, time/random <code>now today date clock rnd rndi seed</code>,</p>
+<p>regex <code>rxm rxf rxr</code>, capture <code>sh shc</code>, paths <code>ls mkd rm cp mv isd base dir ext</code>,</p>
+<p><code>*name,...</code> writable-global declaration inside functions.</p>
+<p><code>kshana fmt</code> rewrites any alias form into this canonical form.</p>
+<p>Hinglish/English/Unicode forms below are backward-compatible aliases for</p>
+<p>the same grammar; <code>kshana check --canonical</code> enforces the canonical form</p>
+<p>(E104). Errors carry stable codes E100-E105/E201-E205/E900-E901 and</p>
+<p><code>--json-errors</code> emits {file,line,col,code,message,hint,expected,got}.</p>
+<p>Canonical grammar (EBNF):</p>
+<pre><code class="language-ebnf">program  = { statement } ;
+funcdef  = &quot;$&quot; NAME &quot;(&quot; [ param {&quot;,&quot; param} ] &quot;)&quot; [ &quot;:&quot; type ] block ;
+param    = NAME [ &quot;:&quot; type ] ;
+type     = &quot;i&quot;|&quot;f&quot;|&quot;s&quot;|&quot;b&quot;|&quot;v&quot; ;
+block    = &quot;{&quot; { statement } &quot;}&quot; ;
+statement= funcdef | &quot;?&quot; expr block [ &quot;:&quot; (block | if_stmt | statement) ]
+         | &quot;~&quot; expr block | &quot;@&quot; NAME &quot;:&quot; expr &quot;..&quot; expr [ &quot;;&quot; expr ] block
+         | &quot;@&quot; NAME &quot;:&quot; expr block            (* for-each over array/string *)
+         | &quot;!&quot; [ expr {&quot;,&quot; expr} ] | &quot;^&quot; [ expr ] | &quot;^^&quot; [ expr ]
+         | &quot;!!&quot; | &quot;~~&quot; | NAME [&quot;:&quot; type] assign_op expr
+         | NAME &quot;[&quot; expr &quot;]&quot; assign_op expr   (* index assign *)
+         | NAME &quot;&lt;&lt;&quot; expr                     (* push *)
+         | expr ;
+assign_op= &quot;:=&quot; | &quot;+=&quot; | &quot;-=&quot; | &quot;*=&quot; | &quot;/=&quot; | &quot;%=&quot; ;
+type     = &quot;i&quot;|&quot;f&quot;|&quot;s&quot;|&quot;b&quot;|&quot;v&quot;|&quot;ai&quot;|&quot;af&quot;|&quot;as&quot;|&quot;ab&quot; ;
+expr     = or ;  or = and {&quot;||&quot; and} ;  and = eq {&quot;&amp;&amp;&quot; eq} ;
+eq       = cmp {(&quot;==&quot;|&quot;!=&quot;) cmp} ;  cmp = add {(&quot;&lt;&quot;|&quot;&lt;=&quot;|&quot;&gt;&quot;|&quot;&gt;=&quot;) add} ;
+add      = mul {(&quot;+&quot;|&quot;-&quot;) mul} ;  mul = unary {(&quot;*&quot;|&quot;/&quot;|&quot;%&quot;) unary} ;
+unary    = (&quot;-&quot;|&quot;!&quot;) unary | postfix ;
+postfix  = atom { &quot;[&quot; [expr] [&quot;:&quot; [expr]] &quot;]&quot; } ;  (* index / slice *)
+atom     = NUMBER | STRING | &quot;true&quot; | &quot;false&quot;
+         | &quot;[&quot; [expr {&quot;,&quot; expr}] &quot;]&quot;          (* array literal *)
+         | &quot;|&quot; expr &quot;|&quot;                       (* length *)
+         | NAME [ &quot;(&quot; [expr {&quot;,&quot; expr}] &quot;)&quot; ] | &quot;(&quot; expr &quot;)&quot; ;</code></pre>
+<p>Statements are separated by <code>;</code>, newline, or <code>}</code>. Fixed arity is verified</p>
+<p>(E202), including builtins. Arrays are reference types (assignment and</p>
+<p>parameters share); index/slice are bounds-checked at runtime (negative</p>
+<p>index counts from the end; out-of-bounds prints a JSON R101 error to</p>
+<p>stderr and exits 1); slice bounds clamp Python-style. Empty array literal</p>
+<p>needs a type annotation (<code>a:ai:=[]</code>) or a later <code>a&lt;&lt;v</code> push to infer from.</p>
+<p>For-each snapshots the length at loop start. Input reads all of stdin</p>
+<p>(buffered): <code>rd()</code> next line, <code>rdi()</code>/<code>rdf()</code> next whitespace-separated</p>
+<p>number, <code>eof()</code> true when only whitespace remains. Precedence is total as above; parenthesize mixed <code>&amp;&amp;</code>/<code>||</code> +</p>
+<p>comparisons in canonical style.</p>
+<hr>
+<h1>Legacy alias syntax (v1, still compiles)</h1>
+<h2>1. Lexical structure</h2>
+<ul>
+<li>Source is UTF-8 text. Each statement is on one line.</li>
+<li><code>#</code> starts a comment to end of line (not inside strings).</li>
+<li>Blocks are formed by indentation (Python-style). Indent levels must be</li>
+</ul>
+<p>  consistent; a tab counts as 4 spaces. Blank and comment-only lines do</p>
+<p>  not count toward indentation.</p>
+<ul>
+<li>Identifiers start with a letter or <code>_</code>, then letters/digits/<code>_</code>.</li>
+<li>Keywords: `kaam wapas agar warna jabtak dohrao in bolo sach jhooth aur ya</li>
+</ul>
+<p>  nahi roko jaari kadam<code> and English aliases </code>if else while for return print</p>
+<p>  and or not break continue true false`.</p>
+<ul>
+<li>Numbers: <code>42</code>, <code>1_000_000</code> (int), <code>3.14</code>, <code>2.5e3</code> (float).</li>
+<li>Strings: double or single quotes, escapes <code>\n \t \r \\ \&quot; \&#x27; \0</code>.</li>
+</ul>
+<h2>2. Grammar (EBNF)</h2>
+<pre><code class="language-ebnf">program     = { statement } ;
+statement   = funcdef | if_stmt | while_stmt | for_stmt | print_stmt
+            | return_stmt | break_stmt | continue_stmt | assign_stmt
+            | expr_stmt ;
+funcdef     = &quot;kaam&quot; NAME &quot;(&quot; [ param { &quot;,&quot; param } ] &quot;)&quot;
+              [ &quot;-&gt;&quot; type ] &quot;:&quot; block ;            (* top level only *)
+param       = NAME [ &quot;:&quot; type ] ;
+type        = &quot;int&quot; | &quot;float&quot; | &quot;string&quot; | &quot;bool&quot; | &quot;void&quot; ;
+block       = NEWLINE INDENT statement { statement } DEDENT
+            | statement ;                          (* one-line block *)
+if_stmt     = &quot;agar&quot; expr &quot;:&quot; block
+              [ &quot;warna&quot; ( if_stmt | &quot;:&quot; block ) ] ;
+while_stmt  = &quot;jabtak&quot; expr &quot;:&quot; block ;
+for_stmt    = &quot;dohrao&quot; NAME &quot;in&quot; expr &quot;..&quot; expr [ &quot;kadam&quot; expr ] &quot;:&quot; block ;
+print_stmt  = &quot;bolo&quot; [ expr { &quot;,&quot; expr } ] ;
+return_stmt = &quot;wapas&quot; [ expr ] ;
+break_stmt  = &quot;roko&quot; ;
+continue_stmt = &quot;jaari&quot; ;
+assign_stmt = NAME [ &quot;:&quot; type ] assign_op expr ;
+assign_op   = &quot;=&quot; | &quot;+=&quot; | &quot;-=&quot; | &quot;*=&quot; | &quot;/=&quot; | &quot;%=&quot; ;
+expr_stmt   = expr ;
+
+expr        = or_expr ;
+or_expr     = and_expr { &quot;ya&quot; and_expr } ;
+and_expr    = equality { &quot;aur&quot; equality } ;
+equality    = comparison { (&quot;==&quot; | &quot;!=&quot;) comparison } ;
+comparison  = additive { (&quot;&lt;&quot; | &quot;&lt;=&quot; | &quot;&gt;&quot; | &quot;&gt;=&quot;) additive } ;
+additive    = multiplicative { (&quot;+&quot; | &quot;-&quot;) multiplicative } ;
+multiplicative = unary { (&quot;*&quot; | &quot;/&quot; | &quot;%&quot;) unary } ;
+unary       = (&quot;-&quot; | &quot;nahi&quot;) unary | atom ;
+atom        = NUMBER | STRING | &quot;sach&quot; | &quot;jhooth&quot;
+            | NAME [ &quot;(&quot; [ expr { &quot;,&quot; expr } ] &quot;)&quot; ]
+            | &quot;(&quot; expr &quot;)&quot; ;</code></pre>
+<h2>3. Semantics</h2>
+<h3>Types and inference</h3>
+<ul>
+<li>Types: <code>int</code> (64-bit signed), <code>float</code> (64-bit double), <code>string</code>, <code>bool</code>,</li>
+</ul>
+<p>  and <code>void</code> for functions.</p>
+<ul>
+<li>A variable&#x27;s type is inferred from its first assignment, parameter types</li>
+</ul>
+<p>  from call sites (or annotations), and return types from <code>wapas</code></p>
+<p>  expressions. Inference iterates to a fixpoint, so recursion is handled.</p>
+<ul>
+<li>Mixing <code>int</code> and <code>float</code> promotes to <code>float</code>. A type that cannot be</li>
+</ul>
+<p>  inferred anywhere defaults to <code>int</code>.</p>
+<ul>
+<li>Annotations (<code>x: float = ...</code>, <code>kaam f(a: int) -&gt; string:</code>) override</li>
+</ul>
+<p>  inference. Assigning a wrong type is a compile-time error.</p>
+<h3>Scope</h3>
+<ul>
+<li>Top-level variables are global; functions can read them.</li>
+<li>Assignment inside a function always creates/uses a local variable. A name</li>
+</ul>
+<p>  never assigned in the function is read from the global scope.</p>
+<ul>
+<li>The loop variable belongs to the enclosing scope; it keeps its last</li>
+</ul>
+<p>  value after the loop.</p>
+<ul>
+<li>Local variables start as zero / <code>&quot;&quot;</code> / false.</li>
+</ul>
+<h3>Control flow</h3>
+<ul>
+<li>An <code>agar</code> condition may be <code>bool</code> or numeric (0 = false, else true).</li>
+<li><code>dohrao i in a..b</code> includes both ends. If both bounds are literals and</li>
+</ul>
+<p>  <code>a &gt; b</code>, the loop runs in reverse. <code>kadam s</code> sets the step.</p>
+<ul>
+<li><code>roko</code> breaks a loop, <code>jaari</code> continues it. Both are valid only inside</li>
+</ul>
+<p>  a loop.</p>
+<ul>
+<li><code>wapas</code> is valid only inside a function. A valueless <code>wapas</code> is allowed</li>
+</ul>
+<p>  only in a <code>void</code> function. Reaching the end of a function returns the</p>
+<p>  default value (0 / 0.0 / &quot;&quot; / false).</p>
+<h3>Expressions</h3>
+<ul>
+<li><code>+</code> adds numbers or concatenates strings. Other arithmetic is numeric</li>
+</ul>
+<p>  only. <code>%</code> is int-only.</p>
+<ul>
+<li>Int <code>/</code> truncates (<code>7/2 = 3</code>, <code>-7/2 = -3</code>). Float division is IEEE-754.</li>
+<li>String <code>==</code>/<code>!=</code> compares content, not pointers.</li>
+<li><code>aur</code>/<code>ya</code> short-circuit (like C <code>&amp;&amp;</code>/<code>||</code>).</li>
+<li>Recursion and mutual recursion are supported (C prototypes are emitted</li>
+</ul>
+<p>  first).</p>
+<h3>Print</h3>
+<ul>
+<li><code>bolo</code> prints values space-separated with a trailing newline. A bare</li>
+</ul>
+<p>  <code>bolo</code> prints an empty line.</p>
+<ul>
+<li><code>bool</code> prints as <code>sach</code>/<code>jhooth</code>. <code>float</code> uses <code>%.15g</code>.</li>
+</ul>
+<h2>4. Compilation model</h2>
+<p>KSHANA source -&gt; AST -&gt; C11 source -&gt; <code>gcc -O2</code> -&gt; native binary. Every</p>
+<p>KSHANA name is emitted with a <code>kshana_</code> prefix in C to avoid keyword</p>
+<p>collisions. String concatenation uses a runtime helper, <code>kshana_concat</code></p>
+<p>(malloc, never freed — a known limitation).</p>
+<h2>5. Errors</h2>
+<p>Lexer, parser, and semantic errors are reported as</p>
+<p><code>file:line:column: error: ...</code> and the compiler exits with code 1.</p>
+<p>Undefined variables/functions, wrong argument counts, type mismatches,</p>
+<p><code>roko</code> outside a loop, <code>wapas</code> outside a function, and indentation errors</p>
+<p>are all caught at compile time.</p>
+<h2>6. v4 additions</h2>
+<h3>Structs (records)</h3>
+<pre><code class="language-kshana">%Point{x:i,y:i}                 # definition, top level, Capital name
+%Rect{origin:Point,tags:as}     # fields: i/f/s/b, ai/af/as/ab, Struct, aStruct
+p:=Point{3,4}                   # construction, positional, fixed arity
+!p,p.x                          # print: Point{x=3, y=4}; field access
+p.x+=1                          # field assignment (also =, ++, --)
+$dist2(p:Point):i{^p.x*p.x+p.y*p.y}
+tasks:aTask:=[Task{&quot;a&quot;,true,30}]  # aName = array of struct</code></pre>
+<p>Structs are value types (assignment/parameters copy), support <code>==</code>/<code>!=</code></p>
+<p>(fieldwise), nested structs, and arrays of structs (<code>aName</code>: literal,</p>
+<p>index, slice, push, pop, concat, equality, for-each, <code>map</code>/<code>flt</code>/<code>red</code>).</p>
+<p>By-value struct cycles are rejected at compile time. <code>sort</code> is not</p>
+<p>available for struct arrays. No methods yet.</p>
+<h3>Modules</h3>
+<pre><code class="language-kshana">&amp;&quot;mod/util.ksh&quot;</code></pre>
+<p>Top-level only. Path resolves relative to the importing file. Modules are</p>
+<p>spliced into one program, include-once per resolved path; import cycles</p>
+<p>are error <code>E206</code>, missing files <code>E901</code>. <code>kshana fmt</code> inlines imports, so</p>
+<p>canonical form is a self-contained single file.</p>
+<h3>Pattern matching</h3>
+<pre><code class="language-kshana">?=x{1{!&quot;one&quot;}2,3{!&quot;two-three&quot;}:{!&quot;other&quot;}}
+?=s{&quot;go&quot;{!&quot;yes&quot;}:{!&quot;no&quot;}}</code></pre>
+<p>Subject is evaluated once; patterns are literals (int/float/string/bool,</p>
+<p>negative numbers allowed) of the subject type; <code>:{}</code> is the default case.</p>
+<h3>File I/O (error-as-value)</h3>
+<table>
+<tr><th>Builtin</th><th>Meaning</th></tr>
+<tr><th><code>fr(path)</code></th><th>read whole file -&gt; string; <code>&quot;&quot;</code> on error</th></tr>
+<tr><th><code>fw(path,content)</code> / <code>fa(path,content)</code></th><th>write / append -&gt; bool</th></tr>
+<tr><th><code>fx(path)</code></th><th>file exists -&gt; bool</th></tr>
+<tr><th><code>fe()</code></th><th>last file error message, <code>&quot;&quot;</code> if last op succeeded</th></tr>
+</table>
+<p>No exceptions: every failure is a value the agent can branch on.</p>
+<h3>Standard library additions</h3>
+<p><code>up lo tr</code> (upper/lower/trim, ASCII), <code>has pre suf</code> (contains/prefix/</p>
+<p>suffix -&gt; bool), <code>rep(s,old,new)</code>, <code>idx(a,v)</code> (index or -1),</p>
+<p><code>map(a,f)</code> / <code>flt(a,f)</code> / <code>red(a,init,f)</code> where <code>f</code> is a <code>$function</code></p>
+<p>name (<code>map</code> may change the element type), constants <code>pi tau eu</code></p>
+<p>(predefined floats, shadowable).</p>
+<h3>Memory</h3>
+<p>All runtime allocations go through an arena allocator, tracked and freed</p>
+<p>at process exit (<code>atexit</code>). Out-of-memory is structured error <code>R102</code>.</p>
+<p>There is no per-object free during the run.</p>
+<h3>Warnings and --strict</h3>
+<p>The analyzer reports warnings: <code>W201</code> unused variable/parameter, <code>W202</code></p>
+<p>unused function, <code>W203</code> missing return on some path, <code>W204</code> unreachable</p>
+<p>statement, <code>W205</code> local shadows global. <code>kshana check --json</code> includes a</p>
+<p><code>warnings</code> array; <code>--strict</code> (check/build/run) turns warnings into a</p>
+<p>failing exit code.</p>
+<h2>7. v5 additions — self-hosting complete</h2>
+<p>The compiler is written in KSHANA (<code>self/cli.ksh</code> + <code>self/lexlib.ksh</code>,</p>
+<p><code>astlib.ksh</code>, <code>analyze.ksh</code>, <code>codegen.ksh</code>, <code>fmtlib.ksh</code>) and passes</p>
+<p>the bootstrap fixpoint test (<code>self/bootstrap.sh</code>): it compiles its own</p>
+<p>source to C byte-identical to the Python seed compiler, and the</p>
+<p>resulting binary compiles the same source again to identical C.</p>
+<p>New builtins:</p>
+<table>
+<tr><th>Builtin</th><th>Meaning</th></tr>
+<tr><th><code>sys(cmd)</code></th><th>run shell command -&gt; normalized exit code (128+signal)</th></tr>
+<tr><th><code>pid()</code></th><th>process id -&gt; int</th></tr>
+<tr><th><code>cwd()</code></th><th>current working directory -&gt; string (<code>&quot;&quot;</code> on error)</th></tr>
+<tr><th><code>env(name)</code></th><th>environment variable -&gt; string (<code>&quot;&quot;</code> if unset)</th></tr>
+</table>
+<p>The runtime arena is a bump allocator over 1MB chunks; allocations are</p>
+<p>freed at process exit.</p>
+<h2>8. v5.1 additions — agent standard library</h2>
+<p>All of these are error-as-value, like file I/O: on failure they return</p>
+<p><code>&quot;&quot;</code> / <code>0</code> / <code>false</code> / empty array and set the message returned by <code>fe()</code></p>
+<p>(now the last I/O error: file, JSON, HTTP, process, regex or path).</p>
+<p>The new names are reserved and cannot be redefined or used as variables.</p>
+<h3>JSON</h3>
+<table>
+<tr><th>Builtin</th><th>Meaning</th></tr>
+<tr><th><code>js(s):b</code></th><th>true iff <code>s</code> is one well-formed JSON value (nesting depth &lt;= 200)</th></tr>
+<tr><th><code>jget(json,path):s</code></th><th>value at dotted path (<code>&quot;a.b.0.c&quot;</code>; <code>&quot;&quot;</code> = root). Strings are decoded (<code>\uXXXX</code> incl. surrogate pairs -&gt; UTF-8); numbers/bools/null return their literal text; objects/arrays return their raw JSON slice; missing/invalid -&gt; <code>&quot;&quot;</code></th></tr>
+<tr><th><code>jnum(json,path):f</code></th><th>numeric value at path (numeric strings accepted); missing/invalid -&gt; <code>0</code></th></tr>
+<tr><th><code>jarr(json,path):as</code></th><th>array elements as strings (same conversion as <code>jget</code>); not an array -&gt; <code>[]</code></th></tr>
+<tr><th><code>jkeys(json[,path]):as</code></th><th>object keys in document order; not an object -&gt; <code>[]</code></th></tr>
+<tr><th><code>jesc(s):s</code></th><th>JSON-escape a string&#x27;s contents (no surrounding quotes)</th></tr>
+<tr><th><code>jobj(keys:as,vals:as):s</code></th><th>build a JSON object. A value that is already valid non-string JSON (<code>&quot;42&quot;</code>, <code>&quot;true&quot;</code>, <code>&quot;null&quot;</code>, <code>&quot;{...}&quot;</code>, <code>&quot;[...]&quot;</code>) is embedded raw; any other value is quoted and escaped. Extra keys/values are dropped</th></tr>
+</table>
+<p>Keys containing a literal <code>.</code> cannot be addressed by path. Each lookup</p>
+<p>re-validates the whole document (O(n) per call) — fine for API responses,</p>
+<p>not a streaming parser. There is no JSON mutation; rebuild with <code>jobj</code>.</p>
+<h3>HTTP (curl subprocess)</h3>
+<table>
+<tr><th>Builtin</th><th>Meaning</th></tr>
+<tr><th><code>hget(url):s</code></th><th>GET body; redirects followed, 30s timeout; failure -&gt; <code>&quot;&quot;</code></th></tr>
+<tr><th><code>hpost(url,body):s</code></th><th>POST <code>body</code> with <code>Content-Type: application/json</code>; failure -&gt; <code>&quot;&quot;</code></th></tr>
+<tr><th><code>hcode(url):i</code></th><th>final HTTP status code; <code>0</code> on transport failure (and for <code>file://</code>)</th></tr>
+</table>
+<p>Requires <code>curl</code> on PATH at runtime — the only non-libc dependency.</p>
+<p>No custom headers/auth, no streaming; the POST body travels in argv</p>
+<p>(shell-quoted), so very large bodies hit OS argv limits. HTTP error</p>
+<p>statuses (4xx/5xx) still return the body with <code>fe()==&quot;&quot;</code>; check <code>hcode</code></p>
+<p>if the status matters (that is a second request).</p>
+<h3>Time and random</h3>
+<table>
+<tr><th>Builtin</th><th>Meaning</th></tr>
+<tr><th><code>now():i</code></th><th>Unix epoch seconds</th></tr>
+<tr><th><code>today():s</code></th><th>local date <code>YYYY-MM-DD</code></th></tr>
+<tr><th><code>date(fmt):s</code></th><th>local time formatted with <code>strftime</code> codes; <code>&quot;&quot;</code> if the result exceeds 255 chars</th></tr>
+<tr><th><code>clock():f</code></th><th>monotonic seconds (for durations; arbitrary origin)</th></tr>
+<tr><th><code>seed(n:i):v</code></th><th>seed the PRNG; same seed -&gt; same sequence</th></tr>
+<tr><th><code>rnd():f</code></th><th>uniform float in [0,1)</th></tr>
+<tr><th><code>rndi(lo,hi):i</code></th><th>uniform int in [lo,hi] inclusive (bounds auto-swapped)</th></tr>
+</table>
+<p>The PRNG is xorshift64\* — deterministic after <code>seed()</code>, <strong>not</strong></p>
+<p>cryptographic. Unseeded, it seeds itself from time+pid on first use.</p>
+<h3>Regex (POSIX extended, <code>REG_NEWLINE</code>)</h3>
+<table>
+<tr><th>Builtin</th><th>Meaning</th></tr>
+<tr><th><code>rxm(s,pat):b</code></th><th>true iff the pattern matches anywhere in <code>s</code></th></tr>
+<tr><th><code>rxf(s,pat):s</code></th><th>first whole match, or <code>&quot;&quot;</code></th></tr>
+<tr><th><code>rxr(s,pat,repl):s</code></th><th>replace all matches; <code>&amp;</code> in <code>repl</code> = whole match, <code>\&amp;</code> = literal <code>&amp;</code></th></tr>
+</table>
+<p>Invalid pattern: <code>rxm</code> -&gt; false, <code>rxf</code> -&gt; <code>&quot;&quot;</code>, <code>rxr</code> -&gt; original string,</p>
+<p><code>fe()</code> set. No capture-group references (<code>\1</code>) in replacements, no</p>
+<p>lookahead/backreferences in patterns (POSIX ERE, not PCRE). <code>.</code> does not</p>
+<p>match newline; <code>^</code>/<code>$</code> are line anchors.</p>
+<h3>Process capture</h3>
+<table>
+<tr><th>Builtin</th><th>Meaning</th></tr>
+<tr><th><code>sh(cmd):s</code></th><th>run via shell, return stdout with trailing newlines stripped; stderr is inherited</th></tr>
+<tr><th><code>shc(cmd):i</code></th><th>run via shell, discard stdout, return normalized exit code (128+signal)</th></tr>
+</table>
+<p><code>sys(cmd)</code> (v5) still streams stdout/stderr to the terminal. <code>sh</code>/<code>shc</code></p>
+<p>each run the command fresh — calling both runs it twice.</p>
+<h3>Paths and files</h3>
+<table>
+<tr><th>Builtin</th><th>Meaning</th></tr>
+<tr><th><code>ls(dir):as</code></th><th>sorted entry names (no <code>.</code>/<code>..</code>); <code>&quot;&quot;</code> means <code>.</code>; failure -&gt; <code>[]</code></th></tr>
+<tr><th><code>mkd(path):b</code></th><th>create directory and parents (<code>mkdir -p</code>); true if it exists after</th></tr>
+<tr><th><code>rm(path):b</code></th><th>remove a file or an <em>empty</em> directory; false if missing/non-empty (no recursive delete)</th></tr>
+<tr><th><code>cp(src,dst):b</code></th><th>binary copy, overwrites <code>dst</code></th></tr>
+<tr><th><code>mv(src,dst):b</code></th><th>rename, falling back to copy+delete across filesystems</th></tr>
+<tr><th><code>isd(path):b</code></th><th>true iff path is a directory</th></tr>
+<tr><th><code>base(path):s</code></th><th>last component (<code>&quot;/a/b/&quot;</code> -&gt; <code>&quot;b&quot;</code>, <code>&quot;/&quot;</code> -&gt; <code>&quot;/&quot;</code>)</th></tr>
+<tr><th><code>dir(path):s</code></th><th>parent (<code>&quot;file.txt&quot;</code> -&gt; <code>&quot;.&quot;</code>, <code>&quot;/file.txt&quot;</code> -&gt; <code>&quot;/&quot;</code>)</th></tr>
+<tr><th><code>ext(path):s</code></th><th>extension without dot; <code>&quot;&quot;</code> for none or dotfiles</th></tr>
+</table>
+<h2>9. v6.0 additions — methods, try/catch, concurrency, packages, REPL</h2>
+<p>All of these are implemented identically in both compilers (the KSHANA</p>
+<p>self-hosted compiler in <code>self/</code> and the Python seed in <code>bootstrap/</code>); the</p>
+<p>bootstrap fixpoint (byte-identical emitted C) still holds.</p>
+<h3>Struct methods</h3>
+<pre><code class="language-kshana">%Point{x:i,y:i}
+$Point.dist2():i{^self.x*self.x+self.y*self.y}
+$Point.scale(k:i):Point{^Point{self.x*k,self.y*k}}
+p:=Point{3,4}
+!p.dist2(),p.scale(2),Point{1,2}.dist2()</code></pre>
+<p>A method is a top-level <code>$Struct.name(params)</code> definition with an implicit</p>
+<p><code>self:Struct</code> first parameter; <code>p.name(args)</code> calls it with <code>p</code> as <code>self</code>.</p>
+<p>Methods are value-semantics like structs (no mutation of <code>self</code> in place —</p>
+<p>return a new struct). There is <strong>no inheritance</strong> (no classes/vtables);</p>
+<p>composition (a struct field of another struct type, plus methods on each)</p>
+<p>is the intended pattern. A method on an undefined struct, or a call to an</p>
+<p>undefined method, is a compile-time error (E203 with a define-it hint).</p>
+<h3>Error handling: <code>??{ }:{ }</code>, <code>thr</code>, <code>ex</code></h3>
+<pre><code class="language-kshana">??{thr(&quot;boom&quot;)}:{!ex()}
+x:=10;??{x/=0}:{!ex()};!x        # division by zero is catchable (R103)</code></pre>
+<p><code>??{ body }:{ handler }</code> runs <code>body</code>; a runtime error inside it (index out</p>
+<p>of bounds R101, division/modulo by zero R103, or <code>thr(&quot;msg&quot;)</code> R199) jumps</p>
+<p>to <code>handler</code> instead of exiting, and <code>ex()</code> returns the error message.</p>
+<p>The handler is optional (<code>??{ body }</code> swallows the error). <code>break</code>/</p>
+<p><code>continue</code>/<code>return</code> inside a <code>??</code> block correctly unwind the handler stack.</p>
+<p>Uncaught runtime errors print one JSON line to stderr:</p>
+<p>`{&quot;ok&quot;:false,&quot;error&quot;:{&quot;code&quot;:&quot;R101&quot;,&quot;severity&quot;:&quot;error&quot;,&quot;message&quot;:...,</p>
+<p>&quot;line&quot;:N,&quot;stack&quot;:[...]}}<code> and exit 1. The </code>stack` array</p>
+<p>(<code>[&quot;main:1&quot;,&quot;f:1&quot;,&quot;g:2&quot;]</code>) is populated in <code>--debug</code> builds and in</p>
+<p>programs that use <code>??</code>/<code>thr</code>; it is empty otherwise, because always-on</p>
+<p>call tracking measured ~10x slower on deep recursion (fib(35) 24ms -&gt;</p>
+<p>~300ms), so tracking is compiled in only where it is used. There is no</p>
+<p>result/option type in v6; error-as-value builtins (<code>fe()</code>) plus <code>??</code></p>
+<p>cover the agent repair loop.</p>
+<h3>Concurrency: <code>spn</code> / <code>join</code> (pthreads)</h3>
+<pre><code class="language-kshana">$sq(n:i):i{slp(50);^n*n}
+a:=spn(sq,7);b:=spn(sq,8)
+!join(a),join(b)          # 49 64, computed in parallel</code></pre>
+<p><code>spn(f, arg:i):i</code> starts <code>$f(i):i</code> on a real pthread and returns a handle</p>
+<p>(-1 on failure, <code>fe()</code> set); <code>join(handle):i</code> waits and returns the</p>
+<p>result (invalid handle -&gt; 0 + <code>fe()</code>). At most 256 live threads. Only</p>
+<p><code>(int)-&gt;int</code> functions can be spawned in v6. The arena allocator is</p>
+<p>mutex-protected, but shared mutable globals/arrays are <strong>not</strong></p>
+<p>synchronized by themselves — use the v6.1 locks/channels (section 10);</p>
+<p>racing on shared state without them is undefined.</p>
+<p><code>nproc():i</code> returns the online CPU count, <code>slp(ms)</code> sleeps.</p>
+<h3>Standard library additions</h3>
+<table>
+<tr><th>Builtin</th><th>Meaning</th></tr>
+<tr><th><code>sin cos tan asin acos atan log log10 exp sinh cosh tanh</code></th><th>libm math, <code>(number):f</code></th></tr>
+<tr><th><code>atan2(y,x) hypot(x,y)</code></th><th>two-arg libm math <code>:f</code></th></tr>
+<tr><th><code>sgn(x):i</code></th><th>-1 / 0 / 1</th></tr>
+<tr><th><code>clamp(x,lo,hi)</code></th><th>clamp; int if all int, else float; bounds auto-swapped</th></tr>
+<tr><th><code>a**b</code></th><th>power operator, right-associative, binds tighter than <code>*</code> (<code>-2**2</code> = -4)</th></tr>
+<tr><th><code>padl(s,w,c) padr(s,w,c)</code></th><th>pad to width <code>w</code> with first char of <code>c</code> (space if <code>&quot;&quot;</code>)</th></tr>
+<tr><th><code>rpt(s,n)</code></th><th>repeat string <code>n</code> times (<code>n&lt;=0</code> -&gt; <code>&quot;&quot;</code>)</th></tr>
+<tr><th><code>rvs(s)</code></th><th>reverse (bytes)</th></tr>
+<tr><th><code>cnt(s,sub):i</code></th><th>non-overlapping occurrences (<code>sub==&quot;&quot;</code> -&gt; 0)</th></tr>
+<tr><th><code>cap(s) ttl(s)</code></th><th>capitalize first letter / title-case words (ASCII)</th></tr>
+<tr><th><code>fsz(path):i</code></th><th>file size, -1 + <code>fe()</code> on error</th></tr>
+<tr><th><code>fmtm(path):i</code></th><th>file mtime (epoch seconds), -1 + <code>fe()</code></th></tr>
+<tr><th><code>apth(path):s</code></th><th>absolute path (realpath if it exists, else cwd-joined)</th></tr>
+<tr><th><code>home() tmpd() exe()</code></th><th><code>$HOME</code>, <code>$TMPDIR</code> or <code>/tmp</code>, argv[0]</th></tr>
+<tr><th><code>hgeth(url,headers:as)</code></th><th>GET with <code>-H</code> headers, e.g. <code>[&quot;Authorization: Bearer x&quot;]</code></th></tr>
+<tr><th><code>hposth(url,body,headers:as)</code></th><th>POST with headers (no implicit JSON content-type)</th></tr>
+<tr><th><code>hhead(url):s</code></th><th>response headers only (<code>curl -I</code>)</th></tr>
+<tr><th><code>sha256(s) md5(s)</code></th><th>hex digest, own C implementation (no OpenSSL)</th></tr>
+<tr><th><code>b64e(s) b64d(s)</code></th><th>base64 encode/decode; invalid decode -&gt; <code>&quot;&quot;</code> + <code>fe()</code></th></tr>
+<tr><th><code>hex(s) unhex(s)</code></th><th>hex encode/decode; invalid -&gt; <code>&quot;&quot;</code> + <code>fe()</code></th></tr>
+<tr><th><code>uuid():s</code></th><th>RFC-4122 v4-shaped UUID from the PRNG (deterministic after <code>seed()</code>, not cryptographic)</th></tr>
+<tr><th><code>thr(s)</code> / <code>ex():s</code></th><th>throw / last caught error message</th></tr>
+<tr><th><code>spn(f,arg) join(h) nproc() slp(ms)</code></th><th>threads (above)</th></tr>
+<tr><th><code>rln():s</code></th><th>read one stdin line, unbuffered (<code>fe()==&quot;eof&quot;</code> at EOF; do not mix with <code>rd()</code>)</th></tr>
+<tr><th><code>rdb(n):s</code></th><th>read exactly n bytes from stdin (v6.3; <code>fe()==&quot;eof&quot;</code> if short; LSP framing primitive)</th></tr>
+<tr><th><code>tty():b</code></th><th>stdin is a terminal</th></tr>
+<tr><th><code>out(s)</code></th><th>print without newline + flush (prompts)</th></tr>
+</table>
+<p>All new names are reserved like the older builtins.</p>
+<h3>REPL</h3>
+<p><code>kshana repl</code> is a line-by-line interactive session. State is the</p>
+<p>accumulated declarations (<code>$fn</code>, <code>%Struct</code>, <code>&amp;&quot;import&quot;</code>) plus statements;</p>
+<p>each entry recompiles and reruns the whole session (the binary cache keeps</p>
+<p>this fast) and only the new stdout suffix is shown. Bare expressions are</p>
+<p>printed (<code>x*2</code> -&gt; <code>10</code>); multi-line entries continue while braces are</p>
+<p>unbalanced; <code>:q</code> quits, <code>:reset</code> clears, <code>:help</code> explains. An entry that</p>
+<p>fails to compile or exits non-zero is <strong>not</strong> committed, so the session</p>
+<p>survives errors. Known limit of the rerun model: side effects of earlier</p>
+<p>entries (file writes, <code>sys</code>) repeat on each new entry.</p>
+<h3>Package manager (first version)</h3>
+<pre><code class="language-bash">kshana install user/repo        # git clone --depth 1 into ~/.kshana/packages/repo
+kshana install https://github.com/user/repo.git
+kshana install ./local/dir      # copy a local directory
+kshana list                     # installed packages + entry file
+kshana remove repo</code></pre>
+<pre><code class="language-kshana">&amp;&quot;pkg:repo&quot;              # entry: repo.ksh, else main.ksh/lib.ksh/index.ksh
+&amp;&quot;pkg:repo/sub/mod.ksh&quot;  # explicit file inside the package</code></pre>
+<p>No version resolution, lockfile, or dependency graph in v6 — a package is</p>
+<p>a cloned directory and imports are still include-once splicing. Installing</p>
+<p>over an existing package needs <code>--force</code>.</p>
+<h3>Debugger: <code>--debug</code> trace, <code>debug</code>/<code>--break</code> interactive (v6.3)</h3>
+<p><code>kshana run --debug file.ksh</code> (also <code>build --debug</code>, <code>emit-c --debug</code>)</p>
+<p>compiles in a trace: every statement line and function entry prints</p>
+<p><code>DBG line N</code> / <code>DBG enter name (line N) depth D</code> to stderr, and runtime</p>
+<p>errors carry the full <code>stack</code> array.</p>
+<p>Since v6.3.0 the same <code>--debug</code> instrumentation also carries an</p>
+<p>interactive debugger. <code>kshana debug file.ksh</code>, or</p>
+<p><code>kshana run --break &lt;line|function&gt; [--break ...] file.ksh</code>, stops at</p>
+<p>program entry and then at breakpoints; commands are read from stdin</p>
+<p>and the prompt/output go to stderr: <code>b &lt;line|fn&gt;</code>, <code>clear &lt;line|fn&gt;</code>,</p>
+<p><code>info</code>, <code>c</code> (continue), <code>s</code> (step into), <code>n</code> (next — steps over</p>
+<p>calls; blocks are not a depth change), <code>p &lt;var&gt;</code>, <code>vars</code>, <code>bt</code>, <code>q</code>,</p>
+<p><code>help</code>. A <code>--debug</code> binary honours <code>KSHANA_DBG=1</code> and</p>
+<p><code>KSHANA_BREAK=12,fib</code> at runtime. Codegen registers a per-frame</p>
+<p>variable table (params+locals; globals in the main frame), so <code>p</code></p>
+<p>prints real values for <code>i/f/b/s</code>, <code>&lt;ai len=N&gt;</code> for arrays/maps, and</p>
+<p><code>&lt;Type&gt;</code> for structs/interfaces/Results. Limits: debugger commands</p>
+<p>share stdin with the program (EOF disables the debugger and the</p>
+<p>program runs on), a line breakpoint fires per statement on that line,</p>
+<p>and debugging is single-threaded. Interactive mode suppresses the</p>
+<p><code>DBG</code> trace unless <code>KSHANA_DEBUG=1</code> is also set.</p>
+<h3><code>--strict-canonical</code></h3>
+<p><code>check --strict-canonical</code> is <code>--canonical</code> plus: single-quoted strings,</p>
+<p><code>++</code>/<code>--</code> (use <code>+=1</code>), <code>-&gt;</code> return types (use <code>:type</code>), and <code>_</code> in number</p>
+<p>literals are all rejected (E104). Plain <code>--canonical</code> still allows those.</p>
+<h3>Formatter</h3>
+<p><code>kshana fmt</code> now preserves comments: each comment is emitted on its own</p>
+<p>line before the next top-level statement (trailing comments become</p>
+<p>standalone lines; <code>//</code> and <code>※</code> normalize to <code>#</code>). Only comments from the</p>
+<p>main file are kept — comments inside imported modules are dropped when</p>
+<p>imports are inlined. Formatting is idempotent and the output passes</p>
+<p><code>check --canonical</code> (verified over the whole test corpus).</p>
+<h3>Token efficiency (measured)</h3>
+<p><code>bench/token_compare.py</code> gained a v6 program (<code>??</code> + <code>**</code> + <code>sha256</code>):</p>
+<p>KSHANA 42 chars / ~30 approx-BPE vs Python 130 chars / ~54 (0.56x tokens,</p>
+<p>0.32x chars; approximate-BPE estimate, not a tiktoken count). The <code>**</code></p>
+<p>operator alone is 40% fewer characters than <code>pow(a,b)</code> form on</p>
+<p><code>x:=pow(a,b)+pow(c,2)</code> (20 -&gt; 12 chars).</p>
+<h2>10. v6.1 additions — nested arrays, maps, locks/channels</h2>
+<p>All of these are implemented identically in both compilers; the bootstrap</p>
+<p>fixpoint (byte-identical emitted C) still holds.</p>
+<h3>Nested arrays and maps (recursive composite types)</h3>
+<p>Type spelling is recursive: <code>a&lt;elem&gt;</code> is an array, <code>m&lt;value&gt;</code> is a</p>
+<p>string-key map. <code>ai</code>, <code>aai</code>, <code>aas</code>, <code>aaPoint</code>, <code>ami</code>, <code>mi</code>, <code>ms</code>, <code>mai</code>,</p>
+<p><code>mPoint</code>, <code>mmi</code> are all valid; struct fields, parameters and return types</p>
+<p>accept them too. Literals nest (<code>[[1,2],[3]]</code>, <code>{&quot;a&quot;:[1,2]}</code>), and an</p>
+<p>empty literal takes the annotated type (<code>e:aai:=[]</code>, <code>m:mi:={}</code>); without</p>
+<p>an annotation or a later push/assign its type cannot be inferred (E203).</p>
+<p>Literal elements adapt to the expected composite type (<code>g:aaf:=[[1]]</code></p>
+<p>promotes int to float inside); non-literal composite assignment is strict</p>
+<p>(no <code>aai</code> where <code>aaf</code> is expected), because the C layout differs.</p>
+<p>Arrays and maps are reference types. Index, assign, augmented assign,</p>
+<p>push (<code>a&lt;&lt;v</code>, <code>a[0]&lt;&lt;v</code>, <code>p.tags&lt;&lt;v</code>, <code>m[&quot;k&quot;]&lt;&lt;v</code>), length <code>|a|</code>/<code>|m|</code>,</p>
+<p>for-each, print, equality, slice (arrays/strings only, not maps),</p>
+<p><code>pop</code>/<code>rev</code>/<code>idx</code>/<code>map</code>/<code>flt</code>/<code>red</code> all compose one level down.</p>
+<p>Write-through chains work through struct copies and possibly-empty inner</p>
+<p>containers: <code>a[0].x:=v</code>, <code>a[0][&quot;k&quot;]:=v</code>, <code>m[&quot;k&quot;][0]:=v</code> create/set back as</p>
+<p>needed. <code>+</code> concatenates arrays and merges maps (right side wins);</p>
+<p><code>==</code>/<code>!=</code> are deep for arrays and key-based (order-insensitive) for maps.</p>
+<p><code>sort</code>/<code>sum</code> remain primitive-array only.</p>
+<p>Maps: keys are strings only. Iteration (<code>@k:m{}</code>) and printing follow</p>
+<p>insertion order; deleting and re-inserting a key moves it to the end.</p>
+<p><code>mhas(m,k):b</code>, <code>mdel(m,k):b</code>, <code>mkeys(m):as</code>, <code>mget(m,k,default)</code> (returns</p>
+<p><code>default</code> when absent). Direct index of a missing key is runtime error</p>
+<p><strong>R104</strong> (<code>map key not found: &lt;key&gt;</code>), catchable with <code>??{ }:{ }</code>.</p>
+<p>Out-of-bounds array index remains <strong>R101</strong> at every nesting level.</p>
+<h3>Locks</h3>
+<p><code>lk:=lnew():i</code> allocates a lock (max 256; failure returns -1 with <code>fe()</code></p>
+<p>set). <code>lock(lk)</code> / <code>unlock(lk)</code> block/release; <code>ltry(lk):b</code> is</p>
+<p>non-blocking (false + <code>fe()</code> when held or the handle is invalid). Locks</p>
+<p>are <code>PTHREAD_MUTEX_ERRORCHECK</code> mutexes: locking a lock the same thread</p>
+<p>already holds, or unlocking a lock not held by this thread, is runtime</p>
+<p>error <strong>R106</strong> (catchable) instead of a silent deadlock. An invalid</p>
+<p>handle to <code>lock</code>/<code>unlock</code> is <strong>R105</strong>. Honest limit: taking two locks in</p>
+<p>opposite orders in two threads can still deadlock — always acquire locks</p>
+<p>in one global order, or use <code>ltry</code>.</p>
+<h3>Channels</h3>
+<p><code>ch:=chnew(cap):i</code> creates an int channel (max 256; <code>cap</code> 0..1000000,</p>
+<p>else <strong>R105</strong>; failure to allocate returns -1 with <code>fe()</code>). <code>cap&gt;0</code> is a</p>
+<p>bounded buffer, <code>cap==0</code> is rendezvous (send blocks until a receiver</p>
+<p>takes the value). <code>chsend(ch,v)</code> / <code>chrecv(ch):i</code> block.</p>
+<p><code>chsendt(ch,v,ms):b</code> and <code>chrecvt(ch,ms):ai</code> time out after <code>ms</code></p>
+<p>milliseconds, returning <code>false</code> / <code>[0,0]</code> with <code>fe()</code> set (success is</p>
+<p><code>true</code> / <code>[1,value]</code>). <code>chclose(ch)</code> wakes everyone: blocked and future</p>
+<p>senders get <strong>R107</strong> (timed send returns false), receivers drain buffered</p>
+<p>values first and then get R107 (timed receive returns <code>[0,0]</code>). Invalid</p>
+<p>handles are R105 (timed variants also raise R105 for a bad handle; only</p>
+<p>timeout/closed are reported by value). Channels carry ints only,</p>
+<p>matching <code>spn</code>&#x27;s <code>(int)-&gt;int</code> model.</p>
+<p>Try/catch state, <code>ex()</code>, <code>fe()</code>, RNG state and the call stack are</p>
+<p>per-thread, so <code>??{ }:{ }</code> and error-as-value work inside spawned</p>
+<p>threads.</p>
+<h2>11. v6.2 additions — embedding, interfaces, Result, stack trace, packages</h2>
+<p>All of these are implemented identically in both compilers; the bootstrap</p>
+<p>fixpoint (byte-identical emitted C) still holds. Demo:</p>
+<p><code>examples/v62.ksh</code>; tests: <code>tests-symbol/36_embedding_interfaces.ksh</code>,</p>
+<p><code>37_result_trace.ksh</code>, <code>run_v62_tests.py</code>.</p>
+<h3>Struct embedding (composition)</h3>
+<p><code>%Dog{+Animal,breed:s}</code> embeds Animal: its fields are flattened in</p>
+<p>declaration order (<code>Dog{&quot;rex&quot;,4,&quot;lab&quot;}</code>), field access is promoted</p>
+<p>(<code>d.name</code>), and methods are promoted (<code>d.speak()</code> uses Animal&#x27;s unless</p>
+<p>Dog defines its own — own method wins). If two embedded structs promote</p>
+<p>the same method, calling it is a compile error (ambiguous promotion);</p>
+<p>define the method on the outer struct to resolve it. A duplicate field</p>
+<p>name after flattening is a compile error, as is an embedding cycle.</p>
+<p>Where an Animal is expected (assignment, parameter, return, struct/array/</p>
+<p>map element), a Dog converts implicitly by copying the embedded fields.</p>
+<p><code>d.Animal</code> reads the embedded part as an Animal value; <code>d.Animal:=a</code></p>
+<p>writes it back field by field. Embedding is composition, not</p>
+<p>inheritance: there are no vtables and no subtype polymorphism beyond</p>
+<p>interfaces. Literal widening uses the common type: <code>[dog,cat]</code> where both</p>
+<p>embed Animal is <code>aAnimal</code>.</p>
+<h3>Interfaces</h3>
+<p><code>%%Shape{area():i,name():s}</code> declares an interface: a method set.</p>
+<p>Parameters may be <code>name:type</code> or bare <code>type</code>; an omitted return type is</p>
+<p>void. An interface may embed other interfaces (`%%Sized{+Shape,</p>
+<p>perimeter():i}`), flattening their methods; conflicting signatures for</p>
+<p>the same method are a compile error, as is an embedding cycle.</p>
+<p><code>%Rect:Shape,Drawable{...}</code> declares that Rect implements those</p>
+<p>interfaces; the compiler verifies the full method set at compile time</p>
+<p>and lists missing or signature-mismatched methods. Signature match is</p>
+<p>exact types (int does not satisfy float), so annotate interface methods</p>
+<p>and their implementations. Defining a method on an interface, or giving</p>
+<p>an interface fields, is a compile error.</p>
+<p>A concrete struct value boxes into an interface value wherever the</p>
+<p>interface type is expected (assignment, parameter, return, array/map</p>
+<p>element, push, index-assign, field-assign). Interface types compose</p>
+<p>recursively: <code>aShape</code>, <code>mShape</code>, <code>rShape</code>. <code>[rect,circle]</code> widens to</p>
+<p><code>aShape</code> by common interface. Method calls dispatch through a generated</p>
+<p>switch on a tag (struct-definition order among satisfying structs).</p>
+<p>Printing an interface value prints the concrete value; the default</p>
+<p>(empty) interface value prints <code>nil</code>, and calling a method on it is</p>
+<p>runtime error <strong>R109</strong> (catchable). Equality compares tag then concrete</p>
+<p>value; <code>shape==Rect{3,4}</code> boxes the right side. There is no conversion</p>
+<p>between two different interface types.</p>
+<h3>Result type</h3>
+<p><code>r&lt;elem&gt;</code> is recursive like arrays/maps: <code>ri</code>, <code>rs</code>, <code>rf</code>, <code>rb</code>,</p>
+<p><code>rPoint</code>, <code>rai</code>, <code>rri</code>. <code>ok(v)</code> constructs a success; <code>bad(&quot;msg&quot;)</code></p>
+<p>constructs a failure and needs an expected-type context (annotation</p>
+<p><code>x:ri:=bad(&quot;msg&quot;)</code>, return type, parameter, array/map element) because</p>
+<p>the payload type cannot be inferred from the message. Read-only fields</p>
+<p><code>.ok</code> (bool), <code>.val</code> (payload), <code>.err</code> (string) are nil-safe: on the</p>
+<p>default nil result they read <code>false</code> / payload default / <code>&quot;nil result&quot;</code>.</p>
+<p>Methods: <code>.orelse(d)</code> unwraps or returns <code>d</code>; <code>.map(f)</code> applies</p>
+<p><code>f: T -&gt; U</code> to a success payload; <code>.then(f)</code> applies <code>f: T -&gt; rU</code> and</p>
+<p>flattens; <code>.must()</code> unwraps or throws runtime error <strong>R108</strong> with the</p>
+<p>error message (catchable with <code>??{ }:{ }</code>). <code>f</code> is a <code>$function</code> name,</p>
+<p>like <code>map</code>/<code>flt</code>. Printing is <code>ok(3)</code> / <code>bad(&quot;msg&quot;)</code> / <code>bad(&quot;nil&quot;)</code>.</p>
+<p>Equality is same-type only (<code>r==ok(3)</code>, <code>e==bad(&quot;msg&quot;)</code> work). Results</p>
+<p>are reference types like arrays/maps; the default value is a nil result.</p>
+<p><code>ok</code>, <code>bad</code> and <code>trace</code> are reserved builtin names.</p>
+<h3>Always-on stack trace</h3>
+<p>Every runtime error carries a stack trace, with no <code>--debug</code> or <code>??</code></p>
+<p>required: the JSON error always includes `&quot;stack&quot;:[&quot;main:1&quot;,&quot;outer:3&quot;,</p>
+<p>&quot;inner:1&quot;]` (outermost first; the line is the function&#x27;s definition</p>
+<p>line, main is <code>main:1</code>), and the <code>trace()</code> builtin returns the last</p>
+<p>caught error&#x27;s stack as <code>&quot;main:1 &gt; outer:3 &gt; inner:1&quot;</code> (or the current</p>
+<p>stack if no error has been caught). Implementation: generated code</p>
+<p>keeps frame pointers (<code>-fno-omit-frame-pointer</code>), user functions are</p>
+<p><code>noinline</code>, and sibling-call optimization is off</p>
+<p>(<code>-fno-optimize-sibling-calls</code>), so the runtime can walk the</p>
+<p>frame-pointer chain at error time and map return addresses to functions</p>
+<p>through an emitted table. There is zero per-call instrumentation.</p>
+<p>Measured fib(35): 75ms always-on vs 24ms with no trace support vs 156ms</p>
+<p>for the previous per-call tracking. Runtime and generated-helper frames</p>
+<p>are skipped; deep tail recursion is not optimized and can overflow the</p>
+<p>C stack. <code>--debug</code> still adds per-line/function-entry tracing.</p>
+<h3>Package manager: versions, lockfile, registry index</h3>
+<p>Install spec: <code>user/repo[@constraint][#branch]</code>, git URL, local</p>
+<p>directory, or a bare name resolved through the registry index.</p>
+<p>Constraints are semver: exact <code>1.2.3</code>, caret <code>^1.2.3</code> (with 0.x</p>
+<p>semantics), tilde <code>~1.2</code>, comparisons <code>&gt;=1.0.0,&lt;2.0.0</code> (comma = AND),</p>
+<p>wildcards <code>1.2.x</code>, <code>*</code>. For git sources the highest satisfying semver</p>
+<p>tag is cloned (<code>git ls-remote --tags</code>, <code>v</code> prefix optional); <code>#branch</code></p>
+<p>pins a branch head. A plain local directory is copied and its</p>
+<p><code>kshana.json</code> version verified against the constraint; a local git</p>
+<p>repository with a constraint/branch is cloned at the resolved ref.</p>
+<p>Manifest <code>./kshana.json</code>: `{&quot;name&quot;,&quot;version&quot;,&quot;entry&quot;,&quot;dependencies&quot;:</p>
+<p>{name: spec}}<code>. </code>kshana install` with no spec installs the manifest</p>
+<p>dependencies transitively (each package&#x27;s own <code>kshana.json</code></p>
+<p>dependencies; constraints accumulate, conflicts are errors) and writes</p>
+<p>the lockfile. <code>kshana install &lt;spec&gt; --save</code> (or any direct install when</p>
+<p>a manifest exists) records the dependency in the manifest and lockfile.</p>
+<p>Lockfile <code>./kshana.lock</code>: `{&quot;version&quot;:1,&quot;packages&quot;:{name:{&quot;source&quot;,</p>
+<p>&quot;version&quot;,&quot;ref&quot;,&quot;commit&quot;,&quot;constraint&quot;}}}<code>; </code>kshana install --locked`</p>
+<p>reproduces the exact ref and commit. Each installed package keeps</p>
+<p><code>.kshana-meta.json</code> (source/version/ref/commit/constraint) in</p>
+<p><code>~/.kshana/packages/&lt;name&gt;</code>.</p>
+<p>Registry index <code>kshana-index.json</code>:</p>
+<p><code>{&quot;packages&quot;:{name:{&quot;source&quot;:&quot;user/repo&quot;,&quot;versions&quot;:[&quot;1.0.0&quot;,...]}}}</code>,</p>
+<p>or versions as an object <code>{&quot;1.0.0&quot;:{&quot;ref&quot;:&quot;release-1&quot;}}</code> for custom</p>
+<p>tags. Lookup order: <code>--index &lt;path&gt;</code>, <code>$KSHANA_INDEX</code>,</p>
+<p><code>./kshana-index.json</code>, <code>~/.kshana/index.json</code>. Index versions are also</p>
+<p>the offline fallback when <code>git ls-remote</code> fails. <code>kshana list</code> prints</p>
+<p><code>name&lt;TAB&gt;version&lt;TAB&gt;entry</code>; <code>kshana update [name]</code> re-resolves under</p>
+<p>the manifest/meta constraint (branch pins fetch the latest head) and</p>
+<p>rewrites the lockfile; <code>kshana remove &lt;name&gt;</code> deletes the package and</p>
+<p>its manifest/lockfile entries. There is no hosted registry service yet.</p>
+<p>Note: the self-hosted binary rewrites manifests preserving</p>
+<p>name/version/entry/dependencies only.</p>
+<h2>12. v6.3 additions — LSP server, interactive debugger, platforms</h2>
+<h3>LSP: <code>kshana lsp</code></h3>
+<p>Stdio JSON-RPC language server (both compilers). Capabilities:</p>
+<p>full-document sync (<code>didOpen</code>/<code>didChange</code>/<code>didSave</code>/<code>didClose</code>),</p>
+<p><code>publishDiagnostics</code> from the real parser+analyzer with imports</p>
+<p>expanded (severity 1 errors with stable codes and hints, severity 2</p>
+<p>warnings), hover (all 147 builtins documented; document symbols with</p>
+<p>signatures), completion (builtins with snippet inserts,</p>
+<p>keywords/types, sigil snippets, document symbols), document symbols</p>
+<p>(functions/methods/structs/interfaces/variables), and formatting</p>
+<p>(canonical form of the document itself; imports are not inlined,</p>
+<p>unlike <code>kshana fmt</code>). Unknown requests get JSON-RPC error -32601;</p>
+<p><code>shutdown</code>+<code>exit</code> follow the protocol. Positions are byte offsets</p>
+<p>(canonical KSHANA is ASCII; multi-byte UTF-8 counts bytes). The VS</p>
+<p>Code extension (<code>vscode-kshana/</code>) is a dependency-free LSP client;</p>
+<p>point <code>kshana.serverPath</code> at the binary if <code>kshana</code> is not on PATH.</p>
+<h3>Platforms</h3>
+<p>Generated C carries Windows guards (<code>_WIN32</code>): no <code>sys/wait.h</code>/</p>
+<p><code>regex.h</code> (regex builtins return an error value via <code>fe()</code>),</p>
+<p>one-argument <code>mkdir</code>, <code>_fullpath</code> for <code>apth</code>, <code>localtime</code> fallback,</p>
+<p><code>NUMBER_OF_PROCESSORS</code> for <code>nproc</code>, <code>USERPROFILE</code>/<code>TEMP</code> fallbacks</p>
+<p>for <code>home()</code>/<code>tmpd()</code>, and <code>system()</code> exit codes taken directly.</p>
+<p>The CLI appends <code>.exe</code> to build/run/cache binaries when</p>
+<p><code>OS=Windows_NT</code>. Feature-test macros (<code>_XOPEN_SOURCE 700</code>,</p>
+<p><code>_DEFAULT_SOURCE</code>, <code>_DARWIN_C_SOURCE</code> on Apple) keep clang from</p>
+<p>erroring on implicit declarations such as <code>realpath</code>; POSIX</p>
+<p><code>getline</code> was replaced by a portable <code>fgets</code> loop. Status is honest:</p>
+<p>Linux gcc/clang tested; macOS untested (audit only, no Mac);</p>
+<p>Windows mingw-w64 untested (no toolchain available to cross-compile;</p>
+<p><code>.exe</code> naming simulated on Linux), needs winpthreads, and the CLI&#x27;s</p>
+<p>POSIX shell quoting means MSYS2/Git Bash rather than native cmd;</p>
+<p>MSVC is unsupported (GNU statement expressions in generated C).</p>
+<h2>13. v6.4 / v6.5 additions — hardening, playground, runtime-in-KSHANA</h2>
+<p>v6.4.0 changed no syntax. It capped nesting depth at 1000 (error</p>
+<p>E105; also for int literals above int64 max and non-finite float</p>
+<p>literals), made invalid UTF-8/NUL source a clean E100 in both</p>
+<p>compilers, restricted HTTP builtins to http/https, and validated</p>
+<p>package names/URLs/refs and <code>pkg:</code> import containment</p>
+<p>(<code>docs/SECURITY.md</code>).</p>
+<p>v6.5.0 also changes no syntax. It adds importable stdlib modules</p>
+<p>written in KSHANA itself — <code>stdlib/kjson.ksh</code> (JSON parser/serializer</p>
+<p>returning a <code>KJson{kind,num,str,arr,obj}</code> value tree; kind -1 error,</p>
+<p>0 null, 1 bool, 2 number, 3 string, 4 array, 5 object;</p>
+<p><code>kjparse/kjvalid/kjget/kjstr/kjnum/kjkeys/kjstringify/kjesc</code> plus</p>
+<p>methods) and <code>stdlib/kstr.ksh</code> (`kslev/ksslug/kswords/kswrap/</p>
+<p>kscenter/kstrunc/ksrevwords`) — and grows the browser playground</p>
+<p>subset interpreter to most of the language. Semantics, costs and the</p>
+<p>C/KSHANA runtime boundary: <code>docs/RUNTIME-KSHANA.md</code> and</p>
+<p><code>playground/README.md</code>.</p>
+<h2>14. v6.6 additions — fast mode, int-key maps, string channels, hush</h2>
+<ul>
+<li><code>--fast</code> (build/run/emit-c): generated C drops <code>KS_NOINLINE</code> and the</li>
+</ul>
+<p>  build drops <code>-fno-omit-frame-pointer -fno-optimize-sibling-calls</code>.</p>
+<p>  Measured fib(35): 73 ms default (exact frame-walk traces), 44 ms</p>
+<p>  sibling-calls-only, 24 ms <code>--fast</code>. Traces under <code>--fast</code> are</p>
+<p>  approximate; tail recursion is constant-stack. The binary/runtime</p>
+<p>  cache keys include the mode.</p>
+<ul>
+<li>Int-key maps <code>n&lt;value&gt;</code> (<code>ni/ns/nf/nb/nai/nPoint</code>, recursive like</li>
+</ul>
+<p>  <code>m&lt;value&gt;</code>): literal <code>{1:&quot;a&quot;}</code> infers <code>ns</code>, <code>{}</code> still needs an</p>
+<p>  annotation (<code>m:ni:={}</code>), indexing/assignment/<code>mhas/mdel/mget</code> take</p>
+<p>  int keys, <code>@k:m</code> iterates int keys in insertion order, <code>mkeys</code></p>
+<p>  returns <code>ai</code>, printing is <code>{1: &quot;a&quot;}</code>. Mixed string/int keys in one</p>
+<p>  literal, or a key of the wrong kind, is a compile-time type error.</p>
+<ul>
+<li>String channels: <code>chnews(cap)</code>, <code>chsends</code>, <code>chrecvs</code>,</li>
+</ul>
+<p>  <code>chsendts(ch,s,ms):b</code>, <code>chrecvts(ch,ms):as</code> (<code>[&quot;1&quot;,value]</code> or</p>
+<p>  <code>[&quot;0&quot;,&quot;&quot;]</code> on timeout/closed). Same bounded/rendezvous/close</p>
+<p>  semantics as int channels; using the wrong kind of operation is</p>
+<p>  runtime error <code>R111</code> (catchable). <code>chclose</code> works for both.</p>
+<ul>
+<li><code>hush(b):b</code> dry-run mode: while on, <code>!</code>/<code>out</code>/<code>err</code> produce no</li>
+</ul>
+<p>  output (arguments still evaluate) and `fw/fa/sys/sh/shc/hpost/</p>
+<p>  hposth/mkd/rm/cp/mv/slp` are no-ops returning success values.</p>
+<p>  Returns the previous state. The REPL replays prior entries under</p>
+<p>  <code>hush(true)</code> (plus <code>seed(12345)</code>), so session side effects do not</p>
+<p>  repeat; only the new entry runs for real.</p>
+<ul>
+<li>Stack guard: on POSIX, SIGSEGV/SIGBUS is caught on an alternate</li>
+</ul>
+<p>  signal stack and reported as structured <code>R110</code> JSON with exit 1</p>
+<p>  (deep recursion no longer segfaults). Windows keeps OS defaults.</p>
+<ul>
+<li>LSP: <code>textDocumentSync: 2</code> (incremental ranged edits; full-text</li>
+</ul>
+<p>  changes still accepted) and <code>textDocument/definition</code> for</p>
+<p>  document-local functions/methods/structs/interfaces/variables.</p>
+<ul>
+<li>String runtime: one-pass <code>sp</code>, first-byte-scan <code>cnt</code>, non-zeroed</li>
+</ul>
+<p>  arena buffers where fully overwritten, manual <code>ts(int)</code>. The</p>
+<p>  string benchmark goes 89 ms -&gt; ~51 ms (1.31x CPython, was 0.74x).</p>
+<h2>15. v6.7 additions — sockets, futures, UTF-8, generics, LSP rename</h2>
+<ul>
+<li>TCP sockets (POSIX; Windows stubs return -1): <code>tcplisten(port):i</code></li>
+</ul>
+<p>  binds/listens (port 0 = ephemeral; <code>tcpport(fd):i</code> reads the bound</p>
+<p>  port), <code>tcpaccept(srv):i</code> blocks, <code>tcpacceptt(srv,ms):i</code> times out</p>
+<p>  with <code>tcperr()==&quot;timeout&quot;</code>, <code>tcpconnect(host,port):i</code> resolves via</p>
+<p>  getaddrinfo, <code>tcpsend(fd,data):i</code> sends all bytes, <code>tcprecv(fd,max):s</code></p>
+<p>  returns up to <code>max</code> bytes (<code>&quot;&quot;</code> on close/error, <code>tcperr()==&quot;closed&quot;</code></p>
+<p>  for orderly close), <code>tcpclose(fd):b</code>, <code>tcperr():s</code> last socket error</p>
+<p>  (<code>&quot;&quot;</code> when ok; also mirrored into <code>fe()</code>). Error-as-value throughout:</p>
+<p>  -1/<code>&quot;&quot;</code>/<code>false</code>, never throws. Text semantics: NUL bytes truncate</p>
+<p>  like every KSHANA string. Under <code>hush(true)</code> no socket is opened</p>
+<p>  (-1 + <code>tcperr()</code>), <code>tcpsend</code> reports the full length. SIGPIPE is</p>
+<p>  ignored once a listener is created. Example:</p>
+<p>  <code>examples/webserver.ksh</code> (HTTP/1.1, <code>Connection: close</code>).</p>
+<ul>
+<li>Futures: <code>ui</code> is the future-of-int type (<code>aui</code> = array of futures).</li>
+</ul>
+<p>  <code>fut(f,arg):ui</code> runs <code>$f(i):i</code> on a thread (the <code>spn</code> slot pool,</p>
+<p>  max 256 live). <code>await(f):i</code> joins and consumes the future (a second</p>
+<p>  await, or an invalid future, returns 0 with <code>fe()</code> set).</p>
+<p>  <code>awaitt(f,ms):ai</code> polls and returns <code>[1,value]</code> or <code>[0,0]</code> on</p>
+<p>  timeout (does not consume on timeout). <code>futdone(f):b</code> peeks without</p>
+<p>  consuming (false after consumption). <code>futall(fs:aui):ai</code> awaits in</p>
+<p>  order; <code>futrace(fs:aui):i</code> awaits the first to finish, the others</p>
+<p>  keep running and stay awaitable. Under <code>hush(true)</code>, <code>fut</code> returns</p>
+<p>  the invalid future -1.</p>
+<ul>
+<li>UTF-8: strings remain byte strings; <code>ulen(s):i</code> counts codepoints,</li>
+</ul>
+<p>  <code>uat(s,i):s</code>/<code>ucode(s,i):i</code> index by codepoint (negative from the</p>
+<p>  end; <code>&quot;&quot;</code>/<code>-1</code> out of range), <code>uchr(cp):s</code> encodes one codepoint</p>
+<p>  (<code>&quot;&quot;</code> for invalid/surrogate/out-of-range), <code>uslice(s,lo,hi):s</code></p>
+<p>  slices by codepoint with clamping, <code>uvalid(s):b</code> is strict UTF-8</p>
+<p>  validity (overlong forms and surrogates rejected). Invalid bytes</p>
+<p>  decode as a single U+FFFD step so the other builtins never crash.</p>
+<ul>
+<li>Generics v1: <code>$name&lt;T,U&gt;(params):ret{body}</code> where type parameters</li>
+</ul>
+<p>  are single Capital letters and may appear as <code>T</code>, <code>aT</code>, <code>mT</code>, <code>rT</code>,</p>
+<p>  <code>uT</code>, ... in parameter/return/local annotations. Templates are</p>
+<p>  monomorphized before analysis: each call site&#x27;s type set produces</p>
+<p>  one clone (<code>id__i</code>, <code>first__as</code>, <code>id__Point</code>), appended in discovery</p>
+<p>  order, identically in both compilers (fixpoint intact). Type</p>
+<p>  arguments are inferred syntactically from the arguments: literals,</p>
+<p>  array/map literals, annotated variables/parameters, variables with</p>
+<p>  a syntactic initializer type (<code>p:=Point{3,4}</code>), struct literals,</p>
+<p>  index/slice/length, annotated function returns, known-return</p>
+<p>  builtins, and nested generic calls. Conflicting or uninferred type</p>
+<p>  parameters are compile errors with an annotate-the-argument hint.</p>
+<p>  Templates that are never instantiated are removed without being</p>
+<p>  type-checked. <code>kshana fmt</code> prints the template form unchanged.</p>
+<ul>
+<li>LSP: <code>textDocument/references</code>, <code>textDocument/prepareRename</code> and</li>
+</ul>
+<p>  <code>textDocument/rename</code> join definition/completion/hover/symbols/</p>
+<p>  formatting. Document-local whole-word occurrences, skipping string</p>
+<p>  literals and <code>#</code> comments; rename rejects builtin/keyword/invalid</p>
+<p>  new names and renaming a builtin. Capabilities advertise</p>
+<p>  <code>referencesProvider</code> and <code>renameProvider.prepareProvider</code>.</p>
+<ul>
+<li>Docs site: <code>scripts/build_docs.py</code> renders <code>docs/*.md</code> plus</li>
+</ul>
+<p>  README/SPEC/DESIGN-AI to static HTML in <code>docs/site/</code> with an</p>
+<p>  examples gallery page generated from <code>examples/*.ksh</code>.</p></body></html>

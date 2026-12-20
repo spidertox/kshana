@@ -1,0 +1,800 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Readme — KSHANA</title><style>
+body{font-family:system-ui,sans-serif;max-width:860px;margin:2rem auto;
+padding:0 1rem;line-height:1.55;color:#1a1a2e;background:#fafafa}
+a{color:#0b7285} code{background:#e9ecef;padding:.1em .3em;border-radius:4px}
+pre{background:#1a1a2e;color:#e6e6fa;padding:1rem;border-radius:8px;
+overflow-x:auto} pre code{background:none;color:inherit;padding:0}
+table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
+nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
+h1,h2,h3{color:#16213e}
+</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><p>&lt;p align=&quot;center&quot;&gt;</p>
+<p>  &lt;img src=&quot;logo.svg&quot; alt=&quot;KSHANA logo&quot; width=&quot;180&quot;&gt;</p>
+<p>&lt;/p&gt;</p>
+<p>&lt;h1 align=&quot;center&quot;&gt;KSHANA&lt;/h1&gt;</p>
+<p>&lt;p align=&quot;center&quot;&gt;&lt;strong&gt;A programming language designed exclusively for AI coding agents.&lt;/strong&gt;&lt;/p&gt;</p>
+<p>&lt;p align=&quot;center&quot;&gt;</p>
+<p>  Symbol-dense ASCII syntax &amp;middot; one spelling per construct &amp;middot; structured JSON errors&lt;br&gt;</p>
+<p>  static verifier before execution &amp;middot; native speed (C &amp;rarr; &lt;code&gt;gcc -O2&lt;/code&gt;)</p>
+<p>&lt;/p&gt;</p>
+<hr>
+<p><em>Kshana</em> (क्षण) is Sanskrit for the smallest unit of time — a single instant.</p>
+<p>That is the promise: work that takes minutes, done in an instant.</p>
+<p>Every mainstream language was designed for human eyes: verbose keywords,</p>
+<p>multiple spellings for the same construct, significant whitespace, and error</p>
+<p>messages written for people. KSHANA is designed for the agent that actually</p>
+<p>writes the code. The only metrics are **total tokens from intent to working</p>
+<p>code<strong> (spec loading + generation + error feedback + retries), </strong>generation</p>
+<p>accuracy from a short spec<strong>, and </strong>native execution speed**. Humans are not</p>
+<p>the audience.</p>
+<h2>Example</h2>
+<pre><code class="language-kshana">$fib(n){?n&lt;2{^n}^fib(n-1)+fib(n-2)}t:=0;@i:1..10{t+=fib(i)}!t
+a:af:=[];~!eof(){a&lt;&lt;rdf()}sort(a);!a,sum(a)/|a|,a[0],a[-1]</code></pre>
+<p>The same Fibonacci program in the legacy keyword syntax is 139 characters;</p>
+<p>in canonical KSHANA it is 61 — less than half.</p>
+<p>Structs, modules, pattern matching and file I/O (v4) look like this</p>
+<p>(full program in <code>examples/app.ksh</code>):</p>
+<pre><code class="language-kshana">&amp;&quot;mod/store.ksh&quot;
+$pending(t:Task):b{^!t.done}
+tasks:=[Task{&quot;design&quot;,true,30},Task{&quot;code&quot;,false,90}]
+!|flt(tasks,pending)|,&quot;open tasks&quot;
+?=|tasks|{2{!&quot;plan ready&quot;}:{!&quot;plan changed&quot;}}
+!fw(&quot;/tmp/plan.txt&quot;,&quot;ok&quot;),fr(&quot;/tmp/plan.txt&quot;)</code></pre>
+<h2>Why</h2>
+<ul>
+<li><strong>One spelling per construct, enforced by the parser.</strong> `kshana check</li>
+</ul>
+<p>  --canonical` rejects aliases with a stable error code and the canonical</p>
+<p>  replacement as a hint. No decisions the model should not have to make.</p>
+<ul>
+<li><strong>ASCII sigils, not exotic glyphs.</strong> Research on APL/BQN-style languages</li>
+</ul>
+<p>  shows unique Unicode glyphs tokenize into multiple BPE tokens, so</p>
+<p>  symbol-dense code can still be token-expensive. KSHANA&#x27;s primary symbols</p>
+<p>  are plain ASCII (<code>$ ^ ? @ ~ !</code>), which tokenizers handle cheaply. Unicode</p>
+<p>  forms exist only as aliases.</p>
+<ul>
+<li><strong>Structured errors for repair loops.</strong> Every failure carries a stable</li>
+</ul>
+<p>  code (<code>E100</code>–<code>E104</code>, <code>E201</code>–<code>E205</code>, <code>E900</code>–<code>E901</code>), file/line/column,</p>
+<p>  <code>expected</code>/<code>got</code>, and a concrete hint — including did-you-mean</p>
+<p>  suggestions. <code>--json-errors</code> emits machine-readable JSON so an agent can</p>
+<p>  fix its own code without a human in the loop.</p>
+<ul>
+<li><strong>Static verifier before execution.</strong> Fixed-arity checks (including</li>
+</ul>
+<p>  builtins), type inference, and semantic checks run before anything</p>
+<p>  executes, so errors surface at compile time, not runtime.</p>
+<ul>
+<li><strong>Native speed.</strong> KSHANA compiles through C to a native binary with</li>
+</ul>
+<p>  <code>gcc -O2</code>. No interpreter, no runtime dependency.</p>
+<ul>
+<li><strong>A spec short enough to load once.</strong> The whole canonical syntax fits in</li>
+</ul>
+<p>  the table below; see <a href="design-ai.html">DESIGN-AI.md</a> for the design and the</p>
+<p>  research behind it, and <a href="spec.html">SPEC.md</a> for the full grammar.</p>
+<h2>Symbol table</h2>
+<table>
+<tr><th>Symbol</th><th>Meaning</th><th>Symbol</th><th>Meaning</th></tr>
+<tr><th><code>$name(args){}</code></th><th>function</th><th><code>^expr</code></th><th>return</th></tr>
+<tr><th><code>?cond{}:{}</code></th><th>if / else</th><th><code>@i:1..10{}</code></th><th>for-range, inclusive</th></tr>
+<tr><th><code>~cond{}</code></th><th>while</th><th><code>!expr</code></th><th>print</th></tr>
+<tr><th><code>x:=expr</code></th><th>assign</th><th>`&amp;&amp; \</th><th>\</th><th>!`</th><th>and / or / not</th></tr>
+<tr><th><code>!!</code> / <code>~~</code></th><th>break / continue</th><th><code>^^code</code></th><th>exit with code</th></tr>
+<tr><th><code>i f s b v</code></th><th>int / float / string / bool / void</th><th><code>#</code></th><th>comment</th></tr>
+<tr><th><code>ai af as ab</code></th><th>array types</th><th><code>[1,2]</code> <code>a[i]</code> <code>a[lo:hi]</code></th><th>literal / index / slice</th></tr>
+<tr><th>`\</th><th>a\</th><th>`</th><th>length</th><th><code>a&lt;&lt;v</code> push, <code>pop(a)</code></th><th>append / pop</th></tr>
+<tr><th><code>@x:a{}</code></th><th>for-each</th><th><code>rd() rdi() rdf() eof()</code></th><th>stdin input</th></tr>
+<tr><th><code>sort rev sum sp jn</code></th><th>sort, reverse, sum, split, join</th><th><code>abs min max sqrt pow floor ceil</code></th><th>math builtins</th></tr>
+<tr><th><code>%Name{f:i}</code></th><th>struct definition</th><th><code>Name{1}</code> <code>p.f</code></th><th>construct / field access</th></tr>
+<tr><th><code>aName</code></th><th>array of struct</th><th><code>&amp;&quot;mod.ksh&quot;</code></th><th>import module (include-once)</th></tr>
+<tr><th><code>?=x{1{}:{}}</code></th><th>pattern match (literal patterns)</th><th><code>map flt red idx</code></th><th>higher-order array ops</th></tr>
+<tr><th><code>fr fw fa fx fe</code></th><th>file read/write/append/exists/error</th><th><code>up lo tr has rep pre suf</code></th><th>string ops</th></tr>
+<tr><th><code>pi tau eu</code></th><th>math constants</th><th><code>--strict</code></th><th>warnings become errors</th></tr>
+<tr><th><code>*name</code></th><th>writable global declaration</th><th><code>args() err(s)</code></th><th>argv / stderr</th></tr>
+<tr><th><code>ord chr alp dig aln spc</code></th><th>char codes + classification</th><th><code>sys pid cwd env</code></th><th>process / environment</th></tr>
+<tr><th><code>js jget jnum jarr jkeys jesc jobj</code></th><th>JSON parse/build (dotted paths)</th><th><code>hget hpost hcode</code></th><th>HTTP via curl</th></tr>
+<tr><th><code>now today date clock rnd rndi seed</code></th><th>time + random</th><th><code>rxm rxf rxr</code></th><th>POSIX regex match/find/replace</th></tr>
+<tr><th><code>sh shc</code></th><th>shell capture / exit code</th><th><code>ls mkd rm cp mv isd base dir ext</code></th><th>path + file utils</th></tr>
+<tr><th><code>$Point.dist()</code> <code>p.dist()</code></th><th>struct method (implicit <code>self</code>)</th><th><code>??{ }:{ }</code> <code>thr ex</code></th><th>try/catch + throw</th></tr>
+<tr><th><code>a**b</code></th><th>power operator</th><th><code>sin cos log exp atan2 hypot clamp sgn</code></th><th>math (v6)</th></tr>
+<tr><th><code>padl padr rpt rvs cnt cap ttl</code></th><th>string ops (v6)</th><th><code>sha256 md5 b64e b64d hex unhex uuid</code></th><th>crypto/encoding</th></tr>
+<tr><th><code>hgeth hposth hhead</code></th><th>HTTP with headers</th><th><code>spn join nproc slp</code></th><th>pthreads</th></tr>
+<tr><th><code>aai aas aaName</code></th><th>nested arrays (recursive <code>a&lt;elem&gt;</code>)</th><th><code>mi mai mName</code> <code>{&quot;k&quot;:1}</code></th><th>string-key maps (recursive <code>m&lt;value&gt;</code>)</th></tr>
+<tr><th><code>mhas mdel mkeys mget</code></th><th>map ops</th><th><code>lnew lock unlock ltry</code></th><th>errorcheck mutex locks</th></tr>
+<tr><th><code>chnew chsend chrecv chclose</code></th><th>int channels (+ timed variants)</th><th><code>&amp;&quot;pkg:name&quot;</code></th><th>package import</th></tr>
+<tr><th><code>%Dog{+Animal}</code></th><th>struct embedding (composition)</th><th><code>%%Shape{area():i}</code></th><th>interface definition</th></tr>
+<tr><th><code>%Rect:Shape{...}</code></th><th>implements (checked at compile time)</th><th><code>aShape</code></th><th>array of interface values</th></tr>
+<tr><th><code>ri</code> <code>ok(v)</code> <code>bad(&quot;msg&quot;)</code></th><th>Result type (recursive <code>r&lt;elem&gt;</code>)</th><th><code>r.orelse(d)</code> <code>r.map(f)</code> <code>r.then(f)</code> <code>r.must()</code></th><th>Result ops</th></tr>
+<tr><th><code>trace()</code></th><th>last error&#x27;s stack trace string</th><th><code>kshana install user/repo@^1.2.0</code></th><th>semver packages + lockfile</th></tr>
+<tr><th><code>kshana repl</code> / <code>lsp</code> / <code>debug</code></th><th>REPL, language server, interactive debugger</th><th><code>self/bootstrap.sh</code></th><th>fixpoint test</th></tr>
+<tr><th><code>self/</code></th><th><strong>compiler written in KSHANA (v5)</strong></th><th><code>release/kshana.c</code></th><th>compiler as single-file C</th></tr>
+</table>
+<h2>Agent standard library (v5.1)</h2>
+<p>Real-world builtins for agent programs (full table + limits in</p>
+<p><a href="spec.html#8-v51-additions--agent-standard-library">SPEC.md</a>; demo in</p>
+<p><code>examples/agent_stdlib.ksh</code>). Everything is error-as-value: failure returns</p>
+<p><code>&quot;&quot;</code>/<code>0</code>/<code>false</code>/empty and <code>fe()</code> holds the last I/O error message.</p>
+<pre><code class="language-kshana">resp:=hget(&quot;https://api.example.com/v1/status&quot;)   # needs curl + network
+?js(resp){!jget(resp,&quot;data.state&quot;),jnum(resp,&quot;data.count&quot;),jarr(resp,&quot;data.items&quot;)}
+out:=jobj([&quot;status&quot;,&quot;date&quot;],[&quot;ok&quot;,today()]);!hpost(&quot;https://api.example.com/v1&quot;,out)
+!rxf(sh(&quot;git log -1 --oneline&quot;),&quot;[0-9a-f]{7,}&quot;),ls(&quot;.&quot;),base(&quot;/a/b/c.txt&quot;)</code></pre>
+<p>HTTP shells out to <code>curl</code> (30s timeout, redirects followed) — the only</p>
+<p>runtime dependency beyond libc. JSON access uses dotted paths</p>
+<p>(<code>jget(j,&quot;choices.0.text&quot;)</code>); <code>jobj</code> values that are already valid</p>
+<p>non-string JSON (<code>&quot;42&quot;</code>, <code>&quot;true&quot;</code>, <code>&quot;{...}&quot;</code>) are embedded raw, everything</p>
+<p>else is quoted/escaped.</p>
+<p>Legacy keyword syntax (Hinglish, English, and Unicode aliases) still</p>
+<p>compiles for backward compatibility, but it is non-canonical; <code>kshana fmt</code></p>
+<p>rewrites any alias form into the canonical symbol form.</p>
+<h2>What&#x27;s new in v6.7.0</h2>
+<p>Sockets, futures, Unicode, generics. Both compilers, fixpoint intact.</p>
+<p>Full notes: <code>docs/releases/v6.7.0.md</code>.</p>
+<ul>
+<li><strong>TCP sockets</strong>: <code>tcplisten(port)</code> (0 = ephemeral, read it back with</li>
+</ul>
+<p>  <code>tcpport</code>), <code>tcpaccept</code>/<code>tcpacceptt(srv,ms)</code>, <code>tcpconnect(host,port)</code>,</p>
+<p>  <code>tcpsend</code>, <code>tcprecv</code>, <code>tcpclose</code>, <code>tcperr()</code> — error-as-value</p>
+<p>  (fd or -1), no exceptions. <code>examples/webserver.ksh</code> is a real HTTP</p>
+<p>  server on a socket (<code>kshana run examples/webserver.ksh -- 8080</code>,</p>
+<p>  then curl it; <code>/namaste</code> serves Hindi text). POSIX; Windows stubs</p>
+<p>  return -1 with <code>tcperr()</code> set. <code>hush(true)</code> opens no sockets.</p>
+<ul>
+<li><strong>Futures</strong>: <code>fut(f,arg):ui</code> starts <code>$f(i):i</code> on a thread (over</li>
+</ul>
+<p>  <code>spn</code>); <code>await(f)</code> joins and consumes, <code>awaitt(f,ms)</code> returns</p>
+<p>  <code>[1,value]</code>/<code>[0,0]</code>, <code>futdone(f)</code> peeks, <code>futall(fs:aui):ai</code> joins</p>
+<p>  in order, <code>futrace(fs:aui)</code> joins the first to finish. <code>ui</code> is a</p>
+<p>  real type (future-of-int); <code>aui</code> arrays of futures work everywhere</p>
+<p>  arrays do.</p>
+<ul>
+<li><strong>UTF-8 codepoints</strong>: <code>ulen</code> (codepoints, not bytes), <code>uat</code>,</li>
+</ul>
+<p>  <code>ucode</code>, <code>uchr</code>, <code>uslice</code>, <code>uvalid</code>. Hindi text counts correctly:</p>
+<p>  <code>ulen(&quot;नमस्ते&quot;)</code> is 6 while <code>|&quot;नमस्ते&quot;|</code> is 18 bytes. Invalid bytes</p>
+<p>  decode as one U+FFFD step; <code>uvalid</code> is strict.</p>
+<ul>
+<li><strong>Generics v1</strong>: <code>$id&lt;T&gt;(x:T):T{^x}</code>, <code>$first&lt;T&gt;(a:aT):T{^a[0]}</code>,</li>
+</ul>
+<p>  <code>$pair&lt;T,U&gt;(...)</code> — monomorphized per call-site type set in both</p>
+<p>  compilers (identical clones, fixpoint intact). Type arguments are</p>
+<p>  inferred syntactically from literals, array/map literals, annotated</p>
+<p>  or syntactically-typed variables, struct literals and nested</p>
+<p>  generic calls; if inference fails the error says to annotate the</p>
+<p>  argument. Uninstantiated templates are not type-checked.</p>
+<ul>
+<li><strong>LSP rename/references</strong>: <code>textDocument/references</code>,</li>
+</ul>
+<p>  <code>prepareRename</code> and <code>rename</code> (document-local, skips strings and</p>
+<p>  comments, rejects builtin/keyword new names). VS Code extension</p>
+<p>  v0.4.0 registers reference + rename providers.</p>
+<ul>
+<li><strong>Docs site</strong>: <code>python3 scripts/build_docs.py</code> generates static</li>
+</ul>
+<p>  HTML from <code>docs/*.md</code> + README/SPEC/DESIGN-AI into <code>docs/site/</code>,</p>
+<p>  including an examples gallery (<code>examples.html</code>).</p>
+<h2>What&#x27;s new in v6.6.0</h2>
+<p>The remaining known gaps, closed. Both compilers, fixpoint intact.</p>
+<p>Full notes: <code>docs/releases/v6.6.0.md</code>.</p>
+<ul>
+<li><strong><code>--fast</code> mode</strong>: <code>kshana --fast run/build/emit-c</code> drops frame</li>
+</ul>
+<p>  pointers, the sibling-call ban and <code>noinline</code>, so user functions</p>
+<p>  inline and tail-call. Measured fib(35): <strong>73 ms default</strong> (exact</p>
+<p>  stack traces) → 44 ms (sibling calls only) → <strong>24 ms <code>--fast</code></strong></p>
+<p>  (= the no-trace baseline). Default stays exact-trace because agents</p>
+<p>  repair from traces; <code>--fast</code> trades trace fidelity (inlined/tail</p>
+<p>  frames may merge) for speed and constant-stack tail recursion.</p>
+<ul>
+<li><strong>String speed</strong>: one-pass <code>sp</code> split, first-byte-scan <code>cnt</code>,</li>
+</ul>
+<p>  raw (non-zeroed) arena buffers for fully-overwritten strings,</p>
+<p>  manual <code>ts(int)</code>. String benchmark **89 ms → ~51 ms, now 1.31x</p>
+<p>  faster than CPython** (was 0.74x).</p>
+<ul>
+<li><strong>String channels</strong>: <code>chnews/chsends/chrecvs/chsendts/chrecvts</code></li>
+</ul>
+<p>  (timed receive returns <code>[&quot;1&quot;,value]</code>/<code>[&quot;0&quot;,&quot;&quot;]</code>); mixing int and</p>
+<p>  string channel ops is structured <code>R111</code>. Struct channels are still</p>
+<p>  not supported — send a serialized string.</p>
+<ul>
+<li><strong>Int-key maps</strong>: <code>ni/ns/nf/nb/nai/nPoint</code> mirror <code>mi/...</code></li>
+</ul>
+<p>  (<code>m:ns:={1:&quot;a&quot;}</code>, <code>m[3]=&quot;c&quot;</code>, <code>@k:m</code> yields int keys, <code>mkeys</code></p>
+<p>  returns <code>ai</code>). Literals infer the key kind; mixed keys are a</p>
+<p>  compile error.</p>
+<ul>
+<li><strong>REPL without repeated side effects</strong>: session replay now runs</li>
+</ul>
+<p>  under the new <code>hush(true)</code> dry-run mode — prior <code>!</code>/<code>out</code>/<code>err</code></p>
+<p>  output is suppressed and side-effect builtins</p>
+<p>  (<code>fw/fa/sys/sh/shc/hpost*/mkd/rm/cp/mv/slp</code>) are no-ops, so only</p>
+<p>  the new entry executes for real. <code>hush(b):b</code> is also a normal</p>
+<p>  builtin (returns the previous state).</p>
+<ul>
+<li><strong>LSP</strong>: incremental sync (kind 2, ranged edits; full-text still</li>
+</ul>
+<p>  accepted) and <code>textDocument/definition</code> (functions, methods,</p>
+<p>  structs, interfaces, variables). VS Code extension v0.3.0 sends</p>
+<p>  ranged changes and registers a definition provider.</p>
+<ul>
+<li><strong>Deep-recursion safety</strong>: a SIGSEGV/SIGBUS guard on an alternate</li>
+</ul>
+<p>  signal stack turns stack overflow into structured <code>R110</code> JSON</p>
+<p>  (exit 1) instead of a segfault. POSIX only; <code>--fast</code> tail calls</p>
+<p>  avoid the overflow for tail-recursive code.</p>
+<h2>What&#x27;s new in v6.5.0</h2>
+<p>Release process, a much bigger playground, runtime-in-KSHANA stdlib</p>
+<p>modules, and community files. No language syntax changes; the only</p>
+<p>compiler change is the version string, in both compilers, fixpoint</p>
+<p>intact. Full notes: <code>docs/releases/v6.5.0.md</code>, history in</p>
+<p><code>CHANGELOG.md</code> (reconstructed back to v3.0.0).</p>
+<ul>
+<li><strong>Playground</strong>: <code>playground/index.html</code> (single file, open it) now</li>
+</ul>
+<p>  interprets most of the language in JavaScript — nested arrays, maps,</p>
+<p>  structs, methods, embedding, interfaces, Result, match, try/catch,</p>
+<p>  <code>**</code>, <code>map/flt/red</code>, and the pure builtins (math/string/JSON/</p>
+<p>  base64/hex/char/random/time). 26 of the 38 canonical test programs</p>
+<p>  produce byte-identical output to the native compiler; the rest need</p>
+<p>  stdin/files/modules/threads/locks/crypto/HTTP and fail with an</p>
+<p>  honest subset error. Compiling the real compiler to WebAssembly was</p>
+<p>  attempted: clang has a wasm32 target in the build environment but no</p>
+<p>  WASI sysroot/Emscripten, and the compiler C needs libc, pthreads and</p>
+<p>  <code>popen</code> — evidence and subset scope in <code>playground/README.md</code>.</p>
+<p>  Tests: <code>node playground/test_playground.js</code> (44 checks).</p>
+<ul>
+<li><strong>Runtime in KSHANA</strong>: <code>stdlib/kjson.ksh</code> is a full JSON</li>
+</ul>
+<p>  parser/serializer written in KSHANA (mutable <code>KJson</code> value tree,</p>
+<p>  <code>kjparse</code>/<code>node.get(&quot;a.b.0&quot;)</code>/<code>node.stringify()</code>), and</p>
+<p>  <code>stdlib/kstr.ksh</code> adds string utilities (<code>kslev</code>, <code>ksslug</code>,</p>
+<p>  <code>kswords</code>, <code>kswrap</code>, …). Import them like any module</p>
+<p>  (<code>&amp;&quot;stdlib/kjson.ksh&quot;</code>). Compared against the C builtins in</p>
+<p>  canonical test 38; demo in <code>examples/stdlib_kshana.ksh</code>. The KSHANA</p>
+<p>  JSON module is ~13x slower than the C builtins and normalizes</p>
+<p>  numbers (<code>2.50</code> → <code>2.5</code>); what stays in C and why (arena, I/O,</p>
+<p>  threads, regex, crypto, stack trace) is in</p>
+<p>  <code>docs/RUNTIME-KSHANA.md</code>.</p>
+<ul>
+<li><strong>Release process</strong>: <code>CHANGELOG.md</code>, semver policy + tag guide in</li>
+</ul>
+<p>  <code>docs/RELEASING.md</code>, release-notes drafts in <code>docs/releases/</code>, and</p>
+<p>  <code>scripts/check_version.py</code>, which fails if any version string in the</p>
+<p>  repo disagrees with the compiler&#x27;s.</p>
+<ul>
+<li><strong>Community</strong>: <code>CONTRIBUTING.md</code>, <code>CODE_OF_CONDUCT.md</code>, root</li>
+</ul>
+<p>  <code>SECURITY.md</code> (trust model + reporting; audit in</p>
+<p>  <code>docs/SECURITY.md</code>), GitHub issue/PR templates.</p>
+<h2>What&#x27;s new in v6.4.0</h2>
+<p>A hardening release: fuzzing, sanitizers, a security audit, benchmarks</p>
+<p>and CI — in both compilers, fixpoint intact. Details:</p>
+<p><code>docs/SECURITY.md</code>, <code>bench/README.md</code>, <code>docs/LLVM.md</code>, <code>ci/README.md</code>.</p>
+<p>Tests: <code>tests-symbol/run_v64_tests.py</code> (70 checks, both compilers) and</p>
+<p><code>tests-symbol/fuzz_compiler.py</code> (seeded mutation fuzzing).</p>
+<ul>
+<li><strong>Fuzz + ASan/UBSan</strong>: 20,000 mutated programs through the Python</li>
+</ul>
+<p>  compiler and 2,400 through the self-hosted compiler under</p>
+<p>  ASan/UBSan, zero crashes/hangs after fixes. Bugs found and fixed:</p>
+<p>  <code>hex(&quot;&quot;)</code> returned unterminated garbage; <code>rpt()</code>/<code>padl()</code> size</p>
+<p>  overflow was a heap overflow (now R102); ~10k nested parens segfaulted</p>
+<p>  the self-hosted compiler and ~20k operator chains hung both —</p>
+<p>  nesting is now capped at depth 1000 with structured error <strong>E105</strong>;</p>
+<p>  int literals above int64 max and <code>1e999</code> are E105 instead of invalid</p>
+<p>  C or silent saturation; invalid UTF-8/NUL source is a clean E100 in</p>
+<p>  both compilers (was a traceback / silent truncation). Lex errors now</p>
+<p>  carry the same message and code from both compilers. The arena</p>
+<p>  allocator zero-fills.</p>
+<ul>
+<li><strong>Security</strong>: HTTP builtins only speak http/https</li>
+</ul>
+<p>  (<code>hget(&quot;file:///etc/passwd&quot;)</code> is blocked, redirects included), POST</p>
+<p>  bodies starting with <code>@</code> are sent literally (no curl file read),</p>
+<p>  CR/LF headers are rejected. Package names, git URLs/refs, locked</p>
+<p>  commits and GitHub shorthand are validated (no <code>../</code>, <code>ext::</code>,</p>
+<p>  option injection); <code>pkg:</code> imports cannot escape the packages</p>
+<p>  directory. Shell quoting of curl arguments was already correct and</p>
+<p>  is now regression-tested. <code>sh()</code>/<code>fr()</code> remain deliberate</p>
+<p>  capabilities — see the trust model in <code>docs/SECURITY.md</code>.</p>
+<ul>
+<li><strong>Performance</strong>: the self-hosted compiler&#x27;s lexer was O(n²) on long</li>
+</ul>
+<p>  lines and AST child access O(n²) for many-child nodes:</p>
+<p>  <code>check self/cli.ksh</code> ~750–1460 ms → ~410–510 ms; a 5,000-element</p>
+<p>  array literal ~800 ms → ~63 ms. Runtime <code>sp()</code> splits into one</p>
+<p>  shared buffer and <code>jn()</code> no longer strcat-loops. Public bench suite</p>
+<p>  in <code>bench/</code> (<code>run_bench.py</code> prints the table): fib(35) 74 ms (21x</p>
+<p>  Python), sort 200k 44 ms, json 72 ms, string 89 ms (0.74x Python —</p>
+<p>  honest), thread 73 ms.</p>
+<ul>
+<li><strong>LLVM</strong>: assessed, not built — <code>CC=clang</code> already runs the</li>
+</ul>
+<p>  generated C through LLVM with mixed results vs gcc (within ~20%);</p>
+<p>  a direct IR backend would double codegen in both compilers.</p>
+<p>  Evidence and the future plan: <code>docs/LLVM.md</code>.</p>
+<ul>
+<li><strong>CI</strong>: a complete GitHub Actions workflow (all suites on gcc+clang,</li>
+</ul>
+<p>  fixpoint, fuzz smoke, ASan/UBSan job) is ready in</p>
+<p>  <code>ci/github-actions.yml</code>. It is not in <code>.github/workflows/</code> because</p>
+<p>  the maintaining automation lacks write permission there (403);</p>
+<p>  <code>ci/README.md</code> is the one-minute enable guide for the repo owner.</p>
+<ul>
+<li><strong>Breaking</strong>: <code>hget</code>/<code>hpost</code>/<code>hcode</code> on <code>file://</code> (or any</li>
+</ul>
+<p>  non-http/https URL) now fail; nesting deeper than 1000 and</p>
+<p>  out-of-range numeric literals are compile errors.</p>
+<h2>What&#x27;s new in v6.3.0</h2>
+<p>An LSP server, a real interactive debugger, and a platform portability</p>
+<p>pass — in both compilers, fixpoint intact. Tests:</p>
+<p><code>tests-symbol/run_v63_tests.py</code> (protocol + debugger + platform audit,</p>
+<p>both compilers).</p>
+<ul>
+<li><strong>LSP</strong>: <code>kshana lsp</code> is a stdio JSON-RPC language server:</li>
+</ul>
+<p>  diagnostics from the real parser+analyzer (imports expanded, stable</p>
+<p>  error codes + hints), hover (all 147 builtins documented, plus</p>
+<p>  document symbols), completion (builtins/keywords/types/snippets/</p>
+<p>  document symbols), document symbols, and formatting. Full-document</p>
+<p>  sync; positions are byte offsets. The VS Code extension in</p>
+<p>  <code>vscode-kshana/</code> is now an LSP client for it (no npm dependencies;</p>
+<p>  <code>kshana.serverPath</code> setting).</p>
+<ul>
+<li><strong>Interactive debugger</strong>: <code>kshana debug file.ksh</code> (or</li>
+</ul>
+<p>  <code>kshana run --break 12 --break fib file.ksh</code>) stops at entry, then at</p>
+<p>  line/function breakpoints. Commands on stdin, prompt on stderr:</p>
+<p>  <code>b &lt;line|fn&gt;</code>, <code>clear</code>, <code>info</code>, <code>c</code>, <code>s</code> (step), <code>n</code> (next, over</p>
+<p>  calls), <code>p &lt;var&gt;</code>, <code>vars</code>, <code>bt</code>, <code>q</code>, <code>help</code>. Variable values come</p>
+<p>  from per-frame tables codegen registers in <code>--debug</code> builds</p>
+<p>  (params+locals, globals in main). <code>kshana run --debug</code> still just</p>
+<p>  traces; a <code>--debug</code> binary also honours <code>KSHANA_DBG=1</code> /</p>
+<p>  <code>KSHANA_BREAK=12,fib</code> at runtime. New builtin <code>rdb(n):s</code> reads</p>
+<p>  exactly n stdin bytes (the LSP framing primitive).</p>
+<ul>
+<li><strong>Platforms</strong>: Windows portability guards in the generated C</li>
+</ul>
+<p>  (regex stub, <code>mkdir</code>/<code>realpath</code>/<code>localtime</code>/<code>sysconf</code>/<code>HOME</code>/<code>TEMP</code></p>
+<p>  fallbacks, <code>.exe</code> output naming), <code>_XOPEN_SOURCE</code>/<code>_DARWIN_C_SOURCE</code></p>
+<p>  so clang no longer errors on implicit <code>realpath</code>, and POSIX</p>
+<p>  <code>getline</code> replaced with a portable reader. Honest status below.</p>
+<h3>Platform matrix (v6.5.0, honest; unchanged from v6.4.0)</h3>
+<table>
+<tr><th>Platform</th><th>Status</th><th>Evidence</th></tr>
+<tr><th>Linux x86_64, gcc</th><th><strong>tested</strong></th><th>full test suites + fixpoint</th></tr>
+<tr><th>Linux, clang 23</th><th><strong>tested</strong> (simulates the macOS compiler family, not macOS)</th><th>whole compiler C builds with <code>-Werror=implicit-function-declaration</code>; LSP/debugger smoke</th></tr>
+<tr><th>Termux/Android, clang</th><th>supported by design, not retested in v6.3</th><th><code>$TMPDIR</code> temp files, cc/gcc/clang detection</th></tr>
+<tr><th>macOS, clang (arm64/x86_64)</th><th><strong>untested</strong> — no Mac available</th><th>audit: every POSIX API used exists on Darwin (<code>regex.h</code>, <code>dirent.h</code>, <code>realpath</code>, <code>localtime_r</code>, <code>nanosleep</code>, <code>sysconf</code>, <code>popen</code>); flags (<code>-fno-optimize-sibling-calls</code>, <code>-fwrapv</code>) are clang-supported; frame-pointer chain layout matches on x86_64/arm64</th></tr>
+<tr><th>Windows, mingw-w64 gcc/clang</th><th><strong>untested</strong> — no mingw toolchain here (cross-compile attempt fails on missing headers)</th><th>guards above; <code>.exe</code> naming simulated via <code>OS=Windows_NT</code> on Linux; regex builtins return an error value (no <code>regex.h</code> in mingw); needs winpthreads for pthread/<code>clock_gettime</code>/<code>nanosleep</code></th></tr>
+<tr><th>Windows, MSVC / native cmd</th><th><strong>unsupported</strong></th><th>generated C uses GNU statement expressions; the CLI shells out with POSIX quoting, so use MSYS2/Git Bash</th></tr>
+</table>
+<h2>What&#x27;s new in v6.2.0</h2>
+<p>Struct embedding + interfaces, a Result type, always-on stack traces, and</p>
+<p>a real package manager — in both compilers, fixpoint (byte-identical</p>
+<p>emitted C) intact. Demo in <code>examples/v62.ksh</code>; full semantics in</p>
+<p><a href="spec.html#11-v62-additions--embedding-interfaces-result-stack-trace-packages">SPEC.md</a>.</p>
+<pre><code class="language-kshana">%Animal{name:s,legs:i}
+$Animal.speak():s{^self.name+&quot; bolta hai&quot;}
+%Dog{+Animal,breed:s}                 # embedding: fields+methods promoted
+%%Shape{area():i,name():s}            # interface (method set)
+%Rect:Shape{w:i,h:i}                  # implements: verified at compile time
+$Rect.area():i{^self.w*self.h}
+$Rect.name():s{^&quot;rect&quot;}
+shapes:aShape:=[Rect{3,4}]            # concrete values box into Shape
+$divr(a:i,b:i):ri{?b==0{^bad(&quot;zero&quot;)};^ok(a/b)}   # Result type ri
+!divr(10,2),divr(1,0).orelse(-1)      # ok(5) -1</code></pre>
+<ul>
+<li><strong>Embedding (composition)</strong>: <code>%Dog{+Animal,breed:s}</code> flattens Animal&#x27;s</li>
+</ul>
+<p>  fields in order (<code>Dog{&quot;rex&quot;,4,&quot;lab&quot;}</code>), promotes fields and methods</p>
+<p>  (own method wins; ambiguous promotion is a compile error), converts</p>
+<p>  implicitly <code>Dog</code> → <code>Animal</code> where Animal is expected, and <code>d.Animal</code></p>
+<p>  reads/writes the embedded part. No vtables, no class hierarchy.</p>
+<ul>
+<li><strong>Interfaces</strong>: <code>%%Shape{area():i}</code> declares a method set;</li>
+</ul>
+<p>  <code>%Rect:Shape{...}</code> is verified at compile time (missing/mismatched</p>
+<p>  methods are listed). Concrete structs box into interface values</p>
+<p>  anywhere a Shape is expected (<code>aShape</code>, <code>mShape</code>, params, returns);</p>
+<p>  dispatch is a generated switch. Interfaces can embed interfaces</p>
+<p>  (<code>%%Sized{+Shape,perimeter():i}</code>). Calling a method on an empty</p>
+<p>  (nil) interface value is catchable <strong>R109</strong>. Signature match is exact</p>
+<p>  types — annotate interface methods.</p>
+<ul>
+<li><strong>Result</strong>: recursive <code>r&lt;elem&gt;</code> (<code>ri</code>, <code>rs</code>, <code>rPoint</code>, <code>rai</code>, <code>rri</code>).</li>
+</ul>
+<p>  <code>ok(v)</code> / <code>bad(&quot;msg&quot;)</code> construct (bad needs an expected-type context:</p>
+<p>  annotation/return/parameter), read-only <code>.ok/.val/.err</code> (nil-safe),</p>
+<p>  <code>.orelse(d)</code>, <code>.map(f)</code>, <code>.then(f)</code> (f: T → rU), <code>.must()</code> throws</p>
+<p>  catchable <strong>R108</strong>. Prints as <code>ok(3)</code> / <code>bad(&quot;msg&quot;)</code>. Reference</p>
+<p>  semantics like arrays/maps; default is a nil result.</p>
+<ul>
+<li><strong>Stack trace always on</strong>: runtime-error JSON always carries</li>
+</ul>
+<p>  <code>&quot;stack&quot;:[...]</code> and <code>trace()</code> returns the last error&#x27;s stack</p>
+<p>  (<code>&quot;main:1 &gt; outer:3 &gt; inner:1&quot;</code>, line = function definition line) —</p>
+<p>  no <code>--debug</code> or <code>??</code> needed. Implemented by walking the frame-pointer</p>
+<p>  chain (zero per-call instrumentation; user functions are <code>noinline</code></p>
+<p>  and sibling-call optimization is off so frames are exact). Measured</p>
+<p>  fib(35): 75ms vs 24ms without trace support vs 156ms for the old</p>
+<p>  per-call tracking — always-on and 2.1x faster than the old opt-in.</p>
+<ul>
+<li><strong>Package manager</strong>: semver constraints (<code>@^1.2.0</code>, <code>@~1.2</code>, <code>@&gt;=1,&lt;2</code>,</li>
+</ul>
+<p>  <code>@1.2.x</code>, exact), branch pins (<code>#dev</code>), manifest <code>kshana.json</code> with</p>
+<p>  transitive dependencies, lockfile <code>kshana.lock</code> (<code>install --locked</code></p>
+<p>  reproduces exact ref+commit), registry index <code>kshana-index.json</code></p>
+<p>  (bare names resolve through it; <code>--index</code> / <code>$KSHANA_INDEX</code> /</p>
+<p>  <code>./kshana-index.json</code> / <code>~/.kshana/index.json</code>), and</p>
+<p>  <code>install</code>/<code>list</code>/<code>remove</code>/<code>update</code> with versions shown.</p>
+<h2>What&#x27;s new in v6.1.0</h2>
+<p>Nested arrays, string-key maps, and locks/channels — in both compilers,</p>
+<p>fixpoint (byte-identical emitted C) intact. Demo in <code>examples/v6.ksh</code>;</p>
+<p>full semantics in <a href="spec.html#10-v61-additions--nested-arrays-maps-lockschannels">SPEC.md</a>.</p>
+<pre><code class="language-kshana">a:=[[1,2],[3,4]];a[0][1]:=9;a[1]&lt;&lt;6;!a
+m:={&quot;x&quot;:1};m[&quot;z&quot;]:=3;!m,|m|,mget(m,&quot;no&quot;,42)
+lk:=lnew();lock(lk);unlock(lk)
+ch:=chnew(2);chsend(ch,7);!chrecv(ch)</code></pre>
+<ul>
+<li><strong>Nested arrays</strong>: recursive type spelling <code>a&lt;elem&gt;</code> — <code>aai</code>, <code>aas</code>,</li>
+</ul>
+<p>  <code>aaPoint</code>, <code>ami</code>. Literal/index/assign/push/length/iterate/print/</p>
+<p>  equality/slice all compose; write-through chains (<code>a[0][1]:=v</code>,</p>
+<p>  <code>a[0]&lt;&lt;v</code>, <code>a[0].x:=v</code>) and structured bounds errors (R101) included.</p>
+<ul>
+<li><strong>Maps</strong>: recursive <code>m&lt;value&gt;</code> — <code>mi</code>, <code>ms</code>, <code>mai</code>, <code>mPoint</code>, <code>mmi</code>.</li>
+</ul>
+<p>  String keys, insertion-order iteration/print, <code>+</code> merge (right wins),</p>
+<p>  key-based equality, <code>mhas/mdel/mkeys/mget</code>; missing key is catchable</p>
+<p>  R104. Empty map needs annotation: <code>m:mi:={}</code>.</p>
+<ul>
+<li><strong>Locks</strong>: <code>lnew/lock/unlock/ltry</code> on error-checking pthreads mutexes —</li>
+</ul>
+<p>  recursive lock / foreign unlock is catchable R106 instead of a silent</p>
+<p>  deadlock. (Multi-lock ordering deadlock can still block; <code>ltry</code> is the</p>
+<p>  escape hatch.)</p>
+<ul>
+<li><strong>Channels</strong>: <code>chnew(cap)</code> (0 = rendezvous), <code>chsend/chrecv</code>, timed</li>
+</ul>
+<p>  <code>chsendt/chrecvt</code> (false / <code>[0,0]</code> + <code>fe()</code> on timeout), <code>chclose</code></p>
+<p>  wakes everyone (senders R107, receivers drain then R107). Int values,</p>
+<p>  matching <code>spn</code>&#x27;s <code>(int)-&gt;int</code> thread model.</p>
+<ul>
+<li>Try/catch, <code>fe()</code>, RNG and call-stack state are now per-thread.</li>
+</ul>
+<h2>What&#x27;s new in v6.0.0</h2>
+<p>Struct methods, try/catch, real threads, a package manager, a REPL, a</p>
+<p>debug trace, and a much bigger stdlib — in both compilers, fixpoint</p>
+<p>(byte-identical emitted C) intact. Full details + limits in</p>
+<p><a href="spec.html#9-v60-additions--methods-trycatch-concurrency-packages-repl">SPEC.md</a>;</p>
+<p>demo in <code>examples/v6.ksh</code>.</p>
+<pre><code class="language-kshana">%Point{x:i,y:i}
+$Point.dist2():i{^self.x*self.x+self.y*self.y}
+p:=Point{3,4}
+!p.dist2(),2**10,sha256(&quot;abc&quot;)
+??{thr(&quot;boom&quot;)}:{!ex()}
+$sq(n:i):i{slp(50);^n*n}
+a:=spn(sq,7);b:=spn(sq,8);!join(a),join(b)</code></pre>
+<ul>
+<li><strong>Methods</strong>: <code>$Point.dist()</code> with implicit <code>self</code>, called as <code>p.dist()</code>.</li>
+</ul>
+<p>  No inheritance — composition is the pattern.</p>
+<ul>
+<li><strong>Try/catch</strong>: <code>??{ }:{ }</code> catches <code>thr(&quot;msg&quot;)</code>, index errors (R101) and</li>
+</ul>
+<p>  division by zero (R103, now a structured error instead of a crash);</p>
+<p>  <code>ex()</code> is the message. Uncaught errors are one JSON line with</p>
+<p>  code/severity/message/line/stack.</p>
+<ul>
+<li><strong>Concurrency</strong>: <code>spn(f,arg)</code>/<code>join(h)</code> on real pthreads for</li>
+</ul>
+<p>  <code>$f(i):i</code> functions. (Locks/channels arrived in v6.1.0, above.)</p>
+<ul>
+<li><strong>Stdlib</strong>: trig/log/exp, <code>clamp</code>, <code>**</code>, string pad/repeat/reverse/</li>
+</ul>
+<p>  count/capitalize/title, file size/mtime/abs-path, HTTP with custom</p>
+<p>  headers (<code>hgeth</code>/<code>hposth</code>/<code>hhead</code>), SHA-256/MD5 (own C code, no</p>
+<p>  OpenSSL), base64, hex, UUID, <code>rln</code>/<code>tty</code>/<code>out</code> for interactive I/O.</p>
+<ul>
+<li><strong>REPL</strong>: <code>kshana repl</code> — stateful, bare expressions print, errors</li>
+</ul>
+<p>  don&#x27;t kill the session (<code>:q</code>, <code>:reset</code>).</p>
+<ul>
+<li><strong>Packages</strong>: <code>kshana install user/repo</code> clones into</li>
+</ul>
+<p>  <code>~/.kshana/packages/</code>; <code>&amp;&quot;pkg:name&quot;</code> imports it. <code>list</code>/<code>remove</code></p>
+<p>  included; no version resolution yet.</p>
+<ul>
+<li><strong>Debugger</strong>: <code>kshana run --debug</code> traces every line + function entry</li>
+</ul>
+<p>  to stderr. Since v6.3.0 <code>kshana debug</code> / <code>--break</code> adds interactive</p>
+<p>  breakpoints, step/next, and variable printing (see above).</p>
+<ul>
+<li><strong><code>--strict-canonical</code></strong>: <code>--canonical</code> plus single-quote strings,</li>
+</ul>
+<p>  <code>++</code>/<code>--</code>, <code>-&gt;</code>, and number underscores rejected.</p>
+<ul>
+<li><strong>Formatter</strong> preserves comments (own line before the next statement)</li>
+</ul>
+<p>  and stays idempotent over the whole corpus.</p>
+<h2>Quick start</h2>
+<p>Requirements: any C compiler (<code>cc</code>/<code>gcc</code>/<code>clang</code>). <strong>Python is not needed</strong> —</p>
+<p>the compiler ships as a single generated C file, <code>release/kshana.c</code></p>
+<p>(the KSHANA-written compiler from <code>self/</code>, emitted as C), and one command</p>
+<p>builds the native <code>kshana-bin</code> (484 KB on linux-x86_64):</p>
+<pre><code class="language-bash">./install.sh                          # build ./kshana-bin, no Python
+./kshana-bin run examples/data.ksh    # compile + run immediately
+./install.sh --prefix ~/.local        # optional: install as ~/.local/bin/kshana
+./kshana build demo.ksh               # build a native binary (./demo)
+./kshana build demo.ksh -o myapp      # choose the binary name
+./kshana check --canonical --json-errors file.ksh   # verifier, JSON errors
+./kshana run --json file.ksh          # structured output + exit code
+./kshana run --no-cache file.ksh      # binary cache band (default: cache on)
+./kshana fmt file.ksh                 # rewrite to canonical form (-w in place)
+./kshana check --strict file.ksh      # unused/unreachable/missing-return = error
+./kshana repl                         # interactive REPL (state, expr prints)
+./kshana install user/repo@^1.2.0     # semver package -&gt; ~/.kshana/packages/repo
+./kshana install                      # manifest deps (kshana.json) + write kshana.lock
+./kshana install --locked             # reproduce lockfile exactly
+./kshana update                       # re-resolve installed packages
+./kshana run --debug file.ksh         # line/function trace + error stack
+./kshana debug file.ksh               # interactive debugger (b/c/s/n/p/bt)
+./kshana run --break 12 --break fib file.ksh  # debugger with breakpoints
+./kshana lsp                          # language server (stdio JSON-RPC)
+./kshana run examples/app.ksh         # structs + modules + file I/O demo
+./demo                                # run the binary directly, no Python needed</code></pre>
+<p>Once built, the binary is a real native executable: running it needs</p>
+<p>neither Python nor KSHANA, only the operating system. The <code>./kshana</code></p>
+<p>launcher uses <code>./kshana-bin</code> when present and only falls back to the</p>
+<p>Python seed in <code>bootstrap/</code> (kept for history/reference) when it is not.</p>
+<p>See <a href="readme.html">release/README.md</a>.</p>
+<h3>Termux (Android)</h3>
+<p>Termux has no <code>/tmp</code> and usually no <code>gcc</code> (it ships <code>clang</code>), so since</p>
+<p>v5.1.2 (shipped in v5.2.0) the compiler writes its temp files under <code>$TMPDIR</code></p>
+<p>(<code>$PREFIX/tmp</code> on Termux, <code>/tmp</code> elsewhere) and picks the first C</p>
+<p>compiler it finds among <code>cc</code>/<code>gcc</code>/<code>clang</code> (override with <code>$CC</code> or</p>
+<p><code>--cc</code>). Install:</p>
+<pre><code class="language-bash">pkg install clang git
+git clone https://github.com/spidertox/kshana
+cd kshana
+./install.sh --prefix &quot;$PREFIX&quot;
+kshana run examples/data.ksh</code></pre>
+<h2>Docs and tooling</h2>
+<ul>
+<li><a href="tutorial.html">docs/TUTORIAL.md</a> — learn KSHANA end to end</li>
+<li><a href="symbols.html">docs/SYMBOLS.md</a> — every symbol in depth</li>
+<li><a href="cheatsheet.html">docs/CHEATSHEET.md</a> — one-page builtin reference</li>
+<li><a href="readme.html">docs/grammar/</a> — GBNF grammar + JSON schema for</li>
+</ul>
+<p>  constrained generation (llama.cpp-style)</p>
+<ul>
+<li><a href="readme.html">docs/examples-real2/</a> — real programs:</li>
+</ul>
+<p>  a log file processor and a static web server (verified on v6.0.0)</p>
+<ul>
+<li><a href="playground/index.html">playground/index.html</a> — browser playground</li>
+</ul>
+<p>  (JavaScript subset interpreter, not the full compiler; open the file;</p>
+<p>  scope + WASM attempt in <a href="readme.html">playground/README.md</a>)</p>
+<ul>
+<li><a href="runtime-kshana.html">stdlib/</a> — runtime-in-KSHANA modules</li>
+</ul>
+<p>  (<code>kjson.ksh</code> JSON tree, <code>kstr.ksh</code> string utils) + what stays in C</p>
+<ul>
+<li><a href="changelog.html">CHANGELOG.md</a> — release history back to v3.0.0;</li>
+</ul>
+<p>  <a href="releasing.html">docs/RELEASING.md</a> — semver policy + tag guide</p>
+<ul>
+<li><a href="contributing.html">CONTRIBUTING.md</a> · <a href="security.html">SECURITY.md</a> ·</li>
+</ul>
+<p>  <a href="code_of_conduct.html">CODE_OF_CONDUCT.md</a></p>
+<ul>
+<li><a href="readme.html">vscode-kshana/</a> — VS Code extension source</li>
+</ul>
+<p>  (highlighting + snippets + LSP client for <code>kshana lsp</code>; build the</p>
+<p>  <code>.vsix</code> with <code>vsce package</code>)</p>
+<ul>
+<li><a href="submit.html">termux/kshana/</a> — Termux package files</li>
+</ul>
+<p>  (<code>build.sh</code> + submission guide; not yet submitted upstream)</p>
+<h2>Benchmarks</h2>
+<p>Measured on the development machine; see <code>bench/</code> to reproduce.</p>
+<p><strong>Runtime</strong> — <code>fib(35)</code> recursion, a workload the compiler cannot optimize</p>
+<p>away:</p>
+<table>
+<tr><th></th><th>Time</th></tr>
+<tr><th>KSHANA native</th><th><strong>75 ms</strong></th></tr>
+<tr><th>Python</th><th><strong>1.58 s</strong></th></tr>
+<tr><th>Speedup</th><th><strong>~21x</strong></th></tr>
+</table>
+<p>Since v6.2.0 the stack trace is always on (frame-pointer walk, user</p>
+<p>functions <code>noinline</code>, sibling-call optimization off), which costs</p>
+<p>fib(35) 24ms → 75ms on this machine; the old opt-in per-call tracking</p>
+<p>measured 156ms for the same program, so always-on traces are 2.1x</p>
+<p>cheaper than the previous mechanism. Recursion-heavy code pays the</p>
+<p>most; straight-line code is unaffected.</p>
+<p>A loop-sum benchmark (<code>1..100,000,000</code>) runs in 0.84 ms natively versus</p>
+<p>9.70 s in Python, but <code>gcc -O2</code> optimizes that particular loop toward a</p>
+<p>closed form, so the fib figure above is the honest estimate of native-code</p>
+<p>speed.</p>
+<p><strong>Token efficiency</strong> — same data-processing program in both languages</p>
+<p>(<code>bench/token_compare.py</code>):</p>
+<table>
+<tr><th>Variant</th><th>Characters</th><th>Approx. BPE tokens</th></tr>
+<tr><th>KSHANA canonical</th><th>111</th><th>~87</th></tr>
+<tr><th>Python</th><th>202</th><th>~111</th></tr>
+</table>
+<p>That is roughly <strong>0.78x the tokens</strong> and <strong>0.55x the characters</strong>. Note:</p>
+<p>token counts are an approximate-BPE estimate with stated assumptions, not a</p>
+<p>measured <code>tiktoken</code> count. The larger win on small programs is structural:</p>
+<p>half the characters, no indentation, one spelling per construct, and errors</p>
+<p>that do not burn retries.</p>
+<h2>Architecture</h2>
+<pre><code class="language-">.ksh source
+    |
+    v
+Lexer            hand-written, indentation-aware (legacy) + sigil tokens
+    |
+    v
+Parser           recursive descent, precedence climbing -&gt; AST
+    |
+    v
+Analyzer         scope collection, iterative type inference, semantic checks
+    |
+    v
+C code generator AST -&gt; C11 source
+    |
+    v
+gcc -O2          native machine-code binary</code></pre>
+<p>The real compiler is written in KSHANA itself and lives in <code>self/</code></p>
+<p>(<code>self/cli.ksh</code> plus libraries). The original Python implementation in</p>
+<p><code>bootstrap/compiler.py</code> is kept only as history/reference. You do not need</p>
+<p>it: <code>release/kshana.c</code> is the KSHANA-written compiler emitted as C, so any</p>
+<p>C compiler builds the native binary directly, and KSHANA then compiles itself.</p>
+<p>The seed compiler is one file, <code>bootstrap/compiler.py</code> (~3,250 lines, Python standard</p>
+<p>library only). Runtime allocations go through an arena allocator that is</p>
+<p>freed at process exit; out-of-memory is a structured <code>R102</code> error.</p>
+<h2>Tests</h2>
+<pre><code class="language-bash">python3 tests/run_tests.py               # 8 legacy-syntax tests
+python3 tests-symbol/run_tests.py        # 40 canonical tests (structs, match, modules, v6, maps, stdlib, ...)
+python3 tests-symbol/run_fmt_tests.py    # 48 formatter idempotence checks
+node playground/test_playground.js       # 44 playground subset checks (node)
+python3 scripts/check_version.py         # version strings consistent
+python3 tests-symbol/run_v6_tests.py     # 13 REPL/package/strict/debug/HTTP-header checks
+KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v62_tests.py  # 54 embedding/iface/Result/trace/package checks (both compilers)
+KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v63_tests.py  # 50 LSP/debugger/platform checks (both compilers)
+KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v64_tests.py  # 70 fuzz-regression/security/memory checks (both compilers)
+KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v66_tests.py  # 44 fast/channels/int-maps/hush/LSP/guard checks (both compilers)
+KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v67_tests.py  # 41 sockets/futures/UTF-8/generics/LSP-rename/docs checks (both compilers)
+python3 tests-symbol/fuzz_compiler.py --cases 5000  # seeded mutation fuzzing (add KSHANA_BIN + --self-cases for the self compiler)
+python3 self/compare_lexer.py            # KSHANA lexer vs Python lexer, token-for-token
+python3 self/compare_expr.py             # KSHANA expression parser vs Python parser
+python3 self/compare_ast.py             # KSHANA parser vs Python parser, AST-for-AST
+self/bootstrap.sh                        # fixpoint: KSHANA compiler compiles itself
+python3 self/run_self_tests.py /tmp/kshana-stage1  # all suites under the self-compiler
+python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle checks</code></pre>
+<p>Every test program is compiled to a native binary and verified against its</p>
+<p>expected output. Latest run (v6.7.0): **8/8 legacy, 40/40 canonical,</p>
+<p>48/48 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),</p>
+<p>50/50 v6.3 LSP/debugger/platform (both compilers; mingw cross-compile</p>
+<p>skipped, no toolchain), 70/70 v6.4 fuzz-regression/security/memory</p>
+<p>(both compilers), 44/44 v6.6 fast/channels/int-maps/hush-REPL/LSP/</p>
+<p>stack-guard (both compilers), 41/41 v6.7 sockets/futures/UTF-8/</p>
+<p>generics/LSP-rename/docs-site (both compilers), lexer 90/90, expr</p>
+<p>23/23, AST 90/90, fixpoint identical (Python/stage1/stage2 emit</p>
+<p>byte-identical C, 20,524 lines), 138/138 under the self-compiler with</p>
+<p>emit-c byte-identical 84/84, playground 44/44 under node, version</p>
+<p>check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through</p>
+<p>the Python compiler, 2,400 through the self-hosted compiler under</p>
+<p>ASan/UBSan, zero crashes/hangs; v6.6.0 smoke re-run 3,000 + 200x3,</p>
+<p>zero bugs. fib(35) is ~73ms on the development machine with the</p>
+<p>always-on stack trace, ~24ms with <code>--fast</code> (see Benchmarks).</p>
+<p><strong>v5.2.0</strong> — Termux/Android fixes (temp files under <code>$TMPDIR</code>, default C</p>
+<p>compiler <code>$CC</code> or first of <code>cc</code>/<code>gcc</code>/<code>clang</code>, <code>--cc</code> overrides), plus</p>
+<p><strong>binary caching</strong> and <strong>incremental compilation</strong>. The cache key is a hash</p>
+<p>of the generated C (imports are already expanded into it, so any source or</p>
+<p>module change changes the key) plus the C compiler and version: an</p>
+<p>unchanged program reuses the cached binary with no C compile at all, and a</p>
+<p>changed program recompiles only the user-code translation unit while the</p>
+<p>~1000-line runtime is reused as a cached object file. Cache lives in</p>
+<p><code>$KSHANA_CACHE_DIR</code> or <code>$TMPDIR/kshana-cache</code>; disable with <code>--no-cache</code> or</p>
+<p><code>KSHANA_NO_CACHE=1</code>. Measured on the development machine (small program):</p>
+<p>cold 2.77s (one-time runtime object build), cache hit 0.016s, changed file</p>
+<p>0.32s vs 0.48s with <code>--no-cache</code>; compiling the KSHANA compiler itself</p>
+<p>(~9400 lines of C): cache hit 1.3s, changed 13.1s vs 16.7s <code>--no-cache</code>.</p>
+<p>Function-level incremental compilation is not done — KSHANA emits one</p>
+<p>translation unit per program, so the split is runtime vs user code.</p>
+<p>Fixpoint re-verified.</p>
+<p><strong>v5.1.2</strong> — Termux/Android support (prepared, shipped in v5.2.0): temp files go to <code>$TMPDIR</code> instead of a</p>
+<p>hardcoded <code>/tmp</code> (which does not exist on Android), and the default C</p>
+<p>compiler is <code>$CC</code> or the first of <code>cc</code>/<code>gcc</code>/<code>clang</code> found (Termux ships</p>
+<p>clang, not gcc). <code>--cc</code> still overrides. Fixpoint re-verified.</p>
+<p><strong>v5.1.1</strong> — a 768-program stress test (algorithms, JSON/data pipelines,</p>
+<p>structs/modules, games, agent-style programs; 768/768 passed) found and fixed</p>
+<p>5 compiler bugs in both compilers, fixpoint re-verified after each fix:</p>
+<p><code>idx()</code> segfault/wrong result when the array variable was named <code>a</code>;</p>
+<p>augmented index assignment evaluating its index twice; user symbols colliding</p>
+<p>with runtime names (now mangled <code>ku_</code>/<code>kf_</code>/<code>ks_</code>); signed-overflow UB</p>
+<p>(<code>-fwrapv</code>, defined wrap semantics); empty <code>as</code> array literal emitted with the</p>
+<p>wrong C type. Regression coverage: <code>tests-symbol/26_regressions.ksh</code>.</p>
+<h2>Limitations</h2>
+<p>Stated plainly:</p>
+<ul>
+<li>No classes or class inheritance: composition is struct embedding</li>
+</ul>
+<p>  (<code>%Dog{+Animal}</code>) plus interfaces (<code>%%Shape</code>, <code>%Rect:Shape</code>), both</p>
+<p>  since v6.2. Interface signature match is exact types (annotate</p>
+<p>  methods); there is no interface-to-interface conversion between</p>
+<p>  different interfaces, and no generics beyond the recursive</p>
+<p>  <code>a&lt;elem&gt;</code>/<code>m&lt;value&gt;</code>/<code>r&lt;elem&gt;</code> type spelling.</p>
+<ul>
+<li>Maps have string keys only; <code>sort</code> is primitive arrays only.</li>
+<li>Memory is arena-allocated and freed at process exit — no per-object</li>
+</ul>
+<p>  free during the run, so long-running servers would grow.</p>
+<ul>
+<li>String indexing and case mapping are byte/ASCII-based, not</li>
+</ul>
+<p>  Unicode-codepoint-based.</p>
+<ul>
+<li>Integer overflow wraps (defined, <code>-fwrapv</code>); division/modulo by zero is</li>
+</ul>
+<p>  a structured R103 error, catchable with <code>??{ }:{ }</code>.</p>
+<ul>
+<li>Threads: spawn is <code>(int)-&gt;int</code> only and channels carry ints. Lock/</li>
+</ul>
+<p>  channel handles are plain ints (max 256 each); multi-lock ordering</p>
+<p>  deadlock can still block. Racing on shared mutable state without a</p>
+<p>  lock/channel is undefined.</p>
+<ul>
+<li>The package manager resolves semver tags/branch pins with a lockfile</li>
+</ul>
+<p>  and a local registry index file, but there is no hosted registry</p>
+<p>  service yet; the self-hosted binary&#x27;s manifest rewrite preserves</p>
+<p>  name/version/entry/dependencies (unknown manifest fields are dropped).</p>
+<p>  The REPL reruns the session per entry, so earlier side effects repeat.</p>
+<ul>
+<li>Stack traces name the function and its definition line (not the call</li>
+</ul>
+<p>  line); runtime/helper frames are skipped. Tail calls are not</p>
+<p>  optimized (sibling-call optimization is off) so traces stay exact —</p>
+<p>  deep tail recursion can overflow the C stack.</p>
+<ul>
+<li><code>sort</code> works on primitive arrays only, not nested arrays or arrays of</li>
+</ul>
+<p>  structs.</p>
+<h2>Roadmap</h2>
+<p>1. Generic channel values</p>
+<p>2. LLVM backend (direct LLVM IR instead of C)</p>
+<p>3. MCP server so agents can call the compiler as a structured tool</p>
+<p>4. Hosted package registry; KSHANA playground inside the Intelli AI app</p>
+<p>5. Self-hosting: <strong>done in v5.0.0</strong> — the whole compiler (lexer, parser,</p>
+<p>   analyzer, codegen, formatter, CLI) is written in KSHANA and passes the</p>
+<p>   bootstrap fixpoint test; <code>bootstrap/compiler.py</code> is the seed/reference —</p>
+<p>   see <a href="self-hosting.html">SELF-HOSTING.md</a></p>
+<h2>Repository layout</h2>
+<pre><code class="language-">self/                     THE compiler, written in KSHANA (cli.ksh + libraries, bootstrap.sh)
+release/kshana.c          THE compiler as single-file C (build: ./install.sh, no Python)
+install.sh                one-command native build + smoke test
+kshana                    CLI launcher (uses ./kshana-bin, Python seed only as fallback)
+logo.svg / logo-light.svg project logo (dark / light)
+examples/                 example programs
+tests/                    legacy-syntax tests + expected output + runner
+tests-symbol/             canonical-syntax tests + formatter tests
+bench/                    runtime and token benchmarks
+SPEC.md                   language specification (grammar + semantics)
+DESIGN-AI.md              design rationale and research
+SELF-HOSTING.md           self-hosting stages, gaps, verification
+bootstrap/                Python seed compiler + first prototype (history only)
+docs/                     tutorial, symbols, cheatsheet, grammar (GBNF/schema), real examples
+playground/               browser playground (JS subset interpreter, single HTML file)
+stdlib/                   runtime-in-KSHANA modules (kjson.ksh, kstr.ksh)
+scripts/check_version.py  version-string consistency check
+CHANGELOG.md              release history (v3.0.0 -&gt; current)
+vscode-kshana/            VS Code extension (highlighting + snippets + LSP client)
+termux/                   Termux package files (build.sh + submission guide)</code></pre>
+<h2>License</h2>
+<p>MIT — see <a href="LICENSE">LICENSE</a>.</p></body></html>

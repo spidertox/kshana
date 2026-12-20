@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Llvm — KSHANA</title><style>
+body{font-family:system-ui,sans-serif;max-width:860px;margin:2rem auto;
+padding:0 1rem;line-height:1.55;color:#1a1a2e;background:#fafafa}
+a{color:#0b7285} code{background:#e9ecef;padding:.1em .3em;border-radius:4px}
+pre{background:#1a1a2e;color:#e6e6fa;padding:1rem;border-radius:8px;
+overflow-x:auto} pre code{background:none;color:inherit;padding:0}
+table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
+nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
+h1,h2,h3{color:#16213e}
+</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>LLVM backend: feasibility assessment (v6.4.0)</h1>
+<p><strong>Decision: no direct LLVM IR backend for now.</strong> KSHANA already gets</p>
+<p>LLVM&#x27;s optimizer today through clang, and a direct IR emitter would</p>
+<p>cost a second codegen in both compilers for no measured gain. This</p>
+<p>document records the evidence and the plan if that ever changes.</p>
+<h2>What exists today</h2>
+<p>KSHANA compiles to C11, then to a native binary with <code>cc</code>/<code>gcc</code>/<code>clang</code></p>
+<p>(<code>CC</code> env or <code>--cc</code>). With <code>CC=clang</code> the generated C goes through</p>
+<p>LLVM&#x27;s full optimization pipeline — that <em>is</em> an LLVM backend, with C</p>
+<p>as the portable IR. Measured on the public bench suite</p>
+<p>(<code>bench/run_bench.py</code>, linux-x86_64):</p>
+<table>
+<tr><th>benchmark</th><th>gcc 13.3 best (ms)</th><th>clang 23 best (ms)</th></tr>
+<tr><th>fib35</th><th>73.7</th><th>90.4</th></tr>
+<tr><th>sort</th><th>44.4</th><th>46.0</th></tr>
+<tr><th>json</th><th>72.2</th><th>66.9</th></tr>
+<tr><th>string</th><th>88.9</th><th>88.5</th></tr>
+<tr><th>thread</th><th>73.2</th><th>59.2</th></tr>
+<tr><th>loop</th><th>0.9</th><th>1.0</th></tr>
+</table>
+<p>Mixed, within ~20%: LLVM is not leaving obvious performance on the</p>
+<p>table through the C route. (fib is dominated by the always-on stack</p>
+<p>trace frame pointers, which any backend must also emit.)</p>
+<h2>Why a direct IR emitter is not feasible as a small step</h2>
+<p>1. <strong>The runtime is the language.</strong> The generated C is ~1,600 lines of</p>
+<p>   runtime (arena allocator, strings, JSON, regex, HTTP via curl,</p>
+<p>   threads/locks/channels, stack-trace frame walk, debugger tables)</p>
+<p>   plus user code. A direct backend must re-emit or re-link all of</p>
+<p>   that in IR — the runtime would exist twice (C and IR) and drift.</p>
+<p>2. <strong>Parity burden doubles.</strong> Every feature must be implemented in the</p>
+<p>   Python compiler <em>and</em> the self-hosted KSHANA compiler, byte-identical</p>
+<p>   (bootstrap fixpoint). A second backend doubles codegen surface in</p>
+<p>   both, for every future feature.</p>
+<p>3. <strong>Portability regresses.</strong> C11 compiles on Termux/Android, macOS and</p>
+<p>   Windows (MSYS2) with whatever compiler is present. Direct IR needs</p>
+<p>   clang/llc at build time on the target — a heavier dependency,</p>
+<p>   especially on Termux where KSHANA currently works with just clang</p>
+<p>   as a C compiler anyway.</p>
+<p>4. <strong>Frame-pointer traces.</strong> The always-on stack trace walks the frame</p>
+<p>   pointer chain and maps return addresses through a user-function</p>
+<p>   table. In IR this needs <code>frame-pointer=all</code> attributes and the same</p>
+<p>   noinline/sibling-call restrictions — doable, but it caps the very</p>
+<p>   optimizations (inlining, tail calls) that motivate LLVM.</p>
+<h2>If it is ever built: the plan</h2>
+<p>1. Emit LLVM IR for <strong>user code only</strong>, linking against the existing</p>
+<p>   runtime compiled once to an object file (the build cache already</p>
+<p>   splits runtime/user translation units). Runtime stays C.</p>
+<p>2. Start with the scalar subset (i/f/b/s, arrays, structs), declare</p>
+<p>   runtime functions as external symbols with the exact C ABI the</p>
+<p>   runtime header already exposes.</p>
+<p>3. Keep <code>emit-c</code> as the reference: CI diffs behavior (test suites run</p>
+<p>   against both backends), not text.</p>
+<p>4. Gate it behind <code>--backend=llvm</code> (requires clang), never the default,</p>
+<p>   until it beats <code>CC=clang</code> on the bench suite by a real margin.</p>
+<p>Trigger to revisit: a workload where <code>CC=clang</code> through C is measurably</p>
+<p>worse than hand-written IR, or a target with LLVM but no C compiler.</p>
+<p>Neither exists today.</p></body></html>

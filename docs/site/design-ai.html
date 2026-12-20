@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Design-Ai — KSHANA</title><style>
+body{font-family:system-ui,sans-serif;max-width:860px;margin:2rem auto;
+padding:0 1rem;line-height:1.55;color:#1a1a2e;background:#fafafa}
+a{color:#0b7285} code{background:#e9ecef;padding:.1em .3em;border-radius:4px}
+pre{background:#1a1a2e;color:#e6e6fa;padding:1rem;border-radius:8px;
+overflow-x:auto} pre code{background:none;color:inherit;padding:0}
+table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
+nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
+h1,h2,h3{color:#16213e}
+</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>KSHANA — Design for AI Coding Agents</h1>
+<p>**KSHANA is a programming language designed exclusively for AI coding</p>
+<p>agents.** Humans are not the audience. The only metrics are: total tokens</p>
+<p>from intent to working code (spec loading + generation + error feedback +</p>
+<p>retries), generation accuracy from a short spec, and native execution speed.</p>
+<h2>Canonical syntax (ASCII sigils — this is the whole language)</h2>
+<pre><code class="language-kshana">$fib(n){?n&lt;2{^n}^fib(n-1)+fib(n-2)}t:=0;@i:1..10{t+=fib(i)}!t</code></pre>
+<table>
+<tr><th>Construct</th><th>Canonical</th><th>Example</th><th>Why this sigil</th></tr>
+<tr><th>Function</th><th><code>$name(args){...}</code></th><th><code>$f(a,b){^a+b}</code></th><th><code>$</code> unused in expressions; statement-initial = unambiguous</th></tr>
+<tr><th>Return type</th><th><code>$name(args):i{...}</code></th><th><code>$f(a:i):i{^a}</code></th><th><code>:</code> type ascription, 1-char types</th></tr>
+<tr><th>Return</th><th><code>^expr</code></th><th><code>^a+b</code></th><th>&quot;up/out of function&quot;; statement-initial only</th></tr>
+<tr><th>If / else-if / else</th><th><code>?cond{...}:?cond{...}:{...}</code></th><th><code>?x&gt;0{!x}:{!0}</code></th><th><code>?</code> = question; <code>:</code> after a block can only mean else</th></tr>
+<tr><th>For range (inclusive)</th><th><code>@i:1..10{...}</code> step <code>@i:1..10;2{...}</code></th><th><code>@i:10..1{!i}</code></th><th><code>@</code> = iteration (ilo uses <code>@</code> too); <code>..</code> inclusive both ends</th></tr>
+<tr><th>While</th><th><code>~cond{...}</code></th><th><code>~x&lt;5{x++}</code></th><th><code>~</code> = repeat/again</th></tr>
+<tr><th>Print</th><th><code>!expr[,expr]</code></th><th><code>!t</code></th><th><code>!</code> statement-initial = emit (KARN uses <code>!</code> emit); inside an expression <code>!</code> = NOT, so print-NOT is <code>!(!b)</code></th></tr>
+<tr><th>Assign/declare</th><th><code>x:=expr</code></th><th><code>t:=0</code></th><th><code>:=</code> can never be confused with <code>==</code></th></tr>
+<tr><th>Augmented / inc</th><th><code>+= -= *= /= %=</code> <code>x++ x--</code></th><th><code>t+=i</code></th><th>familiar, single BPE tokens</th></tr>
+<tr><th>Logic</th><th>`&amp;&amp; \</th><th>\</th><th>!`</th><th><code>a&amp;&amp;b</code></th><th>ASCII, one token each</th></tr>
+<tr><th>Compare</th><th><code>== != &lt; &lt;= &gt; &gt;=</code></th><th><code>n&lt;2</code></th><th>ASCII standard</th></tr>
+<tr><th>Break / continue</th><th><code>!!</code> / <code>~~</code></th><th><code>?x==3{~~}</code></th><th>doubled sigil of print/while family</th></tr>
+<tr><th>Exit with code</th><th><code>^^code</code></th><th><code>^^7</code></th><th>doubled return sigil = leave process</th></tr>
+<tr><th>Comment</th><th><code>#...</code></th><th><code># note</code></th><th>standard</th></tr>
+<tr><th>Block</th><th><code>{ ... }</code>, <code>;</code> separates</th><th>one-line programs</th><th>indentation carries <strong>no</strong> meaning</th></tr>
+<tr><th>Types</th><th><code>i f s b v</code></th><th><code>x:f:=1.5</code></th><th>int/float/string/bool/void, 1 char</th></tr>
+<tr><th>Array types</th><th><code>ai af as ab</code></th><th><code>a:ai:=[1,2]</code></th><th>array of int/float/string/bool, 2 chars</th></tr>
+<tr><th>Array literal / index</th><th><code>[1,2,3]</code>, <code>a[i]</code>, <code>a[-1]</code></th><th><code>!a[0]</code></th><th>negative index from end; bounds-checked (R101 JSON error)</th></tr>
+<tr><th>Slice</th><th><code>a[lo:hi]</code>, <code>s[lo:hi]</code></th><th><code>!s[6:]</code></th><th>Python-style, clamped, hi exclusive</th></tr>
+<tr><th>Length</th><th>`\</th><th>a\</th><th><code>, </code>\</th><th>s\</th><th>`</th><th>`!\</th><th>a\</th><th>`</th><th>math notation; <code>len(a)</code> is a non-canonical alias</th></tr>
+<tr><th>Push / pop</th><th><code>a&lt;&lt;v</code>, <code>pop(a)</code></th><th><code>a&lt;&lt;4</code></th><th><code>&lt;&lt;</code> = into the array; <code>push(a,v)</code> alias</th></tr>
+<tr><th>For-each</th><th><code>@x:a{...}</code>, <code>@c:s{...}</code></th><th><code>@x:a{!x}</code></th><th>same <code>@</code> family as for-range; length snapshot at start</th></tr>
+<tr><th>Index assign</th><th><code>a[i]:=v</code>, <code>a[i]+=v</code>, <code>a[i]++</code></th><th><code>a[0]:=9</code></th><th>bounds-checked like reads</th></tr>
+<tr><th>Array ops</th><th><code>a+b</code> concat, <code>a==b</code> elementwise, <code>!a</code> prints <code>[1, 2]</code></th><th><code>sort(a)</code> in-place</th><th>reference semantics: assignment/params share the array</th></tr>
+<tr><th>Input</th><th><code>rd()</code> line, <code>rdi()</code> int, <code>rdf()</code> float, <code>eof()</code></th><th><code>~!eof(){a&lt;&lt;rdf()}</code></th><th>whole stdin buffered; EOF: <code>rd</code>→<code>&quot;&quot;</code>, <code>rdi</code>→0, <code>rdf</code>→0.0</th></tr>
+<tr><th>String ops</th><th><code>s[i]</code>, <code>s[lo:hi]</code>, <code>sp(s,sep)</code> split→<code>as</code>, <code>jn(a,sep)</code> join, <code>&lt;</code>/<code>&gt;</code> compare</th><th><code>w:=sp(s,&quot; &quot;)</code></th><th>index/slice are byte-based (UTF-8 bytes)</th></tr>
+<tr><th>Builtins</th><th><code>abs min max sqrt pow floor ceil sort rev sum pop sp jn rd rdi rdf eof ti tf ts</code></th><th><code>!sqrt(16.0)</code></th><th>reserved names; <code>ti/tf/ts</code> = to int/float/string</th></tr>
+<tr><th>Bool</th><th><code>true false</code></th><th><code>b:=true</code></th><th>common words = 1 BPE token each</th></tr>
+<tr><th>String</th><th><code>&quot;...&quot;</code> with <code>+</code> concat, <code>==</code>/<code>!=</code></th><th><code>!&quot;hi &quot;+n</code></th><th>plus index/slice/split above</th></tr>
+</table>
+<p>Fixed arity: every <code>$</code> function takes exactly its declared argument count</p>
+<p>(verifier rejects otherwise, E202). No overloading, no implicit conversions</p>
+<p>except int→float promotion and int↔bool. Precedence is fixed and total:</p>
+<p><code>||</code> &lt; <code>&amp;&amp;</code> &lt; <code>==/!=</code> &lt; <code>&lt;/&lt;=/&gt;/&gt;=</code> &lt; <code>+-</code> &lt; <code>*/%</code> &lt; unary <code>!/-</code> &lt; call.</p>
+<p>Canonical style: parenthesize when mixing <code>&amp;&amp;</code>/<code>||</code> with comparisons.</p>
+<h2>One construct = one spelling (canonical verifier)</h2>
+<p>Aliases compile for backward compatibility (Hinglish <code>kaam/agar/bolo/...</code>,</p>
+<p>English <code>fn/if/print/...</code>, Unicode <code>ƒ→↻⟳∧∨¬≤≥≠∈≔…</code>), but they are <strong>not</strong></p>
+<p>canonical. <code>kshana check --canonical file.ksh</code> (static verifier, runs before</p>
+<p>execution) rejects every non-canonical spelling with E104 + the canonical</p>
+<p>replacement. An agent generating canonical KSHANA faces exactly one valid</p>
+<p>spelling per construct — a smaller output distribution, fewer wrong choices,</p>
+<p>exact diffs/caches.</p>
+<h2>Why ASCII symbols, not Unicode glyphs (critical finding)</h2>
+<p>Symbol-dense ≠ token-cheap. Byte-level BPE tokenizers learned merges from</p>
+<p>mostly-English/code corpora: common ASCII operators (<code>:=</code>, <code>==</code>, <code>&amp;&amp;</code>, <code>-&gt;</code>)</p>
+<p>are single tokens, but rare Unicode glyphs (APL <code>⍳⍴⌽</code>, BQN glyphs, and by</p>
+<p>the same mechanism <code>ƒ↻⟳</code>) have no learned merge and fragment into multiple</p>
+<p>byte-level tokens — APL&#x27;s famous terseness measures <em>poorly</em> for LLMs for</p>
+<p>exactly this reason, while ASCII-based J (APL&#x27;s sibling) measures best.</p>
+<p>Measured here (<code>bench/token_compare.py</code>, fib+loop program): Unicode alias</p>
+<p>form is 59 chars but <strong>72 UTF-8 bytes</strong> and ~62 approx-BPE tokens vs</p>
+<p>canonical ASCII <strong>61 chars / 61 bytes / ~49 approx-BPE</strong>. Fewer characters,</p>
+<p>more tokens. Therefore: <strong>primary syntax is ASCII; Unicode is alias-only.</strong></p>
+<h2>Structured errors (repair loop)</h2>
+<p><code>kshana check --json-errors file.ksh</code> → one JSON object on stderr, exit 1:</p>
+<pre><code class="language-json">{&quot;ok&quot;: false, &quot;error&quot;: {&quot;file&quot;: &quot;x.ksh&quot;, &quot;line&quot;: 1, &quot;col&quot;: 4, &quot;code&quot;: &quot;E201&quot;,
+ &quot;message&quot;: &quot;variable &#x27;y&#x27; is not defined&quot;,
+ &quot;hint&quot;: &quot;Define it before use: name := value, or $name(...) { ... } for a function.&quot;,
+ &quot;expected&quot;: &quot;&quot;, &quot;got&quot;: &quot;&quot;}}</code></pre>
+<p>Stable codes: E100 lex, E101 indent, E102 string, E103 syntax, E104</p>
+<p>non-canonical, E201 undefined, E202 arg-count, E203 type, E204 control-flow,</p>
+<p>E205 duplicate, E900 backend, E901 file. Every error carries line:col,</p>
+<p>expected/got when the parser knows them, and a concrete hint — an agent can</p>
+<p>fix and retry without a human reading prose. <code>check</code> is the static verifier:</p>
+<p>syntax + types + canonical form are all verified before any execution.</p>
+<p>Structured run: <code>kshana run --json file.ksh</code> →</p>
+<p><code>{&quot;ok&quot;:true,&quot;exit_code&quot;:0,&quot;stdout&quot;:&quot;...&quot;,&quot;stderr&quot;:&quot;&quot;}</code> and the process exit</p>
+<p>code always equals the program&#x27;s exit code (<code>^^code</code> sets it; normal</p>
+<p>completion = 0; compile error = 1; usage error = 2).</p>
+<h2>Research summary (what other agent languages taught us)</h2>
+<ul>
+<li><strong>ilo</strong> (Daniel John Morris) — language for AI agents, metric = total</li>
+</ul>
+<p>  tokens intent→working code; prefix notation, single-character sigils</p>
+<p>  (<code>?</code> match, <code>!</code> error, <code>@</code> iteration), positional args, static verifier</p>
+<p>  before execution, learnable from a short spec (reported 0.33× Python</p>
+<p>  tokens, 10/10 generation accuracy on their benchmark).</p>
+<p>  https://danieljohnmorris.com/projects/ilo-lang/</p>
+<ul>
+<li><strong>Terse</strong> (bloriner) — canonical prefix HIR for agents: fixed-arity ops,</li>
+</ul>
+<p>  one spelling per construct enforced by parser, structured errors</p>
+<p>  (stable E100–E300 codes, phase/expected/got/hint), syntax shaped by</p>
+<p>  cl100k_base measurement (reported 0.60–1.00× Python tokens).</p>
+<p>  https://github.com/bloriner/terse</p>
+<ul>
+<li><strong>KARN</strong> — token-minimal agent language, no keywords, every operator one</li>
+</ul>
+<p>  intent (<code>!</code> emit, <code>?</code> propagate), compiles to C/JS/WASM; density figures</p>
+<p>  are author estimates, not measured benchmarks. https://karn-lang.dev/</p>
+<ul>
+<li><strong>ll-lang / INTHON</strong> — same direction: constrained vocabulary, one way to</li>
+</ul>
+<p>  do things, spec small enough to load whole into context.</p>
+<ul>
+<li><strong>Token-efficiency studies</strong> — APL glyphs split into multiple BPE tokens;</li>
+</ul>
+<p>  ASCII J is among the most token-efficient languages measured; rare/exotic</p>
+<p>  symbols severely hurt efficiency.</p>
+<p>  https://discourse.julialang.org/t/julia-is-one-of-the-most-token-efficient-programming-languages/134996/9</p>
+<p>KSHANA&#x27;s position: ilo/Terse prove constrained + verified + sigils; KARN</p>
+<p>proves symbol-per-intent + C codegen; APL/J prove ASCII beats glyphs.</p>
+<p>KSHANA combines them with what they don&#x27;t emphasize: <strong>native speed</strong></p>
+<p>(C → gcc -O2 binary, fib(35) ~68× Python measured in v1) and a spec this</p>
+<p>file — short enough to load whole, every time.</p>
+<h2>Token comparison (measured, honest method)</h2>
+<p>Same program (fib + loop + print), <code>bench/token_compare.py</code>. No tiktoken in</p>
+<p>this environment, so approx-BPE is a stated-assumption estimate (ASCII op =</p>
+<p>1, uncommon word = ceil(len/3), newline+indent run = 1, non-ASCII glyph =</p>
+<p>its UTF-8 byte length), <strong>not</strong> a measured BPE count:</p>
+<table>
+<tr><th>Variant</th><th>Chars</th><th>Bytes</th><th>Lexical</th><th>Approx BPE</th><th>vs Python</th></tr>
+<tr><th>KSHANA ASCII (canonical)</th><th>61</th><th>61</th><th>49</th><th>49</th><th>0.86×</th></tr>
+<tr><th>KSHANA Unicode (alias)</th><th>59</th><th>72</th><th>49</th><th>62</th><th>1.09×</th></tr>
+<tr><th>KSHANA Hinglish (legacy)</th><th>139</th><th>139</th><th>45</th><th>58</th><th>1.02×</th></tr>
+<tr><th>Python</th><th>144</th><th>144</th><th>50</th><th>57</th><th>1.00×</th></tr>
+</table>
+<p>Honest reading: on this tiny program the approx-token win over Python is</p>
+<p>modest (0.86×) because every operator is a token in any language; the big</p>
+<p>wins are chars/bytes (0.42×), zero indentation, one spelling, and error</p>
+<p>feedback that doesn&#x27;t burn retries. Unicode loses despite fewer chars.</p>
+<p>v3 data demo (read numbers from stdin, sort, print count/avg/min/max/median;</p>
+<p><code>examples/data.ksh</code> vs equivalent Python, same method): KSHANA canonical</p>
+<p>111 chars / ~87 approx-BPE vs Python 202 chars / ~111 approx-BPE = <strong>0.78×</strong></p>
+<p>approx tokens, 0.55× chars. The win grows when the program uses arrays,</p>
+<p>input and builtins, because Python spends tokens on <code>import sys</code>,</p>
+<p><code>len(a)</code> repeats and indentation that KSHANA does not have.</p>
+<h2>Canonical formatter</h2>
+<p><code>kshana fmt file.ksh</code> rewrites any valid KSHANA (Hinglish/English/Unicode</p>
+<p>aliases included) into canonical ASCII-sigil form; <code>-w</code> overwrites in place,</p>
+<p><code>--json</code> returns <code>{&quot;ok&quot;:true,&quot;formatted&quot;:...}</code>. Comments are dropped.</p>
+<p>Output is idempotent (<code>fmt(fmt(x)) == fmt(x)</code>), passes <code>check --canonical</code>,</p>
+<p>and is verified to produce identical program output</p>
+<p>(<code>tests-symbol/run_fmt_tests.py</code>, 22/22). An agent can generate in whatever</p>
+<p>form is easiest, then canonicalize before diff/cache/store.</p>
+<p>Undefined-name errors carry a did-you-mean hint</p>
+<p>(<code>{&quot;code&quot;:&quot;E201&quot;,...,&quot;hint&quot;:&quot;Did you mean &#x27;count&#x27;?&quot;}</code>) computed over</p>
+<p>in-scope variables, globals, functions and builtins.</p>
+<h2>v4 additions (structs, modules, match, file I/O, arena, strict)</h2>
+<ul>
+<li><strong>Structs</strong> <code>%Name{f:i}</code> / <code>Name{v}</code> / <code>p.f</code>: one sigil to define, the</li>
+</ul>
+<p>  Capital name to construct — fixed arity and field types are verified</p>
+<p>  statically, so an agent cannot build a malformed record. Arrays of</p>
+<p>  structs are <code>aName</code>, mirroring <code>ai/af/as/ab</code>.</p>
+<ul>
+<li><strong>Modules</strong> <code>&amp;&quot;path.ksh&quot;</code>: include-once splicing, cycles rejected</li>
+</ul>
+<p>  (E206). <code>fmt</code> inlines imports — canonical form stays one file, which</p>
+<p>  keeps diff/cache/dedup exact for agents.</p>
+<ul>
+<li><strong>Match</strong> <code>?=x{1{}:{}}</code>: literal patterns only, subject evaluated once.</li>
+</ul>
+<p>  Deliberately no destructuring yet: one pattern form, no ambiguity.</p>
+<ul>
+<li><strong>File I/O as values</strong> (<code>fr/fw/fa/fx/fe</code>): no exceptions, no hidden</li>
+</ul>
+<p>  control flow; failure is a bool/string the agent branches on.</p>
+<ul>
+<li><strong>Higher-order ops</strong> <code>map/flt/red</code> take a <code>$function</code> name, not a</li>
+</ul>
+<p>  lambda: no closure syntax to invent, signatures checked statically.</p>
+<ul>
+<li><strong>Arena allocator</strong>: every allocation tracked, freed at exit, OOM is</li>
+</ul>
+<p>  structured R102. Removes the v3 leak limitation for agent-sized</p>
+<p>  programs without adding lifetime syntax agents would get wrong.</p>
+<ul>
+<li><strong><code>--strict</code> warnings</strong> (W201-W205): unused/unreachable/missing-return/</li>
+</ul>
+<p>  shadowing, JSON-reported; strict mode fails the build so repair loops</p>
+<p>  catch dead code the same way they catch errors.</p>
+<h2>v4.1 additions (self-hosting Stage 1)</h2>
+<p>Writing a compiler in KSHANA exposed real gaps, fixed with the same</p>
+<p>rules (ASCII, one spelling, fixed arity): <code>args()</code> argv, <code>err(s)</code></p>
+<p>stderr, <code>ord/chr</code> char codes, <code>alp/dig/aln/spc</code> classification, and</p>
+<p><code>*name</code> writable-global declaration (globals were read-only inside</p>
+<p>functions; a compiler needs mutable state, and an explicit sigil keeps</p>
+<p>shadowing unambiguous). The lexer and expression parser now exist in</p>
+<p>KSHANA (<code>self/</code>) and are verified token-for-token / AST-for-AST</p>
+<p>against the Python compiler — see SELF-HOSTING.md.</p>
+<h2>Limitations (v4)</h2>
+<p>Nested arrays and classes/methods not yet. Memory is arena-freed at exit</p>
+<p>only (no per-object free during the run). Arrays are reference types —</p>
+<p>assignment and function parameters share the same array (documented,</p>
+<p>deliberate); structs are value types. String index/slice/case are</p>
+<p>byte/ASCII-based. <code>rd()</code> at EOF returns <code>&quot;&quot;</code> (use <code>eof()</code>). <code>sort</code> does</p>
+<p>not work on struct arrays. Functions/structs/imports top-level only. No</p>
+<p>overflow/div-zero checks (C semantics).</p>
+<h2>v6.2 additions (embedding, interfaces, Result, always-on trace, packages)</h2>
+<p>Composition over inheritance, spelled with one sigil each: embedding</p>
+<p><code>%Dog{+Animal}</code> (flatten + promote + implicit conversion), interfaces</p>
+<p><code>%%Shape{area():i}</code> with implements <code>%Rect:Shape{...}</code> verified at</p>
+<p>compile time, Result <code>ri</code> with <code>ok(v)</code>/<code>bad(&quot;msg&quot;)</code> and</p>
+<p><code>.orelse/.map/.then/.must</code>, and a package manager with semver</p>
+<p>constraints, <code>kshana.json</code> manifest, <code>kshana.lock</code> lockfile and a local</p>
+<p><code>kshana-index.json</code> registry index. The stack trace is always on via a</p>
+<p>frame-pointer walk (zero per-call instrumentation): error JSON always</p>
+<p>has <code>&quot;stack&quot;</code>, <code>trace()</code> returns it as a string. Measured fib(35):</p>
+<p>75ms always-on vs 24ms no-trace vs 156ms old per-call tracking. Exact</p>
+<p>frames require <code>noinline</code> user functions and no sibling-call</p>
+<p>optimization, so deep tail recursion can overflow — stated plainly in</p>
+<p>SPEC.md section 11.</p>
+<h2>v6.3 additions (LSP, interactive debugger, platforms)</h2>
+<p>Tooling for agents and editors: <code>kshana lsp</code> (stdio JSON-RPC;</p>
+<p>diagnostics from the real analyzer with stable codes/hints, hover</p>
+<p>with all 147 builtins documented, completion, document symbols,</p>
+<p>formatting; full-document sync, byte-offset positions) with the VS</p>
+<p>Code extension as a dependency-free LSP client. The <code>--debug</code></p>
+<p>instrumentation now also carries an interactive debugger</p>
+<p>(<code>kshana debug</code>, <code>--break &lt;line|fn&gt;</code>: breakpoints, step/next over</p>
+<p>calls, <code>p &lt;var&gt;</code>/<code>vars</code> from codegen-registered frame tables, <code>bt</code>);</p>
+<p><code>rdb(n)</code> exact-byte stdin read is the LSP framing primitive.</p>
+<p>Platform pass: Windows guards in generated C (regex stub,</p>
+<p>mkdir/realpath/localtime/sysconf/HOME/TEMP fallbacks, <code>.exe</code></p>
+<p>naming), <code>_XOPEN_SOURCE</code>/<code>_DARWIN_C_SOURCE</code> for clang, portable</p>
+<p>line reader instead of POSIX <code>getline</code>. Honest status: Linux</p>
+<p>gcc/clang tested; macOS untested (audit only); Windows mingw-w64</p>
+<p>untested (no toolchain to cross-compile; <code>.exe</code> naming simulated),</p>
+<p>MSVC unsupported. See README platform matrix.</p>
+<h2>v6.7 additions (sockets, futures, UTF-8, generics, LSP rename)</h2>
+<p>Agent-facing summary: TCP builtins are error-as-value (<code>-1</code> +</p>
+<p><code>tcperr()</code>), listen on port 0 and read <code>tcpport(fd)</code> for tests that</p>
+<p>must not collide. Futures are typed (<code>ui</code>/<code>aui</code>) so <code>await</code> on a</p>
+<p>plain int is a compile error, not a runtime surprise; <code>awaitt</code></p>
+<p>mirrors the timed-channel <code>[1,v]</code>/<code>[0,0]</code> shape agents already know.</p>
+<p>UTF-8 builtins are a separate codepoint layer (<code>ulen</code> vs <code>|s|</code> bytes)</p>
+<p>so byte semantics elsewhere never change silently. Generics keep the</p>
+<p>one-spelling rule (<code>$id&lt;T&gt;(x:T):T</code>) and monomorphize identically in</p>
+<p>both compilers; inference is syntactic and its failure mode is an</p>
+<p>actionable error (&quot;annotate the argument&quot;), not a guess. LSP rename/</p>
+<p>references are document-local and skip strings/comments. Full</p>
+<p>semantics: SPEC.md section 15.</p></body></html>

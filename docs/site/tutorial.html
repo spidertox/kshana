@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Tutorial — KSHANA</title><style>
+body{font-family:system-ui,sans-serif;max-width:860px;margin:2rem auto;
+padding:0 1rem;line-height:1.55;color:#1a1a2e;background:#fafafa}
+a{color:#0b7285} code{background:#e9ecef;padding:.1em .3em;border-radius:4px}
+pre{background:#1a1a2e;color:#e6e6fa;padding:1rem;border-radius:8px;
+overflow-x:auto} pre code{background:none;color:inherit;padding:0}
+table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
+nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
+h1,h2,h3{color:#16213e}
+</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Learn KSHANA in 30 Minutes (for AI agents)</h1>
+<p>KSHANA is a programming language designed exclusively for AI coding agents:</p>
+<p>symbol-dense ASCII syntax, one spelling per construct, structured JSON</p>
+<p>errors, and native speed (source → C → <code>gcc -O2</code> binary). This tutorial is</p>
+<p>progressive: each example builds on the previous one, and **every example</p>
+<p>was run against the v6.2.0 binary** — the output shown is the real output.</p>
+<p>You need: the <code>kshana</code> binary and any C compiler (<code>cc</code>/<code>gcc</code>/<code>clang</code>).</p>
+<pre><code class="language-bash">kshana run hello.ksh                          # compile + run
+kshana check --canonical --json-errors x.ksh  # verify before running
+kshana build x.ksh -o x &amp;&amp; ./x                # native binary
+kshana repl                                   # interactive session (:q quit)
+kshana run --debug x.ksh                      # line/function trace to stderr</code></pre>
+<p>Two conventions used below: a comment <code># stdin: ...</code> means that text is fed</p>
+<p>on stdin, and <code># exit: N</code> means the program exits with code N. Everything</p>
+<p>else is plain <code>kshana run file.ksh</code>.</p>
+<h2>1. Print and assign — <code>!</code> and <code>:=</code></h2>
+<p><code>!</code> at statement start prints (space-separated, newline at the end).</p>
+<p><code>:=</code> declares/assigns — bare <code>=</code> is a non-canonical alias and</p>
+<p><code>check --canonical</code> rejects it, so <code>:=</code> can never be confused with <code>==</code>.</p>
+<p><code>#</code> starts a comment. Indentation means nothing; <code>;</code> or newline separates</p>
+<p>statements.</p>
+<pre><code class="language-kshana">name:=&quot;agent&quot;
+n:=40+2
+!&quot;hello&quot;,name
+!&quot;answer&quot;,n
+!
+!&quot;done&quot;</code></pre>
+<pre><code class="language-text">hello agent
+answer 42
+(blank line — a bare ! prints an empty line)
+done</code></pre>
+<p>&gt; The <code>(blank line ...)</code> line above is an annotation, not output. Every</p>
+<p>&gt; other output block in this tutorial is byte-exact.</p>
+<h2>2. Types — <code>i f s b</code>, inferred, bool prints <code>sach</code>/<code>jhooth</code></h2>
+<p>Types are one letter: <code>i</code> int, <code>f</code> float, <code>s</code> string, <code>b</code> bool, <code>v</code> void.</p>
+<p>They are inferred from first assignment; annotate with <code>x:f:=1.5</code> to force.</p>
+<p>Int <code>/</code> truncates, <code>%</code> is int-only, string <code>+</code> needs strings on both sides</p>
+<p>(convert numbers with <code>ts()</code>), and bools print as <code>sach</code> (true) /</p>
+<p><code>jhooth</code> (false) — remember this when reading output.</p>
+<pre><code class="language-kshana">x:=7;y:=2
+!x/y,x%y,-x/y
+!7.0/2,3.14
+b:=x&gt;y
+!b,true,false
+!&quot;n=&quot;+ts(x)
+!ti(&quot;42&quot;)+1,tf(3),ts(true)</code></pre>
+<pre><code class="language-text">3 1 -3
+3.5 3.14
+sach sach jhooth
+n=7
+43 3 sach</code></pre>
+<h2>3. Branch — <code>?cond{}:{}</code> and else-if <code>:?</code></h2>
+<p><code>?</code> is if, <code>:</code> after a block is else, <code>:?</code> chains else-if. Inside an</p>
+<p>expression <code>!</code> means NOT, so printing a negation needs parentheses:</p>
+<p><code>!(!b)</code>.</p>
+<pre><code class="language-kshana">$grade(score){
+  ?score&gt;=90{^&quot;A&quot;}:?score&gt;=50{^&quot;pass&quot;}:{^&quot;fail&quot;}
+}
+!grade(95),grade(50),grade(10)
+done:=false
+!(!done)</code></pre>
+<pre><code class="language-text">A pass fail
+sach</code></pre>
+<h2>4. Loop — <code>@i:1..10{}</code>, <code>~cond{}</code>, <code>!!</code> break, <code>~~</code> continue</h2>
+<p><code>@i:a..b{}</code> is an inclusive range (both ends run), <code>@i:a..b;step{}</code> sets a</p>
+<p>step, and literal reverse bounds count down. <code>~</code> is while. <code>!!</code> breaks,</p>
+<p><code>~~</code> continues, <code>x++</code> increments.</p>
+<pre><code class="language-kshana">t:=0
+@i:1..5{t+=i}
+!t
+@i:1..10;3{!i}
+x:=0
+~x&lt;10{
+  x++
+  ?x==2{~~}
+  ?x==4{!!}
+  !x
+}</code></pre>
+<pre><code class="language-text">15
+1
+4
+7
+10
+1
+3</code></pre>
+<h2>5. Functions — <code>$name(args){}</code>, <code>^</code> return, recursion</h2>
+<p><code>$</code> defines a function (top level only), <code>^</code> returns. Argument counts are</p>
+<p>fixed and checked statically — no overloading, no defaults. Types are</p>
+<p>inferred through recursion; annotate (<code>$sq(x:i):i{^x*x}</code>) when you want the</p>
+<p>checker to pin them down.</p>
+<pre><code class="language-kshana">$fib(n){?n&lt;2{^n}^fib(n-1)+fib(n-2)}
+@i:0..9{!fib(i)}</code></pre>
+<pre><code class="language-text">0
+1
+1
+2
+3
+5
+8
+13
+21
+34</code></pre>
+<p>Scope rule that bites: assignment inside a function creates a <strong>local</strong>.</p>
+<p>To write a global, declare it first with <code>*name</code>:</p>
+<pre><code class="language-kshana">c:=0
+$inc(){*c;c+=1}
+inc();inc();inc()
+!c</code></pre>
+<pre><code class="language-text">3</code></pre>
+<h2>6. Arrays — <code>[1,2]</code>, <code>a&lt;&lt;v</code>, <code>|a|</code>, index, slice, sort</h2>
+<p>Array types are <code>ai af as ab</code>. <code>a&lt;&lt;v</code> pushes, <code>|a|</code> is length, <code>a[-1]</code> is</p>
+<p>the last element, <code>a[lo:hi]</code> slices (Python-style, clamped). Indexing is</p>
+<p>bounds-checked: out-of-bounds prints a JSON <code>R101</code> error and exits 1.</p>
+<p>Arrays are reference types — assignment and parameters share the array.</p>
+<p><code>sort(a)</code> / <code>rev(a)</code> work in place on a variable (<code>sort</code> is primitive</p>
+<p>arrays only). An empty literal needs a type: <code>a:ai:=[]</code>. Nested arrays</p>
+<p>(section 15) use recursive types: <code>aai</code>, <code>aas</code>, <code>aaPoint</code>.</p>
+<pre><code class="language-kshana">a:=[3,1,2]
+a&lt;&lt;4
+a[0]:=9
+!a,|a|,a[-1]
+sort(a);!a
+rev(a);!a
+!a[1:3],pop(a),a
+e:ai:=[];e&lt;&lt;7;!e</code></pre>
+<pre><code class="language-text">[9, 1, 2, 4] 4 4
+[1, 2, 4, 9]
+[9, 4, 2, 1]
+[4, 2] 1 [9, 4, 2]
+[7]</code></pre>
+<p>For-each uses the same <code>@</code> family; it snapshots the length at loop start:</p>
+<pre><code class="language-kshana">total:=0
+@x:[10,20,30]{total+=x}
+!total
+@c:&quot;hi&quot;{!c}</code></pre>
+<pre><code class="language-text">60
+h
+i</code></pre>
+<h2>7. Strings — index, slice, <code>sp</code>/<code>jn</code>, case, search</h2>
+<p>Strings are byte-indexed (ASCII-oriented): <code>s[i]</code> is a 1-char string,</p>
+<p><code>s[lo:hi]</code> a slice. <code>sp(s,sep)</code> splits to <code>as</code>, <code>jn(a,sep)</code> joins.</p>
+<p><code>up/lo/tr</code> case/trim, <code>has/pre/suf</code> search, <code>rep</code> replace.</p>
+<pre><code class="language-kshana">s:=&quot;hello agent&quot;
+!s[0],s[6:],|s|
+w:=sp(s,&quot; &quot;)
+!w,jn(w,&quot;-&quot;)
+!up(&quot;kshana&quot;),lo(&quot;AI&quot;),tr(&quot;  x  &quot;)
+!has(s,&quot;agent&quot;),pre(s,&quot;he&quot;),suf(s,&quot;nt&quot;),rep(&quot;a-b-c&quot;,&quot;-&quot;,&quot;+&quot;)</code></pre>
+<pre><code class="language-text">h agent 11
+[&quot;hello&quot;, &quot;agent&quot;] hello-agent
+KSHANA ai x
+sach sach sach a+b+c</code></pre>
+<h2>8. Structs — <code>%Name{f:i}</code>, <code>Name{v}</code>, <code>p.f</code></h2>
+<p>Structs are plain records: define with <code>%</code>, construct positionally with the</p>
+<p>Capital name, access fields with <code>.</code>. They are value types (copied on</p>
+<p>assign/pass), compare fieldwise with <code>==</code>, nest, and form arrays via</p>
+<p><code>aName</code>. Methods (section 15) attach with <code>$Point.name(...)</code>.</p>
+<pre><code class="language-kshana">%Point{x:i,y:i}
+%Rect{origin:Point,w:i,h:i,tags:as}
+$area(r:Rect):i{^r.w*r.h}
+r:=Rect{Point{1,2},3,4,[&quot;a&quot;,&quot;b&quot;]}
+!r,area(r),r.origin.x
+p:=r.origin
+p.x+=10
+!p,p==Point{11,2},r.origin</code></pre>
+<pre><code class="language-text">Rect{origin=Point{x=1, y=2}, w=3, h=4, tags=[&quot;a&quot;, &quot;b&quot;]} 12 1
+Point{x=11, y=2} sach Point{x=1, y=2}</code></pre>
+<h2>9. Match and higher-order ops — <code>?=x{}</code>, <code>map/flt/red</code></h2>
+<p><code>?=x{...}</code> matches literal patterns (int/float/string/bool, comma lists,</p>
+<p><code>:{}</code> default); the subject is evaluated once. <code>map/flt/red</code> take a</p>
+<p><code>$function</code> name — there is no lambda syntax to invent — and <code>idx(a,v)</code></p>
+<p>finds an index or -1.</p>
+<pre><code class="language-kshana">@i:1..5{?=i%3{0{!&quot;div3&quot;}1{!&quot;one&quot;}:{!&quot;other&quot;}}}
+$sq(x){^x*x}
+$big(x){^x&gt;2}
+$add(a,b){^a+b}
+!map([1,2,3],sq),flt([1,2,3,4],big),red([1,2,3,4],0,add)
+!idx([10,20,30],20),idx([10,20],99)</code></pre>
+<pre><code class="language-text">one
+other
+div3
+one
+other
+[1, 4, 9] [3, 4] 10
+1 -1</code></pre>
+<h2>10. Input — <code>rd() rdi() rdf() eof()</code></h2>
+<p>All of stdin is buffered. <code>rd()</code> reads a line, <code>rdi()</code>/<code>rdf()</code> the next</p>
+<p>whitespace-separated number, <code>eof()</code> is true when only whitespace remains.</p>
+<p>At EOF they return <code>&quot;&quot;</code> / <code>0</code> / <code>0.0</code> — guard with <code>eof()</code>.</p>
+<pre><code class="language-kshana"># stdin: 10 20 30 40
+a:af:=[];~!eof(){a&lt;&lt;rdf()}sort(a);!a,sum(a)/|a|,a[0],a[-1]</code></pre>
+<pre><code class="language-text">[10, 20, 30, 40] 25 10 40</code></pre>
+<h2>11. Files and error-as-value — <code>fr fw fa fx fe</code></h2>
+<p>File builtins return <code>&quot;&quot;</code>/<code>false</code> on failure and <code>fe()</code> holds</p>
+<p>the last I/O error message. Branch on the value. <code>err(s)</code> writes to stderr,</p>
+<p><code>^^code</code> exits the process.</p>
+<pre><code class="language-kshana">!fw(&quot;/tmp/kshana_tutorial.txt&quot;,&quot;line1\nline2&quot;)
+!fr(&quot;/tmp/kshana_tutorial.txt&quot;)
+!fa(&quot;/tmp/kshana_tutorial.txt&quot;,&quot;\nline3&quot;),|sp(fr(&quot;/tmp/kshana_tutorial.txt&quot;),&quot;\n&quot;)|
+!fr(&quot;/tmp/kshana_no_such_file.txt&quot;)==&quot;&quot;,fe()!=&quot;&quot;</code></pre>
+<pre><code class="language-text">sach
+line1
+line2
+sach 3
+sach sach</code></pre>
+<h2>12. Agent stdlib — JSON, regex, shell, paths, time</h2>
+<p>This is where KSHANA earns its keep for agents. JSON uses dotted paths</p>
+<p>(<code>jget(j,&quot;choices.0.text&quot;)</code>); <code>jobj</code> embeds values that are already valid</p>
+<p>non-string JSON raw and quotes the rest. <code>sh(cmd)</code> captures stdout,</p>
+<p><code>shc(cmd)</code> returns the exit code, <code>sys(cmd)</code> streams. Regex is POSIX ERE.</p>
+<p>All of it is error-as-value with <code>fe()</code>.</p>
+<pre><code class="language-kshana">resp:=&quot;{\&quot;model\&quot;:\&quot;x\&quot;,\&quot;choices\&quot;:[{\&quot;text\&quot;:\&quot;done\&quot;}],\&quot;usage\&quot;:{\&quot;tokens\&quot;:42}}&quot;
+!js(resp),jget(resp,&quot;choices.0.text&quot;),jnum(resp,&quot;usage.tokens&quot;),jkeys(resp)
+outj:=jobj([&quot;status&quot;,&quot;tokens&quot;],[&quot;ok&quot;,&quot;42&quot;])
+!outj,js(outj)
+!rxf(&quot;abc123&quot;,&quot;[0-9]+&quot;),rxr(&quot;a1b2&quot;,&quot;[0-9]&quot;,&quot;#&quot;)
+!sh(&quot;echo agent-ready&quot;),shc(&quot;exit 3&quot;)
+!base(&quot;/a/b/c.txt&quot;),dir(&quot;/a/b/c.txt&quot;),ext(&quot;c.txt&quot;),isd(&quot;/tmp&quot;)
+seed(42);!rndi(1,100),rndi(1,100)
+!rxm(today(),&quot;^[0-9]{4}-[0-9]{2}-[0-9]{2}$&quot;)</code></pre>
+<pre><code class="language-text">sach done 42 [&quot;model&quot;, &quot;choices&quot;, &quot;usage&quot;]
+{&quot;status&quot;:&quot;ok&quot;,&quot;tokens&quot;:42} sach
+123 a#b#
+agent-ready 3
+c.txt /a/b txt sach
+13 54
+sach</code></pre>
+<p>HTTP is a client only (via <code>curl</code>, 30s timeout, no custom headers/auth):</p>
+<p><code>hget(url)</code>, <code>hpost(url,jsonBody)</code>, <code>hcode(url)</code>. 4xx/5xx still return the</p>
+<p>body with <code>fe()==&quot;&quot;</code>, so check <code>hcode</code> when status matters. There is no</p>
+<p>socket/listen builtin yet — see <code>examples-real2/web-server.ksh</code> for what a</p>
+<p>server looks like today, honestly.</p>
+<h2>13. Modules, args, exit — <code>&amp;&quot;mod.ksh&quot;</code>, <code>args()</code>, <code>^^code</code></h2>
+<p><code>&amp;&quot;path.ksh&quot;</code> imports a module (include-once, relative to the importing</p>
+<p>file, top level only; cycles are <code>E206</code>). <code>args()</code> returns arguments after</p>
+<p><code>--</code> on the command line (<code>kshana run x.ksh -- a b</code> → <code>[&quot;a&quot;, &quot;b&quot;]</code>; a built</p>
+<p>binary takes them directly). <code>^^code</code> exits immediately.</p>
+<pre><code class="language-kshana"># exit: 7
+!&quot;args:&quot;,args()
+!&quot;before&quot;
+^^7
+!&quot;after&quot;</code></pre>
+<pre><code class="language-text">args: []
+before</code></pre>
+<h2>14. The repair loop — structured errors</h2>
+<p>Generate → verify → fix from JSON, no human reading prose:</p>
+<pre><code class="language-bash">kshana check --canonical --json-errors x.ksh
+# {&quot;ok&quot;:false,&quot;error&quot;:{&quot;file&quot;:&quot;x.ksh&quot;,&quot;line&quot;:1,&quot;col&quot;:4,&quot;code&quot;:&quot;E201&quot;,
+#  &quot;message&quot;:&quot;variable &#x27;y&#x27; is not defined&quot;,&quot;hint&quot;:&quot;Define it before use...&quot;,
+#  &quot;expected&quot;:&quot;&quot;,&quot;got&quot;:&quot;&quot;}}
+kshana run --json x.ksh
+# {&quot;ok&quot;:true,&quot;exit_code&quot;:0,&quot;stdout&quot;:&quot;...&quot;,&quot;stderr&quot;:&quot;&quot;}</code></pre>
+<p>Stable codes: <code>E100</code>–<code>E104</code> lex/syntax/canonical, <code>E201</code>–<code>E206</code> semantic</p>
+<p>(undefined, arg-count, type, control-flow, reserved/duplicate, import</p>
+<p>cycle), <code>E900</code>/<code>E901</code> backend/file, <code>R101</code> index out of bounds, <code>R102</code> out</p>
+<p>of memory, <code>R103</code> division by zero, <code>R104</code> map key not found, <code>R105</code></p>
+<p>invalid lock/channel handle, <code>R106</code> lock misuse (recursive/foreign unlock),</p>
+<p><code>R107</code> channel closed, <code>R199</code> <code>thr()</code>. Runtime errors are catchable with</p>
+<p><code>??{ }:{ }</code> (section 15). <code>kshana fmt x.ksh -w</code> rewrites any alias form into canonical</p>
+<p>form; <code>--strict</code> turns warnings (unused, unreachable, missing return,</p>
+<p>shadowing) into failures.</p>
+<h2>15. v6/v6.1 — methods, try/catch, nested arrays, maps, threads</h2>
+<p><strong>Methods.</strong> <code>$Struct.name(...)</code> defines a method with implicit <code>self</code>;</p>
+<p>call it as <code>p.name(...)</code>. No inheritance — composition is the pattern.</p>
+<pre><code class="language-kshana">%Point{x:i,y:i}
+$Point.dist2():i{^self.x*self.x+self.y*self.y}
+$Point.scale(k:i):Point{^Point{self.x*k,self.y*k}}
+p:=Point{3,4}
+!p.dist2(),p.scale(2),2**10</code></pre>
+<pre><code class="language-text">25 Point{x=6, y=8} 1024</code></pre>
+<p><strong>Try/catch.</strong> <code>??{ body }:{ handler }</code> catches <code>thr(&quot;msg&quot;)</code> and runtime</p>
+<p>errors (R101 index, R103 division by zero, R104 missing map key, R106/R107</p>
+<p>lock/channel misuse); <code>ex()</code> is the message. The handler is optional.</p>
+<pre><code class="language-kshana">??{thr(&quot;boom&quot;)}:{!ex()}
+x:=10;??{x/=0}:{!ex()};!x
+a:=[1];??{!a[5]}:{!ex()}</code></pre>
+<pre><code class="language-text">boom
+division by zero
+10
+index 5 out of bounds (length 1)</code></pre>
+<p><strong>Nested arrays.</strong> Type spelling is recursive: <code>aai</code> is array of <code>ai</code>,</p>
+<p><code>aas</code>, <code>aaPoint</code>, <code>ami</code> (array of maps) all work. Literal, index, assign,</p>
+<p>push, length, iterate, print, equality, slice and bounds errors behave</p>
+<p>exactly like flat arrays, one level down. <code>a[0]&lt;&lt;v</code> and <code>a[0][1]:=v</code> write</p>
+<p>through the chain.</p>
+<pre><code class="language-kshana">a:=[[1,2],[3,4]]
+a[0][1]:=9
+a&lt;&lt;[5]
+a[1]&lt;&lt;6
+!a,|a|,a[0]
+s:=0
+@row:a{@v:row{s+=v}}
+!s,a==[[1,9],[3,4,6],[5]]</code></pre>
+<pre><code class="language-text">[[1, 9], [3, 4, 6], [5]] 3 [1, 9]
+28 sach</code></pre>
+<p><strong>Maps.</strong> String keys, recursive value type: <code>mi</code>, <code>ms</code>, <code>mai</code>, <code>mPoint</code>,</p>
+<p><code>mmi</code>. Literal <code>{&quot;k&quot;:1}</code>, index/assign <code>m[&quot;k&quot;]</code>, <code>|m|</code> length, <code>@k:m{}</code></p>
+<p>iterates keys in insertion order, <code>+</code> merges (right wins), <code>==</code> compares</p>
+<p>by key (order-insensitive). A missing key is catchable <code>R104</code>;</p>
+<p><code>mget(m,k,default)</code> returns the default instead. Empty map needs a type:</p>
+<p><code>m:mi:={}</code>.</p>
+<pre><code class="language-kshana">m:={&quot;x&quot;:1,&quot;y&quot;:2}
+m[&quot;z&quot;]:=3
+m[&quot;x&quot;]+=10
+!m,|m|,mhas(m,&quot;z&quot;),mget(m,&quot;no&quot;,42)
+!mdel(m,&quot;y&quot;),mkeys(m)
+@k:m{!k,m[k]}
+h:={&quot;a&quot;:[1,2]}
+h[&quot;a&quot;]&lt;&lt;9
+!h,m=={&quot;z&quot;:3,&quot;x&quot;:11}</code></pre>
+<pre><code class="language-text">{&quot;x&quot;: 11, &quot;y&quot;: 2, &quot;z&quot;: 3} 3 sach 42
+sach [&quot;x&quot;, &quot;z&quot;]
+x 11
+z 3
+{&quot;a&quot;: [1, 2, 9]} sach</code></pre>
+<p><strong>Threads, locks, channels.</strong> <code>spn(f,arg)</code> runs <code>$f(i):i</code> on a real</p>
+<p>pthread, <code>join(h)</code> waits. Shared state needs a lock: <code>lk:=lnew()</code>,</p>
+<p><code>lock(lk)</code>/<code>unlock(lk)</code>, <code>ltry(lk):b</code> non-blocking. Locks are</p>
+<p>error-checking: recursive lock or unlocking a lock you do not hold is</p>
+<p>catchable <code>R106</code>, not a silent deadlock (lock-ordering deadlock between</p>
+<p>two locks can still block — always take locks in the same order).</p>
+<p>Channels carry ints: <code>ch:=chnew(cap)</code> (cap 0 = rendezvous),</p>
+<p><code>chsend(ch,v)</code>, <code>chrecv(ch)</code>, timed <code>chsendt(ch,v,ms):b</code> /</p>
+<p><code>chrecvt(ch,ms):ai</code> (<code>[1,value]</code> or <code>[0,0]</code> + <code>fe()</code>), <code>chclose(ch)</code></p>
+<p>wakes everyone — senders get <code>R107</code>, receivers drain then get <code>R107</code>.</p>
+<pre><code class="language-kshana">total:=0
+lk:=lnew()
+$worker(n:i):i{
+*total,lk
+@k:1..2000{lock(lk);total+=1;unlock(lk)}
+^n
+}
+a:=spn(worker,1);b:=spn(worker,2)
+!join(a),join(b),total
+ch:=chnew(2)
+$prod(n:i):i{@k:1..100{chsend(ch,k)};chclose(ch);^n}
+p:=spn(prod,0)
+s:=0
+??{~true{s+=chrecv(ch)}}:{!ex()}
+!s,join(p)</code></pre>
+<pre><code class="language-text">1 2 4000
+receive on closed channel
+5050 0</code></pre>
+<p><strong>Embedding and interfaces (v6.2).</strong> <code>%Dog{+Animal,breed:s}</code> embeds</p>
+<p>Animal: fields flatten in order, fields/methods are promoted (Dog&#x27;s own</p>
+<p>method wins; ambiguous promotion is a compile error), and a Dog converts</p>
+<p>to Animal wherever Animal is expected; <code>d.Animal</code> reads/writes the</p>
+<p>embedded part. <code>%%Shape{area():i,name():s}</code> declares an interface and</p>
+<p><code>%Rect:Shape{w:i,h:i}</code> implements it — the method set is verified at</p>
+<p>compile time with exact signature types. Concrete values box into</p>
+<p>interface values (<code>shapes:aShape:=[Rect{3,4},Circle{2}]</code>), interfaces can</p>
+<p>embed interfaces (<code>%%Sized{+Shape,perimeter():i}</code>), and calling a method</p>
+<p>on an empty interface value is catchable <code>R109</code>.</p>
+<p><strong>Result type (v6.2).</strong> <code>ri</code>/<code>rs</code>/<code>rPoint</code> (recursive <code>r&lt;elem&gt;</code>) with</p>
+<p><code>ok(v)</code> / <code>bad(&quot;msg&quot;)</code> constructors — <code>bad</code> needs an expected-type</p>
+<p>context like a return type or annotation. Read <code>.ok/.val/.err</code></p>
+<p>(nil-safe), unwrap with <code>.orelse(d)</code>, transform with <code>.map(f)</code> /</p>
+<p><code>.then(f)</code>, or <code>.must()</code> to throw catchable <code>R108</code>. Prefer Result for</p>
+<p>expected failures, <code>??{ }:{ }</code> for the unexpected.</p>
+<p><strong>LSP + interactive debugger (v6.3).</strong> <code>kshana lsp</code> is a stdio JSON-RPC language server (diagnostics/hover/completion/symbols/formatting); the VS Code extension in <code>vscode-kshana/</code> connects to it. <code>kshana debug file.ksh</code> (or <code>--break &lt;line|fn&gt;</code>) stops at breakpoints with <code>b/c/s/n/p &lt;var&gt;/vars/bt/q</code> commands.</p>
+<p><strong>Packages, REPL, debugger.</strong> <code>kshana install user/repo@^1.2.0</code> resolves</p>
+<p>the highest satisfying semver tag into <code>~/.kshana/packages/</code>;</p>
+<p><code>&amp;&quot;pkg:name&quot;</code> imports it. <code>kshana.json</code> declares dependencies (installed</p>
+<p>transitively by bare <code>kshana install</code>), <code>kshana.lock</code> pins exact</p>
+<p>ref+commit (<code>install --locked</code> reproduces it), bare names resolve</p>
+<p>through a <code>kshana-index.json</code> registry index, and <code>list</code>/<code>update</code>/</p>
+<p><code>remove</code> manage installed packages. <code>kshana repl</code> is a stateful session</p>
+<p>— bare expressions print, errors do not kill it, <code>:q</code> quits, <code>:reset</code></p>
+<p>clears (each entry reruns the session, so earlier side effects repeat).</p>
+<p>Stack traces are always on: runtime-error JSON carries <code>&quot;stack&quot;</code> and</p>
+<p><code>trace()</code> returns the last error&#x27;s stack (<code>main:1 &gt; outer:3 &gt; inner:1</code>,</p>
+<p>definition lines). <code>kshana run --debug x.ksh</code> additionally traces every</p>
+<p>line and function entry to stderr; there are no breakpoints — it is a</p>
+<p>trace.</p>
+<h2>Rules of thumb for generating KSHANA</h2>
+<p>1. <strong>One spelling</strong>: canonical sigils only; run <code>check --canonical</code>.</p>
+<p>2. <strong>Reserved names</strong>: builtin names (<code>up</code>, <code>pid</code>, <code>ts</code>, <code>dir</code>, <code>in</code>, …)</p>
+<p>   cannot be variables — use <code>isup</code>, <code>srvpid</code>, <code>inp</code>.</p>
+<p>3. <strong>Bool output is <code>sach</code>/<code>jhooth</code></strong> — parse that, not <code>true/false</code>.</p>
+<p>4. <strong>String + number is an error</strong> — <code>ts(n)</code> first.</p>
+<p>5. <strong><code>sort</code>/<code>rev</code> need a variable</strong>, not a literal: <code>a:=[3,1];sort(a)</code>.</p>
+<p>6. <strong>Empty array/map needs a type</strong>: <code>a:ai:=[]</code>, <code>m:mi:={}</code>.</p>
+<p>7. <strong>No lambdas, classes, sockets</strong> — use <code>$function</code> names, struct</p>
+<p>   embedding (<code>%Dog{+Animal}</code>) + interfaces (<code>%%Shape</code>), <code>sh()</code>/<code>sys()</code>.</p>
+<p>8. <strong>Division by zero is <code>R103</code></strong> — catch it with <code>??{ }:{ }</code> or guard.</p>
+<p>9. <strong>Check <code>fe()</code></strong> after file/JSON/HTTP/regex/path calls that can fail.</p>
+<p>10. <strong>Parenthesize</strong> mixed <code>&amp;&amp;</code>/<code>||</code> with comparisons.</p>
+<p>Next: <a href="symbols.html">SYMBOLS.md</a> for the full symbol table,</p>
+<p><a href="cheatsheet.html">CHEATSHEET.md</a> for every builtin, and</p>
+<p><code>examples-real2/</code> for a file processor and a web server that actually run.</p></body></html>

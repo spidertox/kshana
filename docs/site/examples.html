@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Examples — KSHANA</title><style>
+body{font-family:system-ui,sans-serif;max-width:860px;margin:2rem auto;
+padding:0 1rem;line-height:1.55;color:#1a1a2e;background:#fafafa}
+a{color:#0b7285} code{background:#e9ecef;padding:.1em .3em;border-radius:4px}
+pre{background:#1a1a2e;color:#e6e6fa;padding:1rem;border-radius:8px;
+overflow-x:auto} pre code{background:none;color:inherit;padding:0}
+table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
+nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
+h1,h2,h3{color:#16213e}
+</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>KSHANA examples gallery</h1>
+<h2>agent.ksh</h2>
+<pre><code>$fib(n){?n&lt;2{^n}^fib(n-1)+fib(n-2)}!fib(20)
+</code></pre>
+<h2>agent_stdlib.ksh</h2>
+<p>v5.1 agent stdlib demo: JSON in, decide, JSON out (offline-safe).</p>
+<pre><code># v5.1 agent stdlib demo: JSON in, decide, JSON out (offline-safe).
+resp:=&quot;{\&quot;model\&quot;:\&quot;x\&quot;,\&quot;choices\&quot;:[{\&quot;text\&quot;:\&quot;done\&quot;}],\&quot;usage\&quot;:{\&quot;tokens\&quot;:42}}&quot;
+!js(resp),jget(resp,&quot;choices.0.text&quot;),jnum(resp,&quot;usage.tokens&quot;),jkeys(resp)
+!rxm(today(),&quot;^[0-9]{4}-[0-9]{2}-[0-9]{2}$&quot;),sh(&quot;echo agent-ready&quot;)
+out:=jobj([&quot;status&quot;,&quot;tokens&quot;,&quot;date&quot;],[&quot;ok&quot;,ts(ti(jnum(resp,&quot;usage.tokens&quot;))),today()])
+!out,js(out)
+# Real HTTP (needs curl + network): body:=hget(&quot;https://example.com&quot;)
+# reply:=hpost(&quot;https://api.example.com/v1&quot;,out); code:=hcode(&quot;https://example.com&quot;)
+</code></pre>
+<h2>app.ksh</h2>
+<pre><code>&amp;&quot;mod/store.ksh&quot;
+$pending(t:Task):b{^!t.done}
+$mins(t:Task):i{^t.mins}
+$add(a,b){^a+b}
+tasks:=[Task{&quot;design&quot;,true,30},Task{&quot;code&quot;,false,90},Task{&quot;test&quot;,false,45}]
+@i:0..|tasks|-1{!label(tasks[i])}
+open:=flt(tasks,pending);!|open|,&quot;open tasks&quot;
+total:=red(map(tasks,mins),0,add);!total,&quot;minutes total&quot;
+?=total{165{!&quot;plan ready&quot;}:{!&quot;plan changed&quot;}}
+!fw(&quot;/tmp/kshana_app_plan.txt&quot;,&quot;total=&quot;+ts(total)+&quot;\n&quot;),fr(&quot;/tmp/kshana_app_plan.txt&quot;)
+</code></pre>
+<h2>data.ksh</h2>
+<p>Data analysis demo: stdin se numbers padho, sort karo, stats nikalo</p>
+<pre><code># Data analysis demo: stdin se numbers padho, sort karo, stats nikalo
+a:af:=[];~!eof(){a&lt;&lt;rdf()}sort(a);!a;!&quot;count&quot;,|a|;!&quot;avg&quot;,sum(a)/|a|;!&quot;min&quot;,a[0];!&quot;max&quot;,a[-1];!&quot;median&quot;,a[|a|/2]
+</code></pre>
+<h2>demo.ksh</h2>
+<p>Kshana demo</p>
+<pre><code># Kshana demo
+kaam fib(n):
+    agar n &lt; 2:
+        wapas n
+    wapas fib(n-1) + fib(n-2)
+
+bolo &quot;Namaste Kshana!&quot;
+dohrao i in 1..10:
+    bolo fib(i)
+
+total = 0
+dohrao i in 1..1000000:
+    total = total + i
+bolo total
+</code></pre>
+<h2>namaste.ksh</h2>
+<p>Kshana ka pehla program</p>
+<pre><code># Kshana ka pehla program
+naam = &quot;duniya&quot;
+bolo &quot;Namaste,&quot;, naam
+dohrao i in 1..5:
+    bolo i, &quot;ka varg =&quot;, i * i
+</code></pre>
+<h2>stdlib_kshana.ksh</h2>
+<p>Runtime-in-KSHANA stdlib demo (v6.5.0): JSON + string utils written in</p>
+<pre><code># Runtime-in-KSHANA stdlib demo (v6.5.0): JSON + string utils written in
+# KSHANA itself, imported like any module. See docs/RUNTIME-KSHANA.md.
+&amp;&quot;../stdlib/kjson.ksh&quot;
+&amp;&quot;../stdlib/kstr.ksh&quot;
+j:=&quot;{\&quot;name\&quot;:\&quot;krishna\&quot;,\&quot;age\&quot;:21,\&quot;tags\&quot;:[\&quot;ai\&quot;,\&quot;code\&quot;],\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&quot;
+n:=kjparse(j)
+!n.get(&quot;name&quot;).str(),n.get(&quot;age&quot;).num(),n.get(&quot;addr.city&quot;).str(),n.get(&quot;tags.1&quot;).str()
+!n.keys(),kjvalid(j),n.stringify()==j
+n.obj[&quot;age&quot;]:=kjint(22)
+!n.stringify()
+!kslev(&quot;kitten&quot;,&quot;sitting&quot;),ksslug(&quot;Hello, KSHANA World!&quot;),kswords(&quot;  ek  do   teen &quot;)
+!kswrap(&quot;kshana agent ke liye bani hai aur tez hai&quot;,16)
+!kscenter(&quot;KSHANA&quot;,12),kstrunc(&quot;bahut lambi string hai&quot;,10)
+</code></pre>
+<h2>v6.ksh</h2>
+<p>KSHANA v6/v6.1 demo: methods, try/catch, crypto, concurrency, nested arrays, maps, locks/channels</p>
+<pre><code># KSHANA v6/v6.1 demo: methods, try/catch, crypto, concurrency, nested arrays, maps, locks/channels
+%Point{x:i,y:i}
+$Point.dist2():i{^self.x*self.x+self.y*self.y}
+$Point.scale(k:i):Point{^Point{self.x*k,self.y*k}}
+p:=Point{3,4}
+!p.dist2(),p.scale(2),2**10
+??{thr(&quot;boom&quot;)}:{!ex()}
+!sha256(&quot;abc&quot;)
+!b64e(&quot;hello&quot;),padl(&quot;7&quot;,3,&quot;0&quot;),ttl(&quot;hELLO wORLD&quot;)
+$sq(n:i):i{slp(10);^n*n}
+a:=spn(sq,7);b:=spn(sq,8)
+!join(a),join(b)
+grid:=[[1,2],[3,4]];grid[0][1]:=9;grid[1]&lt;&lt;6;!grid
+m:={&quot;x&quot;:1};m[&quot;z&quot;]:=3;!m,|m|,mget(m,&quot;no&quot;,42)
+total:=0
+lk:=lnew()
+$worker(n:i):i{*total,lk;@k:1..1000{lock(lk);total+=1;unlock(lk)};^n}
+w1:=spn(worker,1);w2:=spn(worker,2);!join(w1),join(w2),total
+ch:=chnew(2);chsend(ch,7);chsend(ch,8);!chrecv(ch),chrecv(ch)
+</code></pre>
+<h2>v62.ksh</h2>
+<p>KSHANA v6.2 demo: embedding, interfaces, Result, always-on stack trace</p>
+<pre><code># KSHANA v6.2 demo: embedding, interfaces, Result, always-on stack trace
+%Animal{name:s,legs:i}
+$Animal.speak():s{^self.name+&quot; bolta hai&quot;}
+%Dog{+Animal,breed:s}
+$Dog.speak():s{^self.name+&quot; bhau bhau&quot;}
+d:=Dog{&quot;rex&quot;,4,&quot;lab&quot;}
+!d,d.speak(),d.Animal
+%%Shape{area():i,name():s}
+%Rect:Shape{w:i,h:i}
+$Rect.area():i{^self.w*self.h}
+$Rect.name():s{^&quot;rect&quot;}
+%Circle:Shape{r:i}
+$Circle.area():i{^3*self.r*self.r}
+$Circle.name():s{^&quot;circle&quot;}
+shapes:aShape:=[Rect{3,4},Circle{2}]
+@s:shapes{!s.name(),s.area()}
+$divr(a:i,b:i):ri{?b==0{^bad(&quot;zero se divide&quot;)};^ok(a/b)}
+$dbl(n:i):i{^n*2}
+!divr(10,2),divr(1,0).orelse(-1),divr(3,1).map(dbl)
+$inner():i{^1/0}
+$outer():i{^inner()}
+??{!outer()}:{!ex(),trace()}
+</code></pre>
+<h2>v63.ksh</h2>
+<p>v6.3 demo: rdb exact-byte read is the LSP framing primitive;</p>
+<pre><code># v6.3 demo: rdb exact-byte read is the LSP framing primitive;
+# `kshana lsp` (diagnostics/hover/completion/symbols/formatting) and
+# `kshana debug` / `--break` (breakpoints/step/next/print) are CLI
+# features -- try: kshana debug examples/v63.ksh  (then: b 6, c, p x, c)
+$fib(n:i):i{?n&lt;2{^n};^fib(n-1)+fib(n-2)}
+x:=fib(10)
+!x
+!rdb(0)==&quot;&quot;
+</code></pre>
+<h2>v66.ksh</h2>
+<p>KSHANA v6.6 demo: int-key maps, string channels, hush, --fast tail calls</p>
+<pre><code># KSHANA v6.6 demo: int-key maps, string channels, hush, --fast tail calls
+# Run: kshana run examples/v66.ksh        (exact traces)
+#      kshana --fast run examples/v66.ksh (inline/tail-call, approx trace)
+scores:ni:={101:88,102:95}
+scores[103]:=72
+@roll:scores{!roll,scores[roll]}
+!mkeys(scores),mget(scores,999,-1)
+ch:=chnews(2)
+$worker(x:i):i{
+@k:1..3{chsends(ch,&quot;job-&quot;+ts(k)+&quot; done&quot;)}
+chclose(ch)
+^x
+}
+h:=spn(worker,0)
+??{
+~true{!chrecvs(ch)}
+}:{!ex()}
+!join(h)
+hush(true)
+!&quot;yeh print nahi hoga (dry-run)&quot;
+hush(false)
+!&quot;yeh hoga&quot;
+$countdown(n:i):i{?n&lt;=0{^0}^countdown(n-1)}
+!countdown(100000)
+</code></pre>
+<h2>v67.ksh</h2>
+<p>KSHANA v6.7 demo: TCP sockets, futures (ui), UTF-8 codepoints, generics</p>
+<pre><code># KSHANA v6.7 demo: TCP sockets, futures (ui), UTF-8 codepoints, generics
+# Run: kshana run examples/v67.ksh
+$id&lt;T&gt;(x:T):T{^x}
+$first&lt;T&gt;(a:aT):T{^a[0]}
+!id(42),id(&quot;नमस्ते&quot;),first([10,20,30]),first([&quot;a&quot;,&quot;b&quot;])
+s:=&quot;नमस्ते दुनिया&quot;
+!ulen(s),|s|,uat(s,0),ucode(s,0),uslice(s,0,6),uvalid(s),uchr(2309)
+$work(n:i):i{slp(30);^n*n}
+f:=fut(work,7)
+!awaitt(f,1000)
+fs:aui:=[fut(work,3),fut(work,4),fut(work,5)]
+!futall(fs)
+srv:=tcplisten(0)
+port:=tcpport(srv)
+$serve(fd:i):i{c:=tcpaccept(fd);req:=tcprecv(c,4096);tcpsend(c,&quot;HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello&quot;);tcpclose(c);^|req|}
+sf:=fut(serve,srv)
+cli:=tcpconnect(&quot;127.0.0.1&quot;,port)
+tcpsend(cli,&quot;GET / HTTP/1.1\r\nHost: localhost\r\n\r\n&quot;)
+!tcprecv(cli,4096)
+tcpclose(cli)
+!await(sf)&gt;0,tcpclose(srv)
+</code></pre>
+<h2>webserver.ksh</h2>
+<p>KSHANA v6.7 web server: asal TCP socket par HTTP/1.1 jawab.</p>
+<pre><code># KSHANA v6.7 web server: asal TCP socket par HTTP/1.1 jawab.
+# Run: kshana run examples/webserver.ksh -- 8080
+#      kshana run examples/webserver.ksh -- 0 1   (ephemeral port, 1 request)
+# Fir browser/curl: http://127.0.0.1:8080/  ya  /namaste
+a:=args()
+port:=8080
+?|a|&gt;=1{port:=ti(a[0])}
+maxreq:=-1
+?|a|&gt;=2{maxreq:=ti(a[1])}
+srv:=tcplisten(port)
+?srv&lt;0{err(&quot;listen fail: &quot;+tcperr());^^1}
+!&quot;listening &quot;+ts(tcpport(srv))
+out(&quot;&quot;)
+served:=0
+~maxreq&lt;0||served&lt;maxreq{
+cli:=tcpaccept(srv)
+?cli&lt;0{err(&quot;accept fail: &quot;+tcperr());!!}
+req:=tcprecv(cli,8192)
+path:=&quot;/&quot;
+parts:=sp(req,&quot; &quot;)
+?|parts|&gt;=2{path:=parts[1]}
+body:=&quot;&lt;h1&gt;Namaste from KSHANA&lt;/h1&gt;&lt;p&gt;path: &quot;+path+&quot;&lt;/p&gt;&quot;
+?path==&quot;/namaste&quot;{body:=&quot;&lt;h1&gt;नमस्ते दुनिया&lt;/h1&gt;&lt;p&gt;KSHANA v6.7 socket server&lt;/p&gt;&quot;}
+resp:=&quot;HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: &quot;+ts(|body|)+&quot;\r\nConnection: close\r\n\r\n&quot;+body
+tcpsend(cli,resp)
+tcpclose(cli)
+served+=1
+}
+tcpclose(srv)
+!&quot;served &quot;+ts(served)
+</code></pre></body></html>

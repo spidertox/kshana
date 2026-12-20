@@ -1,6 +1,6 @@
 # KSHANA Cheatsheet (one page)
 
-Canonical syntax, v6.6.0 — for AI agents generating KSHANA.
+Canonical syntax, v6.7.0 — for AI agents generating KSHANA.
 Symbols in depth: [SYMBOLS.md](SYMBOLS.md) · Learn it: [TUTORIAL.md](TUTORIAL.md) ·
 Full spec: `SPEC.md` in the repo (github.com/spidertox/kshana).
 
@@ -37,7 +37,10 @@ kshana --fast run file.ksh           # inline/tail-call; trace approximate, fib3
 recursive: `aai`/`aas`/`aaPoint` nested arrays, `mi`/`ms`/`mai`/`mPoint`
 string-key maps, `ni`/`ns`/`nai`/`nPoint` int-key maps (`{1:"a"}` infers
 `ns`; `@k:m` yields keys, `mkeys(m)` is `as`/`ai`), `ri`/`rs`/`rPoint`
-Result, `aShape` array of interface. Inference is automatic; annotate when needed: `x:f:=1.5`,
+Result, `aShape` array of interface, `ui` future-of-int
+(`aui` = array of futures). Generic functions: `$id<T>(x:T):T{^x}`
+(monomorphized per call-site type; type args inferred syntactically
+from literals/annotated vars — annotate the argument if inference fails). Inference is automatic; annotate when needed: `x:f:=1.5`,
 `a:ai:=[]`, `m:mi:={}` (empty array/map needs annotation or a later push). `true/false` print as `sach/jhooth`. Floats print `%.15g`.
 Strings: `"..."`, escapes `\n \t \r \\ \" \' \0`, byte-indexed (ASCII ops).
 
@@ -138,6 +141,9 @@ tasks:aTask:=[Task{"a",true}]   # array of structs
 | Try/catch | `??{ }:{ }` statement · `thr(msg)` throw · `ex():s` caught message |
 | Result | `ok(v)` `bad("msg")` (needs expected type) · `r.ok/.val/.err` · `r.orelse(d)` `r.map(f)` `r.then(f)` `r.must()` (R108) |
 | Trace | `trace():s` last error stack `"main:1 > outer:3 > inner:1"` — always on, also in error JSON |
+| Sockets | `tcplisten(port):i` (0=ephemeral) `tcpport(fd):i` `tcpaccept(srv):i` `tcpacceptt(srv,ms):i` `tcpconnect(host,port):i` `tcpsend(fd,s):i` `tcprecv(fd,max):s` `tcpclose(fd):b` `tcperr():s` — fd or -1, error-as-value; example `examples/webserver.ksh` |
+| Futures | `fut(f,arg):ui` `await(f):i` (consumes) `awaitt(f,ms):ai` `[1,v]`/`[0,0]` `futdone(f):b` `futall(fs:aui):ai` `futrace(fs:aui):i` — over `spn` threads |
+| UTF-8 | `ulen(s):i` codepoints (not bytes) `uat(s,i):s` `ucode(s,i):i` (-1 OOB) `uchr(cp):s` `uslice(s,lo,hi):s` `uvalid(s):b` — Hindi text counts correctly |
 | Dry-run | `hush(b):b` suppress `!`/`out`/`err` + side-effect builtins no-op; returns previous (REPL replay uses it) |
 
 **Error-as-value:** file/JSON/HTTP/regex/path builtins never throw — failure
@@ -177,17 +183,21 @@ catchable with `??{ }:{ }` and always carry a `"stack"` in JSON.
 Warnings: `W201` unused var · `W202` unused function · `W203` missing return ·
 `W204` unreachable · `W205` shadows global.
 
-## Honest limitations (v6.6.0)
+## Honest limitations (v6.7.0)
 
-No classes/class inheritance (embedding + interfaces instead), lambdas,
-or socket/listen builtin (HTTP client only). Interface signature match
+No classes/class inheritance (embedding + interfaces instead) or
+lambdas. Sockets are TCP/text only (POSIX; Windows stubs return -1 +
+`tcperr()`), futures carry int results only (`ui`, single-await),
+generics v1 infer type arguments syntactically (annotate to help) and
+uninstantiated templates are not type-checked. Interface signature match
 is exact types; no conversion between different interfaces. Maps have
 string or int keys (no other key types); channels carry ints or strings
 (no struct channels — serialize); lock/channel handles are plain ints
 (max 256 each),
 and multi-lock ordering deadlock can still block (`ltry`/timed channel ops
 are the escape hatch). Arena memory freed at exit — no per-object free,
-so long-running processes grow. String ops are byte/ASCII, not Unicode.
+so long-running processes grow. Core string ops are byte/ASCII;
+`ulen/uat/ucode/uchr/uslice/uvalid` are the UTF-8 codepoint layer.
 Integer overflow wraps; division by zero is structured `R103`.
 `jget` re-validates the whole document per call; keys with a literal `.`
 are unaddressable. PRNG is deterministic xorshift64*, not cryptographic.
@@ -199,8 +209,9 @@ the session can still diverge from a truly persistent process. Stack
 trace lines are function definition lines; default builds do not
 optimize tail calls (exact traces) — deep recursion ends in `R110`,
 while `--fast` tail-calls in constant stack with approximate traces.
-LSP positions are byte offsets; incremental sync + definition are
-document-local (imports are not followed for definition). Debugger
+LSP positions are byte offsets; incremental sync, definition,
+references and rename are document-local (imports are not followed;
+rename skips strings/comments and rejects builtin/keyword names). Debugger
 commands share stdin with the program; `p` shows scalars fully,
 arrays/maps as `<ai len=N>`, structs/interfaces/Results as `<Type>`.
 macOS/Windows are untested (audit + guards only; see README matrix);

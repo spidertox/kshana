@@ -132,6 +132,43 @@ Legacy keyword syntax (Hinglish, English, and Unicode aliases) still
 compiles for backward compatibility, but it is non-canonical; `kshana fmt`
 rewrites any alias form into the canonical symbol form.
 
+## What's new in v6.7.0
+
+Sockets, futures, Unicode, generics. Both compilers, fixpoint intact.
+Full notes: `docs/releases/v6.7.0.md`.
+
+- **TCP sockets**: `tcplisten(port)` (0 = ephemeral, read it back with
+  `tcpport`), `tcpaccept`/`tcpacceptt(srv,ms)`, `tcpconnect(host,port)`,
+  `tcpsend`, `tcprecv`, `tcpclose`, `tcperr()` — error-as-value
+  (fd or -1), no exceptions. `examples/webserver.ksh` is a real HTTP
+  server on a socket (`kshana run examples/webserver.ksh -- 8080`,
+  then curl it; `/namaste` serves Hindi text). POSIX; Windows stubs
+  return -1 with `tcperr()` set. `hush(true)` opens no sockets.
+- **Futures**: `fut(f,arg):ui` starts `$f(i):i` on a thread (over
+  `spn`); `await(f)` joins and consumes, `awaitt(f,ms)` returns
+  `[1,value]`/`[0,0]`, `futdone(f)` peeks, `futall(fs:aui):ai` joins
+  in order, `futrace(fs:aui)` joins the first to finish. `ui` is a
+  real type (future-of-int); `aui` arrays of futures work everywhere
+  arrays do.
+- **UTF-8 codepoints**: `ulen` (codepoints, not bytes), `uat`,
+  `ucode`, `uchr`, `uslice`, `uvalid`. Hindi text counts correctly:
+  `ulen("नमस्ते")` is 6 while `|"नमस्ते"|` is 18 bytes. Invalid bytes
+  decode as one U+FFFD step; `uvalid` is strict.
+- **Generics v1**: `$id<T>(x:T):T{^x}`, `$first<T>(a:aT):T{^a[0]}`,
+  `$pair<T,U>(...)` — monomorphized per call-site type set in both
+  compilers (identical clones, fixpoint intact). Type arguments are
+  inferred syntactically from literals, array/map literals, annotated
+  or syntactically-typed variables, struct literals and nested
+  generic calls; if inference fails the error says to annotate the
+  argument. Uninstantiated templates are not type-checked.
+- **LSP rename/references**: `textDocument/references`,
+  `prepareRename` and `rename` (document-local, skips strings and
+  comments, rejects builtin/keyword new names). VS Code extension
+  v0.4.0 registers reference + rename providers.
+- **Docs site**: `python3 scripts/build_docs.py` generates static
+  HTML from `docs/*.md` + README/SPEC/DESIGN-AI into `docs/site/`,
+  including an examples gallery (`examples.html`).
+
 ## What's new in v6.6.0
 
 The remaining known gaps, closed. Both compilers, fixpoint intact.
@@ -581,14 +618,16 @@ freed at process exit; out-of-memory is a structured `R102` error.
 
 ```bash
 python3 tests/run_tests.py               # 8 legacy-syntax tests
-python3 tests-symbol/run_tests.py        # 38 canonical tests (structs, match, modules, v6, maps, stdlib, ...)
-python3 tests-symbol/run_fmt_tests.py    # 46 formatter idempotence checks
+python3 tests-symbol/run_tests.py        # 40 canonical tests (structs, match, modules, v6, maps, stdlib, ...)
+python3 tests-symbol/run_fmt_tests.py    # 48 formatter idempotence checks
 node playground/test_playground.js       # 44 playground subset checks (node)
 python3 scripts/check_version.py         # version strings consistent
 python3 tests-symbol/run_v6_tests.py     # 13 REPL/package/strict/debug/HTTP-header checks
 KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v62_tests.py  # 54 embedding/iface/Result/trace/package checks (both compilers)
 KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v63_tests.py  # 50 LSP/debugger/platform checks (both compilers)
 KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v64_tests.py  # 70 fuzz-regression/security/memory checks (both compilers)
+KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v66_tests.py  # 44 fast/channels/int-maps/hush/LSP/guard checks (both compilers)
+KSHANA_BIN=/tmp/kshana-stage1 python3 tests-symbol/run_v67_tests.py  # 41 sockets/futures/UTF-8/generics/LSP-rename/docs checks (both compilers)
 python3 tests-symbol/fuzz_compiler.py --cases 5000  # seeded mutation fuzzing (add KSHANA_BIN + --self-cases for the self compiler)
 python3 self/compare_lexer.py            # KSHANA lexer vs Python lexer, token-for-token
 python3 self/compare_expr.py             # KSHANA expression parser vs Python parser
@@ -599,16 +638,17 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 ```
 
 Every test program is compiled to a native binary and verified against its
-expected output. Latest run (v6.6.0): **8/8 legacy, 39/39 canonical,
-47/47 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
+expected output. Latest run (v6.7.0): **8/8 legacy, 40/40 canonical,
+48/48 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
 50/50 v6.3 LSP/debugger/platform (both compilers; mingw cross-compile
 skipped, no toolchain), 70/70 v6.4 fuzz-regression/security/memory
 (both compilers), 44/44 v6.6 fast/channels/int-maps/hush-REPL/LSP/
-stack-guard (both compilers), lexer 86/86, expr 23/23, AST 86/86,
-fixpoint identical (Python/stage1/stage2 emit byte-identical C,
-19,051 lines), 133/133 under the self-compiler with emit-c
-byte-identical 80/80, playground 44/44 under node, version check
-clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through
+stack-guard (both compilers), 41/41 v6.7 sockets/futures/UTF-8/
+generics/LSP-rename/docs-site (both compilers), lexer 90/90, expr
+23/23, AST 90/90, fixpoint identical (Python/stage1/stage2 emit
+byte-identical C, 20,524 lines), 138/138 under the self-compiler with
+emit-c byte-identical 84/84, playground 44/44 under node, version
+check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through
 the Python compiler, 2,400 through the self-hosted compiler under
 ASan/UBSan, zero crashes/hangs; v6.6.0 smoke re-run 3,000 + 200x3,
 zero bugs. fib(35) is ~73ms on the development machine with the

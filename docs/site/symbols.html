@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Symbols — KSHANA</title><style>
+body{font-family:system-ui,sans-serif;max-width:860px;margin:2rem auto;
+padding:0 1rem;line-height:1.55;color:#1a1a2e;background:#fafafa}
+a{color:#0b7285} code{background:#e9ecef;padding:.1em .3em;border-radius:4px}
+pre{background:#1a1a2e;color:#e6e6fa;padding:1rem;border-radius:8px;
+overflow-x:auto} pre code{background:none;color:inherit;padding:0}
+table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
+nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
+h1,h2,h3{color:#16213e}
+</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>KSHANA Symbol Table (one page)</h1>
+<p>Canonical ASCII syntax, v6.2.0. One spelling per construct;</p>
+<p><code>kshana check --canonical</code> rejects every alias (Hinglish / English / Unicode)</p>
+<p>with error <code>E104</code> plus the canonical replacement. Verified against</p>
+<p><code>SPEC.md</code> / <code>DESIGN-AI.md</code> and the v6.2.0 binary. Full semantics: <code>SPEC.md</code>;</p>
+<p>quick reference: <a href="cheatsheet.html">CHEATSHEET.md</a>.</p>
+<h2>Statements</h2>
+<table>
+<tr><th>Symbol</th><th>Meaning</th><th>Example</th></tr>
+<tr><th><code>$name(args){}</code></th><th>function definition (top level only)</th><th><code>$add(a,b){^a+b}</code></th></tr>
+<tr><th><code>$name(a:i):i{}</code></th><th>typed params / return type</th><th><code>$sq(x:i):i{^x*x}</code></th></tr>
+<tr><th><code>$Struct.name(){}</code></th><th>method definition (implicit <code>self</code>)</th><th><code>$Point.dist2():i{^self.x*self.x}</code></th></tr>
+<tr><th><code>??{}:{}</code></th><th>try/catch (<code>thr</code>/<code>ex</code> builtins; handler optional)</th><th><code>??{thr(&quot;x&quot;)}:{!ex()}</code></th></tr>
+<tr><th><code>^expr</code></th><th>return from function</th><th><code>^a+b</code></th></tr>
+<tr><th><code>^^code</code></th><th>exit process with code</th><th><code>^^1</code></th></tr>
+<tr><th><code>?cond{}:{}</code></th><th>if / else</th><th><code>?x&gt;0{!x}:{!0}</code></th></tr>
+<tr><th><code>:?cond{}</code></th><th>else-if (chain after a block)</th><th><code>?x&lt;0{^&quot;neg&quot;}:?x==0{^&quot;zero&quot;}:{^&quot;pos&quot;}</code></th></tr>
+<tr><th><code>?=x{1{}:{}}</code></th><th>pattern match, literal patterns, <code>:{}</code> default</th><th><code>?=s{&quot;go&quot;{!&quot;yes&quot;}:{!&quot;no&quot;}}</code></th></tr>
+<tr><th><code>~cond{}</code></th><th>while loop</th><th><code>~x&lt;5{x++}</code></th></tr>
+<tr><th><code>@i:1..10{}</code></th><th>for-range, <strong>inclusive</strong> both ends</th><th><code>@i:1..10{!i}</code></th></tr>
+<tr><th><code>@i:1..10;2{}</code></th><th>for-range with step</th><th><code>@i:1..10;3{!i}</code> → 1 4 7 10</th></tr>
+<tr><th><code>@i:10..1{}</code></th><th>reverse range (literal bounds)</th><th><code>@i:5..1{!i}</code> → 5 4 3 2 1</th></tr>
+<tr><th><code>@x:a{}</code></th><th>for-each over array, map keys, or string</th><th><code>@x:[1,2]{!x}</code>, <code>@k:m{!k}</code></th></tr>
+<tr><th><code>!expr[,expr]</code></th><th>print, space-separated, newline</th><th><code>!&quot;sum&quot;,t</code></th></tr>
+<tr><th><code>!</code> (bare)</th><th>print empty line</th><th><code>!</code></th></tr>
+<tr><th><code>x:=expr</code></th><th>declare / assign (never bare <code>=</code>)</th><th><code>t:=0</code></th></tr>
+<tr><th><code>+= -= *= /= %=</code></th><th>augmented assign</th><th><code>t+=i</code></th></tr>
+<tr><th><code>x++</code> <code>x--</code></th><th>increment / decrement</th><th><code>x++</code></th></tr>
+<tr><th><code>!!</code></th><th>break</th><th><code>?x==5{!!}</code></th></tr>
+<tr><th><code>~~</code></th><th>continue</th><th><code>?x==2{~~}</code></th></tr>
+<tr><th><code>*name</code></th><th>declare writable global inside a function</th><th><code>$inc(){*c;c+=1}</code></th></tr>
+<tr><th><code>%Name{f:i}</code></th><th>struct definition (Capital name, top level)</th><th><code>%Point{x:i,y:i}</code></th></tr>
+<tr><th><code>&amp;&quot;mod.ksh&quot;</code></th><th>import module (include-once, top level)</th><th><code>&amp;&quot;mod/store.ksh&quot;</code></th></tr>
+<tr><th><code># ...</code></th><th>comment to end of line</th><th><code># note</code></th></tr>
+<tr><th><code>{ }</code> <code>;</code></th><th>block / statement separator (indentation means nothing)</th><th><code>x:=1;!x</code></th></tr>
+</table>
+<h2>Expressions</h2>
+<table>
+<tr><th>Symbol</th><th>Meaning</th><th>Example</th></tr>
+<tr><th><code>&amp;&amp;</code> `\</th><th>\</th><th><code> </code>!`</th><th>and / or / not (short-circuit; <code>!</code> inside an expression is NOT)</th><th><code>a&amp;&amp;b</code>, <code>!(!b)</code> prints not-b</th></tr>
+<tr><th><code>== != &lt; &lt;= &gt; &gt;=</code></th><th>comparison (strings compare by content)</th><th><code>n&lt;2</code>, <code>s&lt;&quot;world&quot;</code></th></tr>
+<tr><th><code>+ - * / %</code></th><th>arithmetic; <code>+</code> also string/array concat and map merge (string+number is <code>E203</code> — convert with <code>ts(n)</code>); int <code>/</code> truncates; <code>%</code> int-only; <code>**</code> power</th><th><code>7/2</code> → <code>3</code>, <code>2**10</code> → <code>1024</code></th></tr>
+<tr><th><code>-x</code></th><th>unary minus</th><th><code>-7/2</code> → <code>-3</code></th></tr>
+<tr><th><code>true</code> <code>false</code></th><th>bool literals — <strong>print as <code>sach</code> / <code>jhooth</code></strong></th><th><code>!true</code> → <code>sach</code></th></tr>
+<tr><th><code>&quot;...&quot;</code></th><th>string, escapes <code>\n \t \r \\ \&quot; \&#x27; \0</code></th><th><code>&quot;a\nb&quot;</code></th></tr>
+<tr><th><code>[1,2,3]</code></th><th>array literal (nesting OK: <code>[[1],[2]]</code>)</th><th><code>a:=[[1,2],[3]]</code></th></tr>
+<tr><th><code>{&quot;k&quot;:1}</code></th><th>map literal, string keys</th><th><code>m:={&quot;x&quot;:1,&quot;y&quot;:2}</code></th></tr>
+<tr><th><code>a[i]</code> <code>a[-1]</code></th><th>index (negative from end, bounds-checked → <code>R101</code>, catchable)</th><th><code>!a[0],a[-1],a[0][1]</code></th></tr>
+<tr><th><code>m[&quot;k&quot;]</code></th><th>map index (missing key → <code>R104</code>, catchable; <code>mget</code> for default)</th><th><code>!m[&quot;x&quot;]</code></th></tr>
+<tr><th><code>a[lo:hi]</code></th><th>slice, Python-style, clamped, hi exclusive (arrays + strings, not maps)</th><th><code>b[1:]</code>, <code>s[:2]</code></th></tr>
+<tr><th>`\</th><th>a\</th><th><code> </code>\</th><th>s\</th><th><code> </code>\</th><th>m\</th><th>`</th><th>length</th><th>`!\</th><th>a\</th><th>,\</th><th>m\</th><th>`</th></tr>
+<tr><th><code>a&lt;&lt;v</code></th><th>push onto array (chains OK)</th><th><code>a&lt;&lt;4</code>, <code>a[0]&lt;&lt;4</code>, <code>p.tags&lt;&lt;4</code></th></tr>
+<tr><th><code>a[i]:=v</code> <code>a[i]+=v</code> <code>a[i]++</code></th><th>index assignment (chains OK)</th><th><code>a[0][1]:=9</code>, <code>m[&quot;x&quot;]+=1</code></th></tr>
+<tr><th><code>Name{1,2}</code></th><th>struct construction (positional, fixed arity)</th><th><code>p:=Point{3,4}</code></th></tr>
+<tr><th><code>p.f</code> <code>p.f+=1</code> <code>p.f++</code></th><th>field access / assignment</th><th><code>!p.x</code>, <code>a[0].x:=9</code></th></tr>
+<tr><th><code>p.name(args)</code></th><th>method call</th><th><code>!p.dist2()</code></th></tr>
+<tr><th><code>f(args)</code></th><th>call (fixed arity, checked statically, <code>E202</code>)</th><th><code>fib(n-1)</code></th></tr>
+<tr><th><code>(expr)</code></th><th>grouping — parenthesize mixed <code>&amp;&amp;</code>/`\</th><th>\</th><th>` + comparisons</th><th>`(a&amp;&amp;b)\</th><th>\</th><th>c`</th></tr>
+</table>
+<h2>Types</h2>
+<table>
+<tr><th>Code</th><th>Type</th><th>Code</th><th>Type</th></tr>
+<tr><th><code>i</code></th><th>int (64-bit)</th><th><code>ai</code></th><th>array of int</th></tr>
+<tr><th><code>f</code></th><th>float (64-bit)</th><th><code>af</code></th><th>array of float</th></tr>
+<tr><th><code>s</code></th><th>string</th><th><code>as</code></th><th>array of string</th></tr>
+<tr><th><code>b</code></th><th>bool</th><th><code>ab</code></th><th>array of bool</th></tr>
+<tr><th><code>v</code></th><th>void (function return)</th><th><code>aName</code></th><th>array of struct <code>Name</code></th></tr>
+<tr><th><code>aai</code> <code>aas</code> <code>aaName</code></th><th>nested arrays (recursive <code>a&lt;elem&gt;</code>)</th><th><code>mi</code> <code>ms</code> <code>mai</code> <code>mName</code></th><th>map, string keys (recursive <code>m&lt;value&gt;</code>)</th></tr>
+<tr><th><code>ri</code> <code>rs</code> <code>rName</code></th><th>Result (recursive <code>r&lt;elem&gt;</code>)</th><th><code>aShape</code></th><th>array of interface values</th></tr>
+</table>
+<p>Annotate as <code>x:f:=1.5</code>, <code>a:ai:=[]</code>, <code>m:mi:={}</code> (empty literal needs the</p>
+<p>annotation or a later push/assign to infer from). Unannotated types are</p>
+<p>inferred; int→float promotes, including inside composites (<code>aaf:=[[1]]</code>).</p>
+<p>Arrays, maps and Results are reference types (assignment/params share);</p>
+<p>structs are value types (copied); interface values box a copy of the</p>
+<p>concrete struct. Map iteration/print is insertion order; map <code>==</code> is</p>
+<p>by key, order-insensitive. Struct embedding <code>%Dog{+Animal}</code> promotes</p>
+<p>fields/methods and converts Dog→Animal; interfaces <code>%%Shape{area():i}</code></p>
+<p>with <code>%Rect:Shape{...}</code> are verified at compile time. <code>ok(v)</code>/<code>bad(&quot;msg&quot;)</code></p>
+<p>build Results; <code>trace()</code> returns the always-on stack trace.</p>
+<h2>Precedence (total, high → low)</h2>
+<p>call/index/field &gt; <code>**</code> (right-assoc) &gt; unary <code>!</code> <code>-</code> &gt; <code>* / %</code> &gt; <code>+ -</code> &gt;</p>
+<p><code>&lt; &lt;= &gt; &gt;=</code> &gt; <code>== !=</code> &gt; <code>&amp;&amp;</code> &gt; <code>||</code></p>
+<h2>Reserved names</h2>
+<p>Every builtin name is reserved — it cannot be a variable or function name</p>
+<p>(<code>E205</code>). That includes short ones like <code>up</code>, <code>in</code>-style keywords, <code>pid</code>,</p>
+<p><code>ts</code>, <code>dir</code>, <code>ext</code>, <code>base</code>. Pick names like <code>isup</code>, <code>srvpid</code>, <code>inp</code>.</p>
+<p>See the builtin table in <a href="cheatsheet.html">CHEATSHEET.md</a>.</p></body></html>

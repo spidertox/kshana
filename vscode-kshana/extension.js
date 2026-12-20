@@ -277,6 +277,51 @@ async function activate(context) {
                            result.range.end.character));
       },
     }),
+    vscode.languages.registerReferenceProvider([selector, untitled], {
+      async provideReferences(doc, position) {
+        const result = await ensureClient().request(
+          "textDocument/references", {
+            textDocument: { uri: doc.uri.toString() },
+            position: { line: position.line, character: position.character },
+            context: { includeDeclaration: true },
+          });
+        return (result || []).map((loc) => new vscode.Location(
+          vscode.Uri.parse(loc.uri),
+          new vscode.Range(loc.range.start.line, loc.range.start.character,
+                           loc.range.end.line, loc.range.end.character)));
+      },
+    }),
+    vscode.languages.registerRenameProvider([selector, untitled], {
+      async prepareRename(doc, position) {
+        const result = await ensureClient().request(
+          "textDocument/prepareRename", {
+            textDocument: { uri: doc.uri.toString() },
+            position: { line: position.line, character: position.character },
+          });
+        if (!result) throw new Error("Cannot rename this symbol");
+        return new vscode.Range(result.start.line, result.start.character,
+                                result.end.line, result.end.character);
+      },
+      async provideRenameEdits(doc, position, newName) {
+        const result = await ensureClient().request(
+          "textDocument/rename", {
+            textDocument: { uri: doc.uri.toString() },
+            position: { line: position.line, character: position.character },
+            newName,
+          });
+        const edit = new vscode.WorkspaceEdit();
+        if (!result || !result.changes) return edit;
+        for (const [uri, edits] of Object.entries(result.changes)) {
+          for (const e of edits) {
+            edit.replace(vscode.Uri.parse(uri),
+              new vscode.Range(e.range.start.line, e.range.start.character,
+                               e.range.end.line, e.range.end.character),
+              e.newText);
+          }
+        }
+        return edit;
+      },
+    }),
     vscode.languages.registerDocumentFormattingEditProvider(
       [selector, untitled], {
         async provideDocumentFormattingEdits(doc) {

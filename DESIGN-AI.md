@@ -241,3 +241,18 @@ line reader instead of POSIX `getline`. Honest status: Linux
 gcc/clang tested; macOS untested (audit only); Windows mingw-w64
 untested (no toolchain to cross-compile; `.exe` naming simulated),
 MSVC unsupported. See README platform matrix.
+
+## v6.7 additions (sockets, futures, UTF-8, generics, LSP rename)
+
+Agent-facing summary: TCP builtins are error-as-value (`-1` +
+`tcperr()`), listen on port 0 and read `tcpport(fd)` for tests that
+must not collide. Futures are typed (`ui`/`aui`) so `await` on a
+plain int is a compile error, not a runtime surprise; `awaitt`
+mirrors the timed-channel `[1,v]`/`[0,0]` shape agents already know.
+UTF-8 builtins are a separate codepoint layer (`ulen` vs `|s|` bytes)
+so byte semantics elsewhere never change silently. Generics keep the
+one-spelling rule (`$id<T>(x:T):T`) and monomorphize identically in
+both compilers; inference is syntactic and its failure mode is an
+actionable error ("annotate the argument"), not a guess. LSP rename/
+references are document-local and skip strings/comments. Full
+semantics: SPEC.md section 15.

@@ -75,7 +75,7 @@ def lsp_suite(label, cmd, td):
               caps["hoverProvider"] and caps["documentSymbolProvider"]
               and caps["documentFormattingProvider"]
               and caps["textDocumentSync"] == 2
-              and init["result"]["serverInfo"]["version"] == "6.6.0",
+              and init["result"]["serverInfo"]["version"] == "6.7.0",
               json.dumps(init)[:300])
         lsp.send({"jsonrpc": "2.0", "method": "initialized", "params": {}})
         lsp.send({"jsonrpc": "2.0", "method": "textDocument/didOpen",
@@ -142,7 +142,7 @@ def lsp_suite(label, cmd, td):
               len(fmt) == 1
               and fmt[0]["newText"].startswith("$f(n:i):i{^jget("),
               json.dumps(fmt)[:300])
-        unknown = lsp.request(7, "textDocument/references",
+        unknown = lsp.request(7, "textDocument/codeAction",
                               {"textDocument": {"uri": uri},
                                "position": {"line": 0, "character": 0}})
         check(f"{label}-lsp-unknown-method",

@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-VERSION = "6.6.0"
+VERSION = "6.7.0"
 # Deeply nested (but valid) programs recurse in parser/analyzer/codegen;
 # CPython frames are heap-allocated, so a generous limit is safe and
 # matches the self-hosted compiler, which handles thousands of levels.
@@ -57,7 +57,7 @@ TYPE_ALIASES = {"i": "int", "f": "float", "s": "string", "b": "bool", "v": "void
 ARRAY_TYPES = {"ai", "af", "as", "ab"}
 ELEM_TYPE = {"ai": "int", "af": "float", "as": "string", "ab": "bool",
              "mi": "int", "mf": "float", "ms": "string", "mb": "bool",
-             "ni": "int", "nf": "float", "ns": "string", "nb": "bool",
+             "ni": "int", "nf": "float", "ns": "string", "nb": "bool", "ui": "int",
              "ri": "int", "rf": "float", "rs": "string", "rb": "bool"}
 TYPE_CODE = {"int": "i", "float": "f", "string": "s", "bool": "b", "void": "v",
              "ai": "ai", "af": "af", "as": "as", "ab": "ab"}
@@ -72,11 +72,11 @@ def _valid_type_word(word) -> bool:
         return True
     if word[:1].isupper():
         return True
-    if word[:1] in ("a", "m", "n", "r") and len(word) >= 2:
+    if word[:1] in ("a", "m", "n", "r", "u") and len(word) >= 2:
         rest = word[1:]
         if rest in ("i", "f", "s", "b") or rest[:1].isupper():
             return True
-        return len(rest) >= 2 and rest[:1] in ("a", "m", "n", "r") \
+        return len(rest) >= 2 and rest[:1] in ("a", "m", "n", "r", "u") \
             and _valid_type_word(rest)
     return False
 # Built-in (stdlib) functions: name -> (min_args, max_args).  These names are
@@ -117,7 +117,16 @@ BUILTINS = {"abs": (1, 1), "min": (2, 2), "max": (2, 2), "sqrt": (1, 1),
             "ok": (1, 1), "bad": (1, 1), "trace": (0, 0), "rdb": (1, 1),
             # v6.6: string channels + hush (dry-run / REPL replay guard)
             "chnews": (1, 1), "chsends": (2, 2), "chrecvs": (1, 1),
-            "chsendts": (3, 3), "chrecvts": (2, 2), "hush": (1, 1)}
+            "chsendts": (3, 3), "chrecvts": (2, 2), "hush": (1, 1),
+            # v6.7: TCP sockets (error-as-value: -1/"" + tcperr()),
+            # UTF-8 codepoint strings, futures over spn (ui = future int)
+            "tcplisten": (1, 1), "tcpaccept": (1, 1), "tcpacceptt": (2, 2),
+            "tcpconnect": (2, 2), "tcpsend": (2, 2), "tcprecv": (2, 2),
+            "tcpclose": (1, 1), "tcpport": (1, 1), "tcperr": (0, 0),
+            "ulen": (1, 1), "uat": (2, 2), "ucode": (2, 2), "uchr": (1, 1),
+            "uslice": (3, 3), "uvalid": (1, 1),
+            "fut": (2, 2), "await": (1, 1), "awaitt": (2, 2),
+            "futdone": (1, 1), "futall": (1, 1), "futrace": (1, 1)}
 # Math constants (predefined float names, shadowable): pi, tau, eu.
 CONSTANTS = {"pi": "3.141592653589793", "tau": "6.283185307179586",
              "eu": "2.718281828459045"}
@@ -918,6 +927,26 @@ class Parser:
     def parse_funcdef(self):
         tok = self.expect("KAAM")
         name = self.expect("NAME", "kaam ke baad function ka naam").value
+        if self.cur.kind == "<":
+            # Generic function (v6.7): $id<T>(x:T):T{...} -- type params
+            # are single Capital letters; encoded in the name like struct
+            # implements-clauses so the AST shape stays unchanged.
+            # Monomorphized before analysis (see _expand_generics).
+            self.advance()
+            tps = []
+            while True:
+                tp = self.expect("NAME", "generic type parameter (T, U, ...)")
+                if len(tp.value) != 1 or not tp.value.isupper():
+                    self.error("generic type parameter ek Capital letter "
+                               "hona chahiye (T, U, ...)", tp)
+                if tp.value in tps:
+                    self.error(f"generic type parameter '{tp.value}' "
+                               "do baar hai", tp)
+                tps.append(tp.value)
+                if not self.match(","):
+                    break
+            self.expect(">", "generic type parameters ke baad '>'")
+            name = name + "<" + ",".join(tps) + ">"
         params = []
         if self.cur.kind == "." and self.peek().kind == "NAME":
             # Struct method: $Point.dist(args):i{...} -- implicit self:Point
@@ -1325,10 +1354,10 @@ class Parser:
 # Type inference + semantic checks
 # --------------------------------------------------------------------------
 C_TYPES = {"int": "long long", "float": "double", "string": "const char *",
-           "bool": "int", "void": "void",
+           "bool": "int", "void": "void", "ui": "long long",
            "ai": "kshana_arr_i *", "af": "kshana_arr_f *",
            "as": "kshana_arr_s *", "ab": "kshana_arr_b *"}
-C_DEFAULTS = {"int": "0", "float": "0.0", "string": '""', "bool": "0",
+C_DEFAULTS = {"int": "0", "float": "0.0", "string": '""', "bool": "0", "ui": "-1",
               "ai": "NULL", "af": "NULL", "as": "NULL", "ab": "NULL"}
 
 
@@ -1343,7 +1372,7 @@ def unify(old: str, new: str) -> str:
         return "af"
     # Recursive composites: aai+aaf -> aaf, mi+mf -> mf, mai+maf -> maf.
     if len(old) >= 2 and len(new) >= 2 and old[0] == new[0] \
-            and old[0] in ("a", "m", "n", "r"):
+            and old[0] in ("a", "m", "n", "r", "u"):
         eo = ELEM_TYPE.get(old, old[1:])
         en = ELEM_TYPE.get(new, new[1:])
         merged = unify(eo, en)
@@ -1377,7 +1406,7 @@ class Analyzer:
         return self.struct_fields.get(name, [])
 
     def _valid_composite(self, t) -> bool:
-        if not isinstance(t, str) or len(t) < 2 or t[0] not in ("a", "m", "n", "r"):
+        if not isinstance(t, str) or len(t) < 2 or t[0] not in ("a", "m", "n", "r", "u"):
             return False
         rest = t[1:]
         if rest in ("i", "f", "s", "b"):
@@ -1402,6 +1431,10 @@ class Analyzer:
     def key_type(self, t) -> str:
         return "int" if self.is_imap(t) else "string"
 
+    def is_future(self, t) -> bool:
+        # u<val> = future (v6.7); only ui (future int, from fut()) exists
+        return t == "ui"
+
     def is_result(self, t) -> bool:
         return isinstance(t, str) and t[:1] == "r" \
             and self._valid_composite(t)
@@ -1414,7 +1447,7 @@ class Analyzer:
         """Array element / map value / Result payload type."""
         if t in ELEM_TYPE:
             return ELEM_TYPE[t]
-        if self.is_composite(t) or self.is_result(t):
+        if self.is_composite(t) or self.is_result(t) or self.is_future(t):
             return t[1:]
         return "unknown"
 
@@ -1422,7 +1455,8 @@ class Analyzer:
         if elem in ("int", "float", "string", "bool"):
             return "a" + TYPE_CODE[elem]
         if elem in self.structs or elem in self.ifaces \
-                or self.is_composite(elem) or self.is_result(elem):
+                or self.is_composite(elem) or self.is_result(elem) \
+                or self.is_future(elem):
             return "a" + elem
         return "unknown"
 
@@ -2053,6 +2087,12 @@ class Analyzer:
             return "ai"
         if name == "chrecvts":
             return "as"
+        if name == "fut":
+            return "ui"
+        if name == "awaitt":
+            return "ai"
+        if name == "futall":
+            return "ai"
         if name == "sum":
             return "float" if arg_t and arg_t[0] == "af" else "int"
         if name == "pop":
@@ -2064,18 +2104,22 @@ class Analyzer:
                     "sh", "base", "dir", "ext", "rvs", "cap", "ttl", "apth",
                     "home", "tmpd", "exe", "hhead", "sha256", "md5", "b64e",
                     "b64d", "hex", "unhex", "uuid", "ex", "padl", "padr",
-                    "rpt", "hgeth", "hposth", "rln", "rdb", "chrecvs"):
+                    "rpt", "hgeth", "hposth", "rln", "rdb", "chrecvs",
+                    "tcprecv", "tcperr", "uat", "uchr", "uslice"):
             return "string"
         if name in ("rdi", "ti", "len", "ord", "sys", "pid", "hcode", "now",
                     "rndi", "shc", "cnt", "fsz", "fmtm", "sgn", "join",
-                    "nproc", "spn", "lnew", "chnew", "chrecv", "chnews"):
+                    "nproc", "spn", "lnew", "chnew", "chrecv", "chnews",
+                    "tcplisten", "tcpaccept", "tcpacceptt", "tcpconnect",
+                    "tcpsend", "tcpport", "ulen", "ucode", "await",
+                    "futrace"):
             return "int"
         if name in ("tf", "jnum", "clock", "rnd"):
             return "float"
         if name in ("eof", "fw", "fa", "fx", "has", "pre", "suf", "alp", "dig",
                     "aln", "spc", "js", "rxm", "mkd", "rm", "cp", "mv", "isd",
                     "tty", "mhas", "mdel", "ltry", "chsendt", "chsendts",
-                    "hush"):
+                    "hush", "tcpclose", "uvalid", "futdone"):
             return "bool"
         if name in ("fr", "fe", "up", "lo", "tr", "rep"):
             return "string"
@@ -2329,7 +2373,7 @@ class Analyzer:
         check_args = expr.args
         if name in ("map", "flt", "red"):
             check_args = expr.args[:-1]
-        elif name == "spn":
+        elif name in ("spn", "fut"):
             check_args = expr.args[1:]
         for a in check_args:
             self._check_expr(a, scope)
@@ -2495,6 +2539,49 @@ class Analyzer:
                  "chrecvts(channel, int timeout_ms) chahiye")
         elif name == "hush":
             need(arg_t[0] in ("bool", "int"), "hush(bool) chahiye")
+        elif name in ("tcplisten", "tcpaccept", "tcpclose", "tcpport",
+                      "uchr"):
+            need(arg_t[0] in ("int", "bool"), f"{name}(int) chahiye")
+        elif name in ("tcpacceptt", "tcprecv", "uat", "ucode"):
+            need(arg_t[0] in ("int", "bool", "string")
+                 and arg_t[1] in ("int", "bool"),
+                 f"{name} ke argument type galat hain")
+            if name in ("uat", "ucode"):
+                need(arg_t[0] == "string", f"{name}(string, int) chahiye")
+            else:
+                need(arg_t[0] in ("int", "bool"),
+                     f"{name}(int, int) chahiye")
+        elif name == "tcpconnect":
+            need(arg_t[0] == "string" and arg_t[1] in ("int", "bool"),
+                 "tcpconnect(host:string, port:int) chahiye")
+        elif name == "tcpsend":
+            need(arg_t[0] in ("int", "bool") and arg_t[1] == "string",
+                 "tcpsend(fd:int, data:string) chahiye")
+        elif name in ("ulen", "uvalid"):
+            need(arg_t[0] == "string", f"{name}(string) chahiye")
+        elif name == "uslice":
+            need(arg_t[0] == "string"
+                 and all(t in ("int", "bool") for t in arg_t[1:]),
+                 "uslice(string, int, int) chahiye")
+        elif name == "fut":
+            fn_arg = expr.args[0]
+            if not isinstance(fn_arg, Name) or fn_arg.id not in self.functions:
+                self.error("builtin 'fut' ka pehla argument $function ka naam "
+                           "hona chahiye", expr,
+                           hint="Define $f(x:i):i{...} first, then fut(f,arg).")
+            fn = self.functions[fn_arg.id]
+            need(len(fn.params) == 1
+                 and self._compatible_exact(fn.param_types[0], "int")
+                 and self._compatible_exact("int", fn.return_type),
+                 f"fut function '{fn.name}' ko (int)->int hona chahiye")
+            need(arg_t[1] in ("int", "bool"), "fut(f, int arg) chahiye")
+        elif name in ("await", "futdone"):
+            need(arg_t[0] == "ui", f"{name}(ui future) chahiye")
+        elif name == "awaitt":
+            need(arg_t[0] == "ui" and arg_t[1] in ("int", "bool"),
+                 "awaitt(ui future, int timeout_ms) chahiye")
+        elif name in ("futall", "futrace"):
+            need(arg_t[0] == "aui", f"{name}(aui futures) chahiye")
         elif name in ("map", "flt", "red"):
             self._check_higher_order(expr, scope, arg_t)
 
@@ -2553,7 +2640,7 @@ class Analyzer:
                 if node.func in ("map", "flt", "red") and node.args \
                         and isinstance(node.args[-1], Name):
                     called.add(node.args[-1].id)
-                if node.func == "spn" and node.args \
+                if node.func in ("spn", "fut") and node.args \
                         and isinstance(node.args[0], Name):
                     called.add(node.args[0].id)
             for v in vars(node).values() if hasattr(node, "__dict__") else []:
@@ -4792,11 +4879,12 @@ class CodeGen:
         e('static int kshana_tty(void) { return isatty(0) ? 1 : 0; }')
         e('static void kshana_out(const char *s) { if (kshana_hush_flag) return; fputs(s, stdout); fflush(stdout); }')
         e('/* ---- v6 concurrency: pthread spawn/join, $f(i):i functions ---- */')
-        e('typedef struct kshana_spn_slot { pthread_t th; long long (*fn)(long long); long long arg; long long result; int used; } kshana_spn_slot;')
+        e('typedef struct kshana_spn_slot { pthread_t th; long long (*fn)(long long); long long arg; long long result; int used; volatile int done; } kshana_spn_slot;')
         e('static kshana_spn_slot kshana_spn_slots[256];')
         e('static void *kshana_spn_run(void *p) {')
         e('    kshana_spn_slot *slot = (kshana_spn_slot *)p;')
         e('    slot->result = slot->fn(slot->arg);')
+        e('    slot->done = 1;')
         e('    return NULL;')
         e('}')
         e('static long long kshana_spn(void *fn, long long arg) {')
@@ -4806,6 +4894,7 @@ class CodeGen:
         e('            kshana_spn_slots[k].fn = (long long (*)(long long))fn;')
         e('            kshana_spn_slots[k].arg = arg;')
         e('            kshana_spn_slots[k].result = 0;')
+        e('            kshana_spn_slots[k].done = 0;')
         e('            if (pthread_create(&kshana_spn_slots[k].th, NULL, kshana_spn_run, &kshana_spn_slots[k]) != 0) {')
         e('                kshana_spn_slots[k].used = 0;')
         e('                kshana_rt_file_err = "cannot start thread";')
@@ -5067,6 +5156,286 @@ class CodeGen:
         e('    pthread_mutex_unlock(&c->mu);')
         e('    kshana_rt_file_err = "";')
         e('}')
+        e('/* ---- v6.7 futures: ui handle over the spn thread slots. fut() starts')
+        e('   $f(i):i on a thread; await() joins (consumes the future), awaitt()')
+        e('   polls with a timeout ([1,value] / [0,0]), futdone() peeks, futall()')
+        e('   joins an aui in order, futrace() joins the first to finish (the')
+        e('   others keep running and stay awaitable). Single-await: awaiting a')
+        e('   consumed/invalid future returns 0 with fe() set. ---- */')
+        e('static void kshana_fut_sleep(long long ms) {')
+        e('    struct timespec ts;')
+        e('    ts.tv_sec = (time_t)(ms / 1000);')
+        e('    ts.tv_nsec = (long)(ms % 1000) * 1000000L;')
+        e('    nanosleep(&ts, NULL);')
+        e('}')
+        e('static long long kshana_fut(void *fn, long long arg) {')
+        e('    if (kshana_hush_flag) { kshana_rt_file_err = "hush: future not started"; return -1; }')
+        e('    return kshana_spn(fn, arg);')
+        e('}')
+        e('static int kshana_futdone(long long id) {')
+        e('    if (id < 0 || id >= 256 || !kshana_spn_slots[id].used) return 0;')
+        e('    return kshana_spn_slots[id].done ? 1 : 0;')
+        e('}')
+        e('static long long kshana_await(long long id) {')
+        e('    if (id < 0) { kshana_rt_file_err = "invalid future"; return 0; }')
+        e('    return kshana_thr_join(id);')
+        e('}')
+        e('static kshana_arr_i *kshana_awaitt(long long id, long long ms) {')
+        e('    long long waited = 0;')
+        e('    while (!kshana_futdone(id)) {')
+        e('        if (id < 0 || id >= 256 || !kshana_spn_slots[id].used) {')
+        e('            kshana_rt_file_err = "invalid future";')
+        e('            return kshana_arr_i_of(2, 0LL, 0LL);')
+        e('        }')
+        e('        if (waited >= ms) {')
+        e('            kshana_rt_file_err = "timeout";')
+        e('            return kshana_arr_i_of(2, 0LL, 0LL);')
+        e('        }')
+        e('        kshana_fut_sleep(1);')
+        e('        waited++;')
+        e('    }')
+        e('    kshana_rt_file_err = "";')
+        e('    return kshana_arr_i_of(2, 1LL, kshana_thr_join(id));')
+        e('}')
+        e('typedef struct { long long len; long long cap; long long *data; } kshana_arr_ll;')
+        e('static kshana_arr_i *kshana_futall(void *vp) {')
+        e('    kshana_arr_ll *a = (kshana_arr_ll *)vp;')
+        e('    kshana_arr_i *r = kshana_arr_i_new();')
+        e('    long long n = a ? a->len : 0;')
+        e('    for (long long k = 0; k < n; k++)')
+        e('        kshana_push_i(r, kshana_await(a->data[k]));')
+        e('    return r;')
+        e('}')
+        e('static long long kshana_futrace(void *vp) {')
+        e('    kshana_arr_ll *a = (kshana_arr_ll *)vp;')
+        e('    long long n = a ? a->len : 0;')
+        e('    if (n == 0) { kshana_rt_file_err = "futrace: empty futures"; return 0; }')
+        e('    for (;;) {')
+        e('        int any = 0;')
+        e('        for (long long k = 0; k < n; k++) {')
+        e('            long long id = a->data[k];')
+        e('            if (id >= 0 && id < 256 && kshana_spn_slots[id].used) {')
+        e('                any = 1;')
+        e('                if (kshana_spn_slots[id].done) return kshana_thr_join(id);')
+        e('            }')
+        e('        }')
+        e('        if (!any) { kshana_rt_file_err = "invalid future"; return 0; }')
+        e('        kshana_fut_sleep(1);')
+        e('    }')
+        e('}')
+        e('/* ---- v6.7 UTF-8 codepoint strings. Strings stay byte strings; these')
+        e('   builtins decode UTF-8 (Hindi/Devanagari text = 3 bytes per codepoint).')
+        e('   Invalid bytes decode as one U+FFFD-sized step of 1 byte so ulen/uat')
+        e('   never crash; uvalid() reports strict validity. Indices are codepoint')
+        e('   indices, negative counts from the end (uat/ucode), uslice clamps. ---- */')
+        e('static long long kshana_u8_decode(const unsigned char *s, long long *cp) {')
+        e('    unsigned char c = s[0];')
+        e('    if (c < 0x80) { *cp = c; return 1; }')
+        e('    if ((c & 0xE0) == 0xC0 && (s[1] & 0xC0) == 0x80) {')
+        e('        long long v = ((long long)(c & 0x1F) << 6) | (s[1] & 0x3F);')
+        e('        if (v >= 0x80) { *cp = v; return 2; }')
+        e('    }')
+        e('    if ((c & 0xF0) == 0xE0 && (s[1] & 0xC0) == 0x80 && (s[2] & 0xC0) == 0x80) {')
+        e('        long long v = ((long long)(c & 0x0F) << 12) | ((long long)(s[1] & 0x3F) << 6) | (s[2] & 0x3F);')
+        e('        if (v >= 0x800 && !(v >= 0xD800 && v <= 0xDFFF)) { *cp = v; return 3; }')
+        e('    }')
+        e('    if ((c & 0xF8) == 0xF0 && (s[1] & 0xC0) == 0x80 && (s[2] & 0xC0) == 0x80 && (s[3] & 0xC0) == 0x80) {')
+        e('        long long v = ((long long)(c & 0x07) << 18) | ((long long)(s[1] & 0x3F) << 12) | ((long long)(s[2] & 0x3F) << 6) | (s[3] & 0x3F);')
+        e('        if (v >= 0x10000 && v <= 0x10FFFF) { *cp = v; return 4; }')
+        e('    }')
+        e('    *cp = 0xFFFD;')
+        e('    return -1;')
+        e('}')
+        e('static long long kshana_ulen(const char *s) {')
+        e('    const unsigned char *p = (const unsigned char *)s;')
+        e('    long long n = 0;')
+        e('    while (*p) { long long cp; long long w = kshana_u8_decode(p, &cp); p += w > 0 ? w : 1; n++; }')
+        e('    return n;')
+        e('}')
+        e('static int kshana_uvalid(const char *s) {')
+        e('    const unsigned char *p = (const unsigned char *)s;')
+        e('    while (*p) { long long cp; long long w = kshana_u8_decode(p, &cp); if (w < 0) return 0; p += w; }')
+        e('    return 1;')
+        e('}')
+        e('static const unsigned char *kshana_u8_at(const char *s, long long idx, long long *w) {')
+        e('    long long n = kshana_ulen(s);')
+        e('    long long j = idx < 0 ? idx + n : idx;')
+        e('    if (j < 0 || j >= n) return NULL;')
+        e('    const unsigned char *p = (const unsigned char *)s;')
+        e('    for (long long k = 0; k < j; k++) { long long cp; long long d = kshana_u8_decode(p, &cp); p += d > 0 ? d : 1; }')
+        e('    long long cp; long long d = kshana_u8_decode(p, &cp);')
+        e('    *w = d > 0 ? d : 1;')
+        e('    return p;')
+        e('}')
+        e('static const char *kshana_uat(const char *s, long long idx) {')
+        e('    long long w = 0;')
+        e('    const unsigned char *p = kshana_u8_at(s, idx, &w);')
+        e('    if (!p) return "";')
+        e('    return kshana_strdup_n((const char *)p, (size_t)w);')
+        e('}')
+        e('static long long kshana_ucode(const char *s, long long idx) {')
+        e('    long long w = 0;')
+        e('    const unsigned char *p = kshana_u8_at(s, idx, &w);')
+        e('    if (!p) return -1;')
+        e('    long long cp; kshana_u8_decode(p, &cp);')
+        e('    return cp;')
+        e('}')
+        e('static const char *kshana_uchr(long long cp) {')
+        e('    char buf[8]; int n = 0;')
+        e('    if (cp < 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) return "";')
+        e('    if (cp < 0x80) buf[n++] = (char)cp;')
+        e('    else if (cp < 0x800) { buf[n++] = (char)(0xC0 | (cp >> 6)); buf[n++] = (char)(0x80 | (cp & 0x3F)); }')
+        e('    else if (cp < 0x10000) { buf[n++] = (char)(0xE0 | (cp >> 12)); buf[n++] = (char)(0x80 | ((cp >> 6) & 0x3F)); buf[n++] = (char)(0x80 | (cp & 0x3F)); }')
+        e('    else { buf[n++] = (char)(0xF0 | (cp >> 18)); buf[n++] = (char)(0x80 | ((cp >> 12) & 0x3F)); buf[n++] = (char)(0x80 | ((cp >> 6) & 0x3F)); buf[n++] = (char)(0x80 | (cp & 0x3F)); }')
+        e('    buf[n] = 0;')
+        e('    return kshana_strdup_n(buf, (size_t)n);')
+        e('}')
+        e('static const char *kshana_uslice(const char *s, long long lo, long long hi) {')
+        e('    long long n = kshana_ulen(s);')
+        e('    long long a = lo < 0 ? lo + n : lo;')
+        e('    long long b = hi < 0 ? hi + n : hi;')
+        e('    if (a < 0) a = 0;')
+        e('    if (b > n) b = n;')
+        e('    if (b <= a) return "";')
+        e('    const unsigned char *p = (const unsigned char *)s;')
+        e('    const unsigned char *start = p;')
+        e('    const unsigned char *end = p;')
+        e('    for (long long k = 0; k < n; k++) {')
+        e('        if (k == a) start = p;')
+        e('        long long cp; long long d = kshana_u8_decode(p, &cp);')
+        e('        p += d > 0 ? d : 1;')
+        e('        if (k == b - 1) end = p;')
+        e('    }')
+        e('    return kshana_strdup_n((const char *)start, (size_t)(end - start));')
+        e('}')
+        e('/* ---- v6.7 TCP sockets (POSIX; Windows stubs return -1). Error-as-value:')
+        e('   tcplisten/tcpaccept/tcpconnect return fd >= 0 or -1, tcpsend returns')
+        e('   bytes sent or -1, tcprecv returns "" on close/error, tcperr() gives')
+        e('   the last socket error ("" when ok), tcpport(fd) reads the bound port')
+        e('   (listen on port 0 for an ephemeral port). hush: no real sockets. ---- */')
+        e('static _Thread_local const char *kshana_rt_tcp_err = "";')
+        e('static const char *kshana_tcperr(void) { return kshana_rt_tcp_err; }')
+        e('#ifndef _WIN32')
+        e('static long long kshana_tcp_fail(void) {')
+        e('    const char *m = strerror(errno);')
+        e('    kshana_rt_tcp_err = kshana_strdup_n(m, strlen(m));')
+        e('    kshana_rt_file_err = kshana_rt_tcp_err;')
+        e('    return -1;')
+        e('}')
+        e('static long long kshana_tcplisten(long long port) {')
+        e('    if (kshana_hush_flag) { kshana_rt_tcp_err = "hush: socket not opened"; return -1; }')
+        e('    signal(SIGPIPE, SIG_IGN);')
+        e('    int fd = socket(AF_INET, SOCK_STREAM, 0);')
+        e('    if (fd < 0) return kshana_tcp_fail();')
+        e('    int one = 1;')
+        e('    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));')
+        e('    struct sockaddr_in addr;')
+        e('    memset(&addr, 0, sizeof(addr));')
+        e('    addr.sin_family = AF_INET;')
+        e('    addr.sin_addr.s_addr = htonl(INADDR_ANY);')
+        e('    addr.sin_port = htons((unsigned short)port);')
+        e('    if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(fd, 128) != 0) {')
+        e('        long long r = kshana_tcp_fail();')
+        e('        close(fd);')
+        e('        return r;')
+        e('    }')
+        e('    kshana_rt_tcp_err = "";')
+        e('    return fd;')
+        e('}')
+        e('static long long kshana_tcpport(long long fd) {')
+        e('    struct sockaddr_in addr;')
+        e('    socklen_t len = sizeof(addr);')
+        e('    if (fd < 0 || getsockname((int)fd, (struct sockaddr *)&addr, &len) != 0)')
+        e('        return kshana_tcp_fail();')
+        e('    kshana_rt_tcp_err = "";')
+        e('    return ntohs(addr.sin_port);')
+        e('}')
+        e('static long long kshana_tcpaccept(long long srv) {')
+        e('    if (kshana_hush_flag) { kshana_rt_tcp_err = "hush: socket not opened"; return -1; }')
+        e('    int fd = accept((int)srv, NULL, NULL);')
+        e('    if (fd < 0) return kshana_tcp_fail();')
+        e('    kshana_rt_tcp_err = "";')
+        e('    return fd;')
+        e('}')
+        e('static long long kshana_tcpacceptt(long long srv, long long ms) {')
+        e('    if (kshana_hush_flag) { kshana_rt_tcp_err = "hush: socket not opened"; return -1; }')
+        e('    struct pollfd pfd;')
+        e('    pfd.fd = (int)srv; pfd.events = POLLIN; pfd.revents = 0;')
+        e('    int r = poll(&pfd, 1, (int)ms);')
+        e('    if (r == 0) { kshana_rt_tcp_err = "timeout"; kshana_rt_file_err = "timeout"; return -1; }')
+        e('    if (r < 0) return kshana_tcp_fail();')
+        e('    return kshana_tcpaccept(srv);')
+        e('}')
+        e('static long long kshana_tcpconnect(const char *host, long long port) {')
+        e('    if (kshana_hush_flag) { kshana_rt_tcp_err = "hush: socket not opened"; return -1; }')
+        e('    char portbuf[16];')
+        e('    snprintf(portbuf, sizeof(portbuf), "%lld", port);')
+        e('    struct addrinfo hints;')
+        e('    memset(&hints, 0, sizeof(hints));')
+        e('    hints.ai_family = AF_UNSPEC;')
+        e('    hints.ai_socktype = SOCK_STREAM;')
+        e('    struct addrinfo *res = NULL;')
+        e('    if (getaddrinfo(host, portbuf, &hints, &res) != 0) {')
+        e('        kshana_rt_tcp_err = "cannot resolve host";')
+        e('        kshana_rt_file_err = kshana_rt_tcp_err;')
+        e('        return -1;')
+        e('    }')
+        e('    int fd = -1;')
+        e('    for (struct addrinfo *ai = res; ai; ai = ai->ai_next) {')
+        e('        fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);')
+        e('        if (fd < 0) continue;')
+        e('        if (connect(fd, ai->ai_addr, ai->ai_addrlen) == 0) break;')
+        e('        close(fd);')
+        e('        fd = -1;')
+        e('    }')
+        e('    freeaddrinfo(res);')
+        e('    if (fd < 0) return kshana_tcp_fail();')
+        e('    kshana_rt_tcp_err = "";')
+        e('    return fd;')
+        e('}')
+        e('static long long kshana_tcpsend(long long fd, const char *data) {')
+        e('    if (kshana_hush_flag) return (long long)strlen(data);')
+        e('    size_t n = strlen(data);')
+        e('    size_t sent = 0;')
+        e('    while (sent < n) {')
+        e('        ssize_t r = send((int)fd, data + sent, n - sent, 0);')
+        e('        if (r <= 0) return kshana_tcp_fail();')
+        e('        sent += (size_t)r;')
+        e('    }')
+        e('    kshana_rt_tcp_err = "";')
+        e('    return (long long)sent;')
+        e('}')
+        e('static const char *kshana_tcprecv(long long fd, long long max) {')
+        e('    if (max <= 0) max = 65536;')
+        e('    char *buf = (char *)kshana_alloc_raw((size_t)max + 1);')
+        e('    ssize_t r = recv((int)fd, buf, (size_t)max, 0);')
+        e('    if (r < 0) { kshana_tcp_fail(); return ""; }')
+        e('    if (r == 0) { kshana_rt_tcp_err = "closed"; kshana_rt_file_err = "closed"; return ""; }')
+        e('    buf[r] = 0;')
+        e('    kshana_rt_tcp_err = "";')
+        e('    return kshana_strdup_n(buf, (size_t)r);')
+        e('}')
+        e('static int kshana_tcpclose(long long fd) {')
+        e('    if (fd < 0) return 0;')
+        e('    if (close((int)fd) != 0) { kshana_tcp_fail(); return 0; }')
+        e('    kshana_rt_tcp_err = "";')
+        e('    return 1;')
+        e('}')
+        e('#else')
+        e('static long long kshana_tcp_stub(void) {')
+        e('    kshana_rt_tcp_err = "sockets are not supported on Windows yet";')
+        e('    kshana_rt_file_err = kshana_rt_tcp_err;')
+        e('    return -1;')
+        e('}')
+        e('static long long kshana_tcplisten(long long port) { (void)port; return kshana_tcp_stub(); }')
+        e('static long long kshana_tcpport(long long fd) { (void)fd; return kshana_tcp_stub(); }')
+        e('static long long kshana_tcpaccept(long long srv) { (void)srv; return kshana_tcp_stub(); }')
+        e('static long long kshana_tcpacceptt(long long srv, long long ms) { (void)srv; (void)ms; return kshana_tcp_stub(); }')
+        e('static long long kshana_tcpconnect(const char *host, long long port) { (void)host; (void)port; return kshana_tcp_stub(); }')
+        e('static long long kshana_tcpsend(long long fd, const char *data) { (void)fd; (void)data; return kshana_tcp_stub(); }')
+        e('static const char *kshana_tcprecv(long long fd, long long max) { (void)fd; (void)max; kshana_tcp_stub(); return ""; }')
+        e('static int kshana_tcpclose(long long fd) { (void)fd; kshana_tcp_stub(); return 0; }')
+        e('#endif')
         e('static void kshana_rt_end(void) { }')
         e()
         e('/* kshana:runtime-end */')
@@ -5109,6 +5478,13 @@ class CodeGen:
         self.emit("#include <setjmp.h>")
         self.emit("#include <pthread.h>")
         self.emit("#include <signal.h>")
+        self.emit("#ifndef _WIN32")
+        self.emit("#include <sys/socket.h>")
+        self.emit("#include <netinet/in.h>")
+        self.emit("#include <arpa/inet.h>")
+        self.emit("#include <netdb.h>")
+        self.emit("#include <poll.h>")
+        self.emit("#endif")
         self.emit()
         self.emit("static void kshana_rt_begin(void) { }")
         self.emit("static void *kshana_alloc(size_t n);")
@@ -6478,6 +6854,16 @@ class CodeGen:
             return f"kshana_chrecvts({args[0]}, {args[1]}, {expr.line})"
         if name == "hush":
             return f"kshana_sethush({args[0]})"
+        if name in ("tcplisten", "tcpaccept", "tcpclose", "tcpport",
+                    "tcperr", "ulen", "uvalid", "uchr", "await", "futdone"):
+            return f"kshana_{name}({', '.join(args)})"
+        if name in ("tcpacceptt", "tcpconnect", "tcpsend", "tcprecv",
+                    "uat", "ucode", "awaitt"):
+            return f"kshana_{name}({args[0]}, {args[1]})"
+        if name == "uslice":
+            return f"kshana_uslice({args[0]}, {args[1]}, {args[2]})"
+        if name in ("futall", "futrace"):
+            return f"kshana_{name}({args[0]})"
         if name == "push":
             # Only valid as a statement; ExprStmt emits it with ';' and the
             # assignment back to the variable happens here via the Name.
@@ -6506,6 +6892,8 @@ class CodeGen:
             return f"kshana_thr_join({args[0]})"
         if name == "spn":
             return f"kshana_spn((void *)kf_{expr.args[0].id}, {args[1]})"
+        if name == "fut":
+            return f"kshana_fut((void *)kf_{expr.args[0].id}, {args[1]})"
         if name == "fe":
             return "kshana_fe()"
         if name == "args":
@@ -6821,8 +7209,264 @@ def load_program(source: str, filename: str) -> Program:
     return _expand_imports(program, filename, {root}, [root])
 
 
+
+
+# --------------------------------------------------------------------------
+# Generics (v6.7): $id<T>(x:T):T{...} monomorphization.
+# Templates are cloned per call-site type set before analysis; the
+# template itself is removed (never type-checked or codegen'd, like a
+# C++ template that is never instantiated). Type arguments are inferred
+# syntactically from the call arguments: literals, array/map literals,
+# annotated variables/parameters, struct literals, index/length, and
+# calls to annotated functions or known-return builtins. If a type
+# parameter cannot be inferred that way, annotate the argument variable
+# (x:ai:=[...]) -- that is the documented v1 limit. Mangled names are
+# id__i / id__as / id__Point; clones are appended in discovery order.
+# The self-hosted compiler mirrors this exactly (analyze.ksh).
+# --------------------------------------------------------------------------
+_GENERIC_BUILTIN_RET = {
+    "tcprecv": "string", "tcperr": "string", "uat": "string",
+    "uchr": "string", "uslice": "string", "ulen": "int", "ucode": "int",
+    "await": "int", "futrace": "int", "fut": "ui", "awaitt": "ai",
+    "futall": "ai", "ts": "string", "ti": "int", "tf": "float",
+    "fr": "string", "rd": "string", "rln": "string", "sp": "as",
+    "args": "as", "ls": "as", "jarr": "as", "jkeys": "as",
+}
+
+
+def _gen_elem(t: str) -> str:
+    return ELEM_TYPE.get(t, t[1:] if len(t) >= 2 else "unknown")
+
+
+def _gen_subst_type(t, subst: dict):
+    if not t:
+        return t
+    if t in subst:
+        return subst[t]
+    if len(t) >= 2 and t[0] in ("a", "m", "n", "r", "u"):
+        inner = _gen_subst_type(_gen_elem(t), subst)
+        if inner == _gen_elem(t):
+            return t
+        return t[0] + TYPE_CODE.get(inner, inner)
+    return t
+
+
+def _gen_match(pattern, actual, tps, subst, node, filename):
+    if not pattern or not actual or actual == "unknown":
+        return
+    if pattern in tps:
+        if pattern in subst and subst[pattern] != actual:
+            raise KshanaError(
+                f"generic type parameter '{pattern}' ke do type hain: "
+                f"{subst[pattern]} aur {actual}", node.line, node.col,
+                filename, hint="Ek hi call mein ek type parameter ka ek "
+                "hi type hona chahiye.")
+        subst[pattern] = actual
+        return
+    if len(pattern) >= 2 and pattern[0] in ("a", "m", "n", "r", "u") \
+            and len(actual) >= 2 and actual[0] == pattern[0]:
+        _gen_match(_gen_elem(pattern), _gen_elem(actual), tps, subst,
+                   node, filename)
+
+
+def _expand_generics(program: Program, filename: str) -> Program:
+    templates = {}
+    for stmt in program.body:
+        if isinstance(stmt, FuncDef) and "<" in stmt.name:
+            base = stmt.name.split("<", 1)[0]
+            if base in templates:
+                raise KshanaError(
+                    f"generic function '{base}' do baar define hua hai",
+                    stmt.line, stmt.col, filename)
+            templates[base] = stmt
+    if not templates:
+        return program
+    # Syntactic type environment: annotated vars/params (last wins, in
+    # body order) + annotated function returns. Mirrored in analyze.ksh.
+    var_ann: dict[str, str] = {}
+    fn_ret: dict[str, str] = {}
+
+    def walk(node):
+        yield node
+        for v in vars(node).values() if hasattr(node, "__dict__") else []:
+            if isinstance(v, Node):
+                yield from walk(v)
+            elif isinstance(v, list):
+                for item in v:
+                    if isinstance(item, Node):
+                        yield from walk(item)
+                    elif isinstance(item, tuple):
+                        for sub in item:
+                            if isinstance(sub, Node):
+                                yield from walk(sub)
+
+    for stmt in program.body:
+        if isinstance(stmt, FuncDef) and "<" not in stmt.name \
+                and stmt.return_annotation:
+            fn_ret[stmt.name] = stmt.return_annotation
+        for node in walk(stmt):
+            if isinstance(node, Assign) and node.annotation:
+                var_ann[node.name] = node.annotation
+    for stmt in program.body:
+        if isinstance(stmt, FuncDef) and "<" not in stmt.name:
+            for pname, pann in stmt.params:
+                if pann:
+                    var_ann[pname] = pann
+
+    def syntactic_type(expr) -> str:
+        if isinstance(expr, Literal):
+            return expr.type_name
+        if isinstance(expr, Name):
+            return var_ann.get(expr.id, "unknown")
+        if isinstance(expr, StructLit):
+            return expr.name
+        if isinstance(expr, Length):
+            return "int"
+        if isinstance(expr, ArrayLit):
+            if not expr.elements:
+                return "unknown"
+            elem = syntactic_type(expr.elements[0])
+            for e in expr.elements[1:]:
+                if syntactic_type(e) != elem:
+                    return "unknown"
+            if elem == "unknown":
+                return "unknown"
+            return "a" + TYPE_CODE.get(elem, elem)
+        if isinstance(expr, MapLit):
+            if not expr.values:
+                return "unknown"
+            val = syntactic_type(expr.values[0])
+            for e in expr.values[1:]:
+                if syntactic_type(e) != val:
+                    return "unknown"
+            if val == "unknown":
+                return "unknown"
+            kt = syntactic_type(expr.keys[0]) if expr.keys else "string"
+            return ("n" if kt in ("int", "bool") else "m") \
+                + TYPE_CODE.get(val, val)
+        if isinstance(expr, Index):
+            bt = syntactic_type(expr.base)
+            if len(bt) >= 2 and bt[0] in ("a", "m", "n", "r"):
+                return _gen_elem(bt)
+            return "string" if bt == "string" else "unknown"
+        if isinstance(expr, Slice):
+            return syntactic_type(expr.base)
+        if isinstance(expr, Call):
+            if expr.func in fn_ret:
+                return fn_ret[expr.func]
+            if expr.func in templates:
+                tmpl = templates[expr.func]
+                tps = tmpl.name.split("<", 1)[1].rstrip(">").split(",")
+                subst = {}
+                try:
+                    for (_pn, pann), arg in zip(tmpl.params, expr.args):
+                        _gen_match(pann, syntactic_type(arg), tps, subst,
+                                   expr, filename)
+                except KshanaError:
+                    return "unknown"
+                if all(t in subst for t in tps) \
+                        and tmpl.return_annotation:
+                    return _gen_subst_type(tmpl.return_annotation, subst)
+                return "unknown"
+            return _GENERIC_BUILTIN_RET.get(expr.func, "unknown")
+        if isinstance(expr, BinOp):
+            lt, rt = syntactic_type(expr.left), syntactic_type(expr.right)
+            if expr.op == "+" and "string" in (lt, rt):
+                return "string"
+            if expr.op in ("==", "!=", "<", "<=", ">", ">=", "&&", "||"):
+                return "bool"
+            if "float" in (lt, rt):
+                return "float"
+            if lt == "int" and rt == "int":
+                return "int"
+            return "unknown"
+        if isinstance(expr, UnaryOp):
+            if expr.op == "!":
+                return "bool"
+            return syntactic_type(expr.operand)
+        return "unknown"
+
+    # Unannotated assignments with a syntactic type (p:=Point{3,4},
+    # xs:=[1,2]) also feed inference, without overriding annotations.
+    for stmt in program.body:
+        for node in walk(stmt):
+            if isinstance(node, Assign) and not node.annotation \
+                    and node.name not in var_ann:
+                t = syntactic_type(node.value)
+                if t != "unknown":
+                    var_ann[node.name] = t
+
+    import copy as _copy
+    clones: dict[str, FuncDef] = {}
+    # Scan concrete code only (not template bodies); clones appended to
+    # the body are scanned in later rounds for nested generic calls.
+    for _round in range(64):
+        changed = False
+        for stmt in list(program.body):
+            if isinstance(stmt, FuncDef) and "<" in stmt.name:
+                continue
+            # Scope-local syntactic types for this statement: its params
+            # and annotated locals win while scanning it (clones of the
+            # same template with different types must not pollute).
+            if isinstance(stmt, FuncDef):
+                for pn, pa in stmt.params:
+                    if pa:
+                        var_ann[pn] = pa
+                for sub in walk(stmt):
+                    if isinstance(sub, Assign) and sub.annotation:
+                        var_ann[sub.name] = sub.annotation
+            for node in walk(stmt):
+                if not isinstance(node, Call) or node.func not in templates:
+                    continue
+                tmpl = templates[node.func]
+                tps = tmpl.name.split("<", 1)[1].rstrip(">").split(",")
+                if len(node.args) != len(tmpl.params):
+                    raise KshanaError(
+                        f"generic function '{node.func}' ko "
+                        f"{len(tmpl.params)} argument chahiye, "
+                        f"{len(node.args)} diye", node.line, node.col,
+                        filename)
+                subst: dict[str, str] = {}
+                for (_pn, pann), arg in zip(tmpl.params, node.args):
+                    _gen_match(pann, syntactic_type(arg), tps, subst,
+                               node, filename)
+                missing = [t for t in tps if t not in subst]
+                if missing:
+                    raise KshanaError(
+                        f"generic function '{node.func}' ka type parameter "
+                        f"{', '.join(missing)} infer nahi hua",
+                        node.line, node.col, filename,
+                        hint="Argument ko annotate karo (x:ai:=[...]) ya "
+                        "literal do, taaki type syntactic roop se mile.")
+                mangled = node.func + "__" + "_".join(
+                    TYPE_CODE.get(subst[t], subst[t]) for t in tps)
+                node.func = mangled
+                changed = True
+                if mangled not in clones:
+                    clone = _copy.deepcopy(tmpl)
+                    clone.name = mangled
+                    clone.params = [(pn, _gen_subst_type(pa, subst))
+                                    for pn, pa in tmpl.params]
+                    clone.return_annotation = _gen_subst_type(
+                        tmpl.return_annotation, subst)
+                    for sub in walk(clone):
+                        if isinstance(sub, Assign) and sub.annotation:
+                            sub.annotation = _gen_subst_type(
+                                sub.annotation, subst)
+                    clone.return_type = "unknown"
+                    clone.param_types = []
+                    clones[mangled] = clone
+                    program.body.append(clone)
+                    if clone.return_annotation:
+                        fn_ret[mangled] = clone.return_annotation
+        if not changed:
+            break
+    program.body = [s for s in program.body
+                    if not (isinstance(s, FuncDef) and "<" in s.name)]
+    return program
+
 def analyze(source: str, filename: str):
-    program = load_program(source, filename)
+    program = _expand_generics(load_program(source, filename), filename)
     analyzer = Analyzer(program, filename)
     analyzer.collect()
     analyzer.infer()
@@ -6835,7 +7479,8 @@ def format_source(source: str, filename: str) -> str:
     statement per line.  Imports are inlined, so the canonical form is a
     self-contained single file.  Semantic check runs too, so fmt never
     emits a program that does not compile."""
-    program, _ = analyze(source, filename)
+    analyze(source, filename)  # semantic check (generics expanded inside)
+    program = load_program(source, filename)  # fresh: templates unexpanded
     lexer = Lexer(source, filename)
     lexer.tokenize()
     comments = lexer.comments
@@ -7259,6 +7904,27 @@ LSP_BUILTIN_DOCS = [
     ('chsendts', 'chsendts(ch,s,ms):b — timed string send'),
     ('chrecvts', 'chrecvts(ch,ms):as — timed string receive ["1",value]/["0",""]'),
     ('hush', 'hush(b):b — dry-run mode: suppress !/out/err, side-effect builtins no-op; returns previous'),
+    ('tcplisten', 'tcplisten(port):i — TCP listen socket fd, -1+tcperr() on error (port 0 = ephemeral)'),
+    ('tcpaccept', 'tcpaccept(srv):i — accept one client (blocks), fd or -1'),
+    ('tcpacceptt', 'tcpacceptt(srv,ms):i — accept with timeout, -1 + tcperr()=="timeout"'),
+    ('tcpconnect', 'tcpconnect(host,port):i — connect to host:port, fd or -1+tcperr()'),
+    ('tcpsend', 'tcpsend(fd,data):i — send all bytes, count or -1'),
+    ('tcprecv', 'tcprecv(fd,max):s — receive up to max bytes, "" on close/error'),
+    ('tcpclose', 'tcpclose(fd):b — close socket'),
+    ('tcpport', 'tcpport(fd):i — bound local port (after tcplisten(0))'),
+    ('tcperr', 'tcperr():s — last socket error, "" when ok'),
+    ('ulen', 'ulen(s):i — UTF-8 codepoint count (not bytes)'),
+    ('uat', 'uat(s,i):s — codepoint string at index i (negative from end), "" out of range'),
+    ('ucode', 'ucode(s,i):i — codepoint value at index i, -1 out of range'),
+    ('uchr', 'uchr(cp):s — one-codepoint UTF-8 string, "" if invalid'),
+    ('uslice', 'uslice(s,lo,hi):s — codepoint slice [lo,hi), clamped'),
+    ('uvalid', 'uvalid(s):b — strict UTF-8 validity'),
+    ('fut', 'fut(f,arg):ui — start $f(i):i on a thread, future handle'),
+    ('await', 'await(f):i — join future, result (consumes it)'),
+    ('awaitt', 'awaitt(f,ms):ai — timed await [1,value]/[0,0]'),
+    ('futdone', 'futdone(f):b — future finished? (peek, does not consume)'),
+    ('futall', 'futall(fs:aui):ai — await all futures in order'),
+    ('futrace', 'futrace(fs:aui):i — await first future to finish'),
 ]
 
 # --------------------------------------------------------------------------
@@ -7275,6 +7941,7 @@ LSP_KEYWORDS = [
     ("ai", "ai — array of int (recursive: aai, aaPoint, ...)"),
     ("af", "af — array of float"), ("as", "as — array of string"),
     ("ab", "ab — array of bool"),
+    ("ui", "ui — future of int (fut/await); aui = array of futures"),
 ]
 LSP_SNIPPETS = [
     ("$fn", "$${1:name}(${2:args}){\n\t$0\n}"),
@@ -7469,6 +8136,77 @@ def _lsp_definition(uri: str, text: str, line: int, char: int):
     return None
 
 
+def _lsp_occurrences(text: str, word: str) -> list:
+    """All whole-word occurrences of `word` as (line, start, end),
+    0-based, skipping string literals and # comments. Document-local
+    (v6.7): imports are not followed, matching definition."""
+    out = []
+    if not word:
+        return out
+    for lno, line in enumerate(text.split("\n")):
+        i, n = 0, len(line)
+        while i < n:
+            c = line[i]
+            if c == "#":
+                break
+            if c == '"':
+                i += 1
+                while i < n and line[i] != '"':
+                    i += 2 if line[i] == "\\" else 1
+                i += 1
+                continue
+            if c.isalnum() or c == "_":
+                j = i
+                while j < n and (line[j].isalnum() or line[j] == "_"):
+                    j += 1
+                if line[i:j] == word:
+                    out.append((lno, i, j))
+                i = j
+                continue
+            i += 1
+    return out
+
+
+def _lsp_references(uri: str, text: str, line: int, char: int) -> list:
+    word = _lsp_word(text, line, char)
+    # method names arrive as Struct.method; rename the last segment
+    word = word.split(".")[-1] if word else ""
+    return [{"uri": uri,
+             "range": {"start": {"line": l, "character": a},
+                       "end": {"line": l, "character": b}}}
+            for l, a, b in _lsp_occurrences(text, word)]
+
+
+def _lsp_prepare_rename(text: str, line: int, char: int):
+    word = _lsp_word(text, line, char)
+    word = word.split(".")[-1] if word else ""
+    if not word or word in BUILTINS:
+        return None
+    for l, a, b in _lsp_occurrences(text, word):
+        if l == line and a <= char <= b:
+            return {"start": {"line": l, "character": a},
+                    "end": {"line": l, "character": b}}
+    return None
+
+
+def _lsp_rename(uri: str, text: str, line: int, char: int, new_name: str):
+    word = _lsp_word(text, line, char)
+    word = word.split(".")[-1] if word else ""
+    if not word or word in BUILTINS:
+        return None
+    if not new_name or not (new_name[0].isalpha() or new_name[0] == "_") \
+            or not all(c.isalnum() or c == "_" for c in new_name) \
+            or new_name in BUILTINS or new_name in KEYWORDS:
+        return None
+    edits = [{"range": {"start": {"line": l, "character": a},
+                        "end": {"line": l, "character": b}},
+              "newText": new_name}
+             for l, a, b in _lsp_occurrences(text, word)]
+    if not edits:
+        return None
+    return {"changes": {uri: edits}}
+
+
 def _lsp_apply_change(text: str, change: dict) -> str:
     """One contentChange: ranged (incremental, sync kind 2) or full."""
     rng = change.get("range")
@@ -7568,6 +8306,8 @@ def run_lsp() -> int:
                         "triggerCharacters": [".", "$", "%", "&"]},
                     "documentSymbolProvider": True,
                     "definitionProvider": True,
+                    "referencesProvider": True,
+                    "renameProvider": {"prepareProvider": True},
                     "documentFormattingProvider": True},
                 "serverInfo": {"name": "kshana-lsp", "version": VERSION}}})
         elif method == "shutdown":
@@ -7594,6 +8334,9 @@ def run_lsp() -> int:
         elif method in ("textDocument/hover", "textDocument/completion",
                         "textDocument/documentSymbol",
                         "textDocument/definition",
+                        "textDocument/references",
+                        "textDocument/prepareRename",
+                        "textDocument/rename",
                         "textDocument/formatting"):
             text = docs.get(uri, "")
             if not text:
@@ -7608,6 +8351,19 @@ def run_lsp() -> int:
                 pos = params.get("position") or {}
                 result = _lsp_definition(uri, text, pos.get("line", 0),
                                          pos.get("character", 0))
+            elif method == "textDocument/references":
+                pos = params.get("position") or {}
+                result = _lsp_references(uri, text, pos.get("line", 0),
+                                         pos.get("character", 0))
+            elif method == "textDocument/prepareRename":
+                pos = params.get("position") or {}
+                result = _lsp_prepare_rename(text, pos.get("line", 0),
+                                             pos.get("character", 0))
+            elif method == "textDocument/rename":
+                pos = params.get("position") or {}
+                result = _lsp_rename(uri, text, pos.get("line", 0),
+                                     pos.get("character", 0),
+                                     params.get("newName", ""))
             elif method == "textDocument/completion":
                 result = _lsp_completion(text)
             elif method == "textDocument/documentSymbol":

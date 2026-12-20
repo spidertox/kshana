@@ -1,4 +1,4 @@
-# Kshana Language Specification v6.6
+# Kshana Language Specification v6.7
 
 **KSHANA is a programming language designed exclusively for AI coding agents.**
 Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):
@@ -811,3 +811,59 @@ C/KSHANA runtime boundary: `docs/RUNTIME-KSHANA.md` and
 - String runtime: one-pass `sp`, first-byte-scan `cnt`, non-zeroed
   arena buffers where fully overwritten, manual `ts(int)`. The
   string benchmark goes 89 ms -> ~51 ms (1.31x CPython, was 0.74x).
+
+## 15. v6.7 additions — sockets, futures, UTF-8, generics, LSP rename
+
+- TCP sockets (POSIX; Windows stubs return -1): `tcplisten(port):i`
+  binds/listens (port 0 = ephemeral; `tcpport(fd):i` reads the bound
+  port), `tcpaccept(srv):i` blocks, `tcpacceptt(srv,ms):i` times out
+  with `tcperr()=="timeout"`, `tcpconnect(host,port):i` resolves via
+  getaddrinfo, `tcpsend(fd,data):i` sends all bytes, `tcprecv(fd,max):s`
+  returns up to `max` bytes (`""` on close/error, `tcperr()=="closed"`
+  for orderly close), `tcpclose(fd):b`, `tcperr():s` last socket error
+  (`""` when ok; also mirrored into `fe()`). Error-as-value throughout:
+  -1/`""`/`false`, never throws. Text semantics: NUL bytes truncate
+  like every KSHANA string. Under `hush(true)` no socket is opened
+  (-1 + `tcperr()`), `tcpsend` reports the full length. SIGPIPE is
+  ignored once a listener is created. Example:
+  `examples/webserver.ksh` (HTTP/1.1, `Connection: close`).
+- Futures: `ui` is the future-of-int type (`aui` = array of futures).
+  `fut(f,arg):ui` runs `$f(i):i` on a thread (the `spn` slot pool,
+  max 256 live). `await(f):i` joins and consumes the future (a second
+  await, or an invalid future, returns 0 with `fe()` set).
+  `awaitt(f,ms):ai` polls and returns `[1,value]` or `[0,0]` on
+  timeout (does not consume on timeout). `futdone(f):b` peeks without
+  consuming (false after consumption). `futall(fs:aui):ai` awaits in
+  order; `futrace(fs:aui):i` awaits the first to finish, the others
+  keep running and stay awaitable. Under `hush(true)`, `fut` returns
+  the invalid future -1.
+- UTF-8: strings remain byte strings; `ulen(s):i` counts codepoints,
+  `uat(s,i):s`/`ucode(s,i):i` index by codepoint (negative from the
+  end; `""`/`-1` out of range), `uchr(cp):s` encodes one codepoint
+  (`""` for invalid/surrogate/out-of-range), `uslice(s,lo,hi):s`
+  slices by codepoint with clamping, `uvalid(s):b` is strict UTF-8
+  validity (overlong forms and surrogates rejected). Invalid bytes
+  decode as a single U+FFFD step so the other builtins never crash.
+- Generics v1: `$name<T,U>(params):ret{body}` where type parameters
+  are single Capital letters and may appear as `T`, `aT`, `mT`, `rT`,
+  `uT`, ... in parameter/return/local annotations. Templates are
+  monomorphized before analysis: each call site's type set produces
+  one clone (`id__i`, `first__as`, `id__Point`), appended in discovery
+  order, identically in both compilers (fixpoint intact). Type
+  arguments are inferred syntactically from the arguments: literals,
+  array/map literals, annotated variables/parameters, variables with
+  a syntactic initializer type (`p:=Point{3,4}`), struct literals,
+  index/slice/length, annotated function returns, known-return
+  builtins, and nested generic calls. Conflicting or uninferred type
+  parameters are compile errors with an annotate-the-argument hint.
+  Templates that are never instantiated are removed without being
+  type-checked. `kshana fmt` prints the template form unchanged.
+- LSP: `textDocument/references`, `textDocument/prepareRename` and
+  `textDocument/rename` join definition/completion/hover/symbols/
+  formatting. Document-local whole-word occurrences, skipping string
+  literals and `#` comments; rename rejects builtin/keyword/invalid
+  new names and renaming a builtin. Capabilities advertise
+  `referencesProvider` and `renameProvider.prepareProvider`.
+- Docs site: `scripts/build_docs.py` renders `docs/*.md` plus
+  README/SPEC/DESIGN-AI to static HTML in `docs/site/` with an
+  examples gallery page generated from `examples/*.ksh`.

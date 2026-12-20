@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Runtime-Kshana — KSHANA</title><style>
+body{font-family:system-ui,sans-serif;max-width:860px;margin:2rem auto;
+padding:0 1rem;line-height:1.55;color:#1a1a2e;background:#fafafa}
+a{color:#0b7285} code{background:#e9ecef;padding:.1em .3em;border-radius:4px}
+pre{background:#1a1a2e;color:#e6e6fa;padding:1rem;border-radius:8px;
+overflow-x:auto} pre code{background:none;color:inherit;padding:0}
+table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
+nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
+h1,h2,h3{color:#16213e}
+</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Runtime in KSHANA — what moved, what stays in C, and why</h1>
+<p>The KSHANA runtime is C code emitted into every program (arena</p>
+<p>allocator, string/array/map operations, JSON, HTTP, regex, crypto,</p>
+<p>threads, …). Since v5.0.0 the <em>compiler</em> is written in KSHANA; v6.5.0</p>
+<p>asks the same question about the <em>runtime</em>: which parts can be KSHANA</p>
+<p>library modules that programs import, and which must stay C?</p>
+<h2>What moved (v6.5.0): <code>stdlib/</code></h2>
+<p>Two importable modules, pure KSHANA, no compiler changes:</p>
+<pre><code class="language-kshana">&amp;&quot;stdlib/kjson.ksh&quot;     # path relative to your file
+&amp;&quot;stdlib/kstr.ksh&quot;
+n:=kjparse(&quot;{\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&quot;)
+!n.get(&quot;addr.city&quot;).str(),kslev(&quot;kitten&quot;,&quot;sitting&quot;),ksslug(&quot;Hello World!&quot;)</code></pre>
+<ul>
+<li><strong><code>stdlib/kjson.ksh</code></strong> — a complete JSON parser/serializer. Unlike</li>
+</ul>
+<p>  the C builtins (<code>js/jget/jnum/jkeys</code>, which re-scan the text per</p>
+<p>  call and return strings), it builds a real value tree</p>
+<p>  <code>KJson{kind,num,str,arr,obj}</code> you can walk, mutate and re-serialize:</p>
+<p>  <code>kjparse/kjvalid/kjget/kjstr/kjnum/kjkeys/kjstringify/kjesc</code>,</p>
+<p>  constructors <code>kjnull/kjbool/kjint/kjfloat/kjstrv/kjarrv/kjobjv</code>, and</p>
+<p>  methods <code>node.get(path)/str()/num()/keys()/stringify()/isok()</code>.</p>
+<p>  Handles <code>\uXXXX</code> escapes including surrogate pairs (encoded to UTF-8</p>
+<p>  by hand), rejects trailing commas, leading-zero numbers, bad</p>
+<p>  literals and trailing garbage, caps nesting at 200.</p>
+<ul>
+<li><strong><code>stdlib/kstr.ksh</code></strong> — string utilities the C runtime does not</li>
+</ul>
+<p>  provide: <code>kslev</code> (Levenshtein distance), <code>ksslug</code>, <code>kswords</code></p>
+<p>  (whitespace-run split), <code>kswrap</code> (word wrap), <code>kscenter</code>, <code>kstrunc</code>,</p>
+<p>  <code>ksrevwords</code>.</p>
+<p>Verification: canonical test <code>tests-symbol/38_stdlib_kshana.ksh</code></p>
+<p>compares the KSHANA JSON module against the C builtins in-program</p>
+<p>(<code>kjvalid==js</code>, <code>kjget…str()==jget</code>, <code>kjnum==jnum</code>, <code>kjkeys==jkeys</code>,</p>
+<p><code>kjesc==jesc</code> on a shared corpus, round-trip <code>stringify</code> re-validated</p>
+<p>by <code>js()</code>), and pins <code>kstr</code> outputs. It runs under both compilers and</p>
+<p>through the formatter like every canonical test. Demo:</p>
+<p><code>examples/stdlib_kshana.ksh</code>.</p>
+<h3>Honest costs</h3>
+<ul>
+<li><strong>Speed</strong>: measured on the dev machine, 2,000 × parse+<code>get(&quot;addr.city&quot;)</code></li>
+</ul>
+<p>  on a small document: KSHANA module ≈ 54 ms total (~27 µs/op) vs C</p>
+<p>  <code>jget</code> ≈ 4 ms (~2 µs/op) — about <strong>13x slower</strong>. Byte-wise string</p>
+<p>  indexing and recursive descent over a global cursor are the reasons.</p>
+<p>  Use the C builtins on hot paths; use the module when you want a tree.</p>
+<ul>
+<li><strong>Numbers</strong>: stored as floats, so <code>kjstr(kjparse(&quot;2.50&quot;))</code> is</li>
+</ul>
+<p>  <code>&quot;2.5&quot;</code> where <code>jget</code> returns the raw text <code>&quot;2.50&quot;</code>, <code>1e3</code> becomes</p>
+<p>  <code>1000</code>, and integers above 2^53 lose precision. The C builtins</p>
+<p>  preserve the raw number text.</p>
+<ul>
+<li><strong>Reentrancy</strong>: the parser uses global cursor state (<code>kj_src</code>,</li>
+</ul>
+<p>  <code>kj_pos</code>), so it is not thread-safe and <code>kjparse</code> cannot be nested</p>
+<p>  inside a parse. The value tree itself is ordinary data.</p>
+<ul>
+<li>Import is textual inclusion (include-once), so importing <code>kjson</code></li>
+</ul>
+<p>  adds its functions to your program; name collisions with your own</p>
+<p>  <code>kj<em></code>/<code>ks</em></code>/<code>KJson</code> symbols are compile errors (E205), as with any</p>
+<p>  module.</p>
+<h2>What stays in C, and why</h2>
+<table>
+<tr><th>Runtime part</th><th>Why it cannot (or should not) be a KSHANA module</th></tr>
+<tr><th>Arena allocator, array/map/string storage</th><th>It <em>is</em> the memory model. KSHANA values are C structs/pointers; there is no address-of, pointer arithmetic or manual allocation in the language to build it from.</th></tr>
+<tr><th>Print formatting (<code>%.15g</code> floats, struct/map printing)</th><th>Needs libc <code>printf</code> float formatting; a KSHANA reimplementation would be a float-to-decimal algorithm with correctness risk for zero user benefit.</th></tr>
+<tr><th>File/process I/O (<code>fr/fw/sh/sys</code>), <code>args/env/cwd/pid</code></th><th>Direct syscalls / <code>popen</code> / <code>exec</code>. The language has no FFI, by design (one spelling, no unsafe escape hatch).</th></tr>
+<tr><th>HTTP (<code>hget</code>…)</th><th>Shells out to <code>curl</code> for TLS; a pure-KSHANA TLS stack is out of scope and would be a security liability.</th></tr>
+<tr><th>Regex (<code>rxm/rxf/rxr</code>)</th><th>POSIX ERE via libc <code>regex.h</code>. A backtracking engine in KSHANA is <em>possible</em> but would change dialect/perf and invite ReDoS differences; not worth it.</th></tr>
+<tr><th>Threads, locks, channels (<code>spn/join/lnew/chnew</code>)</th><th>pthreads primitives; the synchronization itself cannot be expressed in the language it synchronizes.</th></tr>
+<tr><th>Stack trace (<code>trace()</code>, error JSON <code>&quot;stack&quot;</code>)</th><th>Walks the C frame-pointer chain; only generated C knows the frame layout.</th></tr>
+<tr><th>SHA-256/MD5, base64/hex, UUID</th><th>Pure computation, so <em>possible</em> in KSHANA — but crypto in a byte-indexed interpreted-by-C language would be far slower, and hand-rolled crypto invites timing/correctness bugs. The C versions are already small and audited. Base64/hex could move if a use case appears.</th></tr>
+<tr><th>Time/random (<code>now/clock/rnd</code>)</th><th><code>clock_gettime</code> and the PRNG state are process/OS state; <code>seed/rnd</code> algorithm could be KSHANA but determinism is currently guaranteed by the C implementation.</th></tr>
+<tr><th>String/array primitives (<code>sp/jn/sort/up/lo/…</code>)</th><th>These are the substrate modules like <code>kstr</code> are built <em>on</em>. Moving them into KSHANA would need lower-level byte access than the language exposes, and would slow every program.</th></tr>
+</table>
+<p>The pattern: <strong>pure functions over KSHANA values can move</strong> (JSON tree</p>
+<p>walking, string algorithms, CSV parsing, template rendering, …);</p>
+<p>**anything touching memory layout, the OS, other threads, or libc</p>
+<p>formatting cannot**, because the language deliberately has no FFI or</p>
+<p>unsafe operations. That is a design choice, not an oversight: the</p>
+<p>same absence that keeps agent-generated code safe to verify is what</p>
+<p>keeps the runtime&#x27;s bottom layer in C.</p>
+<h2>Future candidates (pure, feasible)</h2>
+<p>CSV/TSV parsing, INI/TOML-lite config parsing, a template engine,</p>
+<p>semver comparison (the package manager&#x27;s constraint logic, exposed),</p>
+<p>and a <code>kmath</code> module (statistics: mean/median/stdev/percentile).</p>
+<p>Each would follow the <code>kjson</code> pattern: importable module, compared</p>
+<p>against a reference in a canonical test, honest perf note.</p></body></html>

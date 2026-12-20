@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Security — KSHANA</title><style>
+body{font-family:system-ui,sans-serif;max-width:860px;margin:2rem auto;
+padding:0 1rem;line-height:1.55;color:#1a1a2e;background:#fafafa}
+a{color:#0b7285} code{background:#e9ecef;padding:.1em .3em;border-radius:4px}
+pre{background:#1a1a2e;color:#e6e6fa;padding:1rem;border-radius:8px;
+overflow-x:auto} pre code{background:none;color:inherit;padding:0}
+table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
+nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
+h1,h2,h3{color:#16213e}
+</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Security model &amp; v6.4.0 audit</h1>
+<p>KSHANA is designed for AI coding agents, so the trust boundary matters:</p>
+<p>a <code>.ksh</code> program is <strong>code</strong>, not data. Running an untrusted program is</p>
+<p>running untrusted code — <code>sh()</code>/<code>sys()</code> (shell), <code>fr()</code>/<code>fw()</code> (files)</p>
+<p>and the HTTP builtins are deliberate agent capabilities, equivalent to</p>
+<p>Python&#x27;s <code>os.system</code>/<code>open</code>. There is no sandbox. What v6.4.0 hardened</p>
+<p>is everything where <em>data</em> (URLs, package names, specs, source bytes)</p>
+<p>could escape into a capability the author did not write.</p>
+<h2>Audit results (v6.4.0)</h2>
+<h3>HTTP builtins (<code>hget</code>/<code>hpost</code>/<code>hcode</code>/<code>hgeth</code>/<code>hposth</code>/<code>hhead</code>)</h3>
+<p>Implemented as a <code>curl</code> subprocess with every argument single-quote</p>
+<p>escaped (<code>kshana_shq</code>) — shell injection through URL/body/headers was</p>
+<p>already impossible and is regression-tested. Fixed in v6.4.0:</p>
+<ul>
+<li><strong>Protocol allowlist</strong>: <code>hget(&quot;file:///etc/passwd&quot;)</code> used to return</li>
+</ul>
+<p>  the file. All HTTP builtins now pass</p>
+<p>  <code>--proto &#x27;=http,https&#x27; --proto-redir &#x27;=http,https&#x27;</code> (redirects to</p>
+<p>  <code>file://</code> are also blocked) and <code>-g</code> (no URL globbing).</p>
+<ul>
+<li><strong>Body file disclosure</strong>: <code>--data-binary &quot;@/path&quot;</code> made curl send a</li>
+</ul>
+<p>  local file as the POST body. Now <code>--data-raw</code>, so <code>@...</code> is literal.</p>
+<ul>
+<li><strong>Header injection</strong>: headers containing CR/LF are rejected with</li>
+</ul>
+<p>  <code>fe() == &quot;invalid header (CR/LF)&quot;</code> instead of reaching curl.</p>
+<h3>Package manager (<code>install</code>/<code>update</code>/<code>remove</code>, <code>pkg:</code> imports)</h3>
+<ul>
+<li>Package names must match <code>[A-Za-z0-9][A-Za-z0-9._-]*</code> with no <code>..</code>:</li>
+</ul>
+<p>  <code>../evil</code>, <code>..\..\evil</code>, <code>-oProxyCommand=...</code> are rejected in</p>
+<p>  install/update/remove and in dependency specs from <code>kshana.json</code>,</p>
+<p>  the registry index, and the lockfile.</p>
+<ul>
+<li>Git URLs: leading <code>-</code> (option injection into <code>git clone</code>/</li>
+</ul>
+<p>  <code>ls-remote</code>), <code>ext::</code>/<code>fd::</code> command transports, and non-allowlisted</p>
+<p>  schemes are rejected; <code>--</code> separates options from the URL; branch</p>
+<p>  refs are validated; locked commits must be hex.</p>
+<ul>
+<li>GitHub shorthand <code>user/repo</code> parts are charset-validated.</li>
+<li><code>&amp;&quot;pkg:name/sub&quot;</code> imports are contained inside</li>
+</ul>
+<p>  <code>~/.kshana/packages/name/</code> — <code>pkg:../../etc/passwd</code> and</p>
+<p>  <code>pkg:foo/../../bar.ksh</code> no longer escape. (Plain relative imports</p>
+<p>  like <code>&amp;&quot;../lib.ksh&quot;</code> remain allowed: the importing file&#x27;s author</p>
+<p>  wrote that path explicitly.)</p>
+<h3>Compiler robustness (fuzz + ASan/UBSan)</h3>
+<ul>
+<li>Nesting depth limit 1000 (expression/block/unary/postfix/operator</li>
+</ul>
+<p>  chains) with structured error <strong>E105</strong> — previously ~10k nested</p>
+<p>  parens segfaulted the self-hosted compiler and ~20k operator chains</p>
+<p>  hung/OOMed both compilers.</p>
+<ul>
+<li>Int literals &gt; 9223372036854775807 and non-finite float literals</li>
+</ul>
+<p>  (<code>1e999</code>) are E105 errors — previously they generated invalid C</p>
+<p>  (<code>ku_x = inf;</code>) or silently saturated, differently per compiler.</p>
+<ul>
+<li>Invalid UTF-8 / NUL bytes in source are a clean E100 in both</li>
+</ul>
+<p>  compilers — previously a Python traceback, and the self-hosted</p>
+<p>  compiler silently truncated the file at the first NUL.</p>
+<ul>
+<li>Runtime: <code>hex(&quot;&quot;)</code> returned unterminated garbage (ASan-found);</li>
+</ul>
+<p>  <code>rpt()</code>/<code>padl()</code>/<code>padr()</code> size multiplication could overflow into a</p>
+<p>  heap overflow (ASan-confirmed) — now structured R102. The arena</p>
+<p>  allocator zero-fills and rejects absurd sizes.</p>
+<h3>What is intentionally not restricted</h3>
+<ul>
+<li><code>sh</code>/<code>sys</code>/<code>shc</code>: shell by design. Quote untrusted data yourself.</li>
+<li><code>fr</code>/<code>fw</code>/<code>fa</code>/<code>rm</code>/<code>cp</code>/<code>mv</code>: filesystem by design.</li>
+<li><code>env()</code>: environment read by design.</li>
+<li>Build cache in <code>$TMPDIR/kshana-cache</code>: keyed by content hash; a</li>
+</ul>
+<p>  hostile local user who can write your temp dir can poison it, same</p>
+<p>  as most compiler caches. Use <code>KSHANA_CACHE_DIR</code> or <code>--no-cache</code> on</p>
+<p>  shared machines.</p>
+<h2>Verification</h2>
+<p><code>tests-symbol/run_v64_tests.py</code> (70 checks, both compilers),</p>
+<p><code>tests-symbol/fuzz_compiler.py</code> (seeded mutation fuzzing; 20,000</p>
+<p>Python-compiler cases and 2,400 self-compiler cases under ASan/UBSan</p>
+<p>with zero crashes/hangs at v6.4.0), and the ASan/UBSan CI job in</p>
+<p><code>ci/github-actions.yml</code>.</p></body></html>
