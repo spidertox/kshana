@@ -228,6 +228,15 @@ expected output. Latest run (v5.0.0): **8/8, 20/20, 28/28, 8/8, lexer 52/52
 files token-identical, expression parser 23/23, full parser 52/52 AST-identical,
 emit-c byte-identical 47/47, fixpoint identical, 80/80 under the self-compiler**.
 
+**v5.1.1** — a 768-program stress test (algorithms, JSON/data pipelines,
+structs/modules, games, agent-style programs; 768/768 passed) found and fixed
+5 compiler bugs in both compilers, fixpoint re-verified after each fix:
+`idx()` segfault/wrong result when the array variable was named `a`;
+augmented index assignment evaluating its index twice; user symbols colliding
+with runtime names (now mangled `ku_`/`kf_`/`ks_`); signed-overflow UB
+(`-fwrapv`, defined wrap semantics); empty `as` array literal emitted with the
+wrong C type. Regression coverage: `tests-symbol/26_regressions.ksh`.
+
 ## Limitations
 
 Stated plainly:

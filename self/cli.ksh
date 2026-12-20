@@ -5,7 +5,7 @@
 &"analyze.ksh"
 &"codegen.ksh"
 &"fmtlib.ksh"
-VERSION:s:="5.1.0"
+VERSION:s:="5.1.1"
 clifile:s:=""
 jsonerr:b:=false
 $classify(msg:s):as{
@@ -266,7 +266,7 @@ tmpc:="/tmp/kshana-"+ts(pid())+".c"
 fw(tmpc,ccode)
 bin:=out
 ?cmd=="run"{bin:="/tmp/kshana-"+ts(pid())+"-prog"}
-gcccmd:=cc+" -O2 -std=c11 -Wall -Wextra -Wno-unused-variable -Wno-unused-but-set-variable "+shquote(tmpc)+" -o "+shquote(bin)+" -lm 2>/tmp/kshana-"+ts(pid())+".gccerr"
+gcccmd:=cc+" -O2 -fwrapv -std=c11 -Wall -Wextra -Wno-unused-variable -Wno-unused-but-set-variable "+shquote(tmpc)+" -o "+shquote(bin)+" -lm 2>/tmp/kshana-"+ts(pid())+".gccerr"
 rc:=sys(gcccmd)
 ?rc!=0{
 emiterror("C compiler ("+cc+") fail hua:\n"+tr(fr("/tmp/kshana-"+ts(pid())+".gccerr")),0,0,"","")

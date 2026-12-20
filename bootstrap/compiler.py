@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-VERSION = "5.1.0"
+VERSION = "5.1.1"
 
 KEYWORDS = {
     "kaam": "KAAM", "wapas": "WAPAS", "agar": "AGAR", "warna": "WARNA",
@@ -1960,7 +1960,7 @@ class CodeGen:
 
     def c_type(self, t: str) -> str:
         if t in self.an.structs:
-            return f"kshana_{t}"
+            return f"ks_{t}"
         if self.an.is_array(t):
             return f"kshana_arr_{self.arr_code(t)} *"
         return C_TYPES[t]
@@ -1990,21 +1990,21 @@ class CodeGen:
         # at process exit (atexit in main).  No per-object free during the
         # run -- deliberate for agent-sized programs; OOM is a structured
         # R102 error instead of a NULL dereference.
-        e('static char *kshana_chunk = NULL; static size_t kshana_chunk_left = 0;')
-        e('static void **kshana_chunks = NULL; static size_t kshana_nchunks = 0; static size_t kshana_chunks_cap = 0;')
+        e('static char *kshana_rt_chunk = NULL; static size_t kshana_rt_chunk_left = 0;')
+        e('static void **kshana_rt_chunks = NULL; static size_t kshana_rt_nchunks = 0; static size_t kshana_rt_chunks_cap = 0;')
         e('static void kshana_oom(void) {')
         e('fprintf(stderr, "{\\"ok\\":false,\\"error\\":{\\"code\\":\\"R102\\",\\"message\\":\\"out of memory\\"}}\\n");', 1)
         e('exit(1);', 1)
         e('}')
         e('static void *kshana_alloc(size_t n) {')
         e('size_t need = ((n ? n : 1) + 31) & ~(size_t)15;', 1)
-        e('if (need > kshana_chunk_left) {', 1)
+        e('if (need > kshana_rt_chunk_left) {', 1)
         e('size_t cs = need > 1048576 ? need : 1048576;', 2)
-        e('kshana_chunk = (char *)malloc(cs); if (!kshana_chunk) kshana_oom();', 2)
-        e('if (kshana_nchunks == kshana_chunks_cap) { kshana_chunks_cap = kshana_chunks_cap ? kshana_chunks_cap * 2 : 64; kshana_chunks = (void **)realloc(kshana_chunks, sizeof(void *) * kshana_chunks_cap); if (!kshana_chunks) kshana_oom(); }', 2)
-        e('kshana_chunks[kshana_nchunks++] = kshana_chunk; kshana_chunk_left = cs;', 2)
+        e('kshana_rt_chunk = (char *)malloc(cs); if (!kshana_rt_chunk) kshana_oom();', 2)
+        e('if (kshana_rt_nchunks == kshana_rt_chunks_cap) { kshana_rt_chunks_cap = kshana_rt_chunks_cap ? kshana_rt_chunks_cap * 2 : 64; kshana_rt_chunks = (void **)realloc(kshana_rt_chunks, sizeof(void *) * kshana_rt_chunks_cap); if (!kshana_rt_chunks) kshana_oom(); }', 2)
+        e('kshana_rt_chunks[kshana_rt_nchunks++] = kshana_rt_chunk; kshana_rt_chunk_left = cs;', 2)
         e('}', 1)
-        e('char *raw = kshana_chunk; kshana_chunk += need; kshana_chunk_left -= need;', 1)
+        e('char *raw = kshana_rt_chunk; kshana_rt_chunk += need; kshana_rt_chunk_left -= need;', 1)
         e('*(size_t *)raw = n; return raw + 16;', 1)
         e('}')
         e('static void *kshana_realloc(void *old, size_t n) {')
@@ -2014,8 +2014,8 @@ class CodeGen:
         e('memcpy(ptr, old, oldn < n ? oldn : n); return ptr;', 1)
         e('}')
         e('static void kshana_arena_free(void) {')
-        e('for (size_t k = 0; k < kshana_nchunks; k++) free(kshana_chunks[k]);', 1)
-        e('free(kshana_chunks); kshana_chunks = NULL; kshana_nchunks = 0; kshana_chunk = NULL; kshana_chunk_left = 0;', 1)
+        e('for (size_t k = 0; k < kshana_rt_nchunks; k++) free(kshana_rt_chunks[k]);', 1)
+        e('free(kshana_rt_chunks); kshana_rt_chunks = NULL; kshana_rt_nchunks = 0; kshana_rt_chunk = NULL; kshana_rt_chunk_left = 0;', 1)
         e('}')
         e("static void kshana_oob(long long idx, long long len, int line) {")
         e('fprintf(stderr, "{\\"ok\\":false,\\"error\\":{\\"code\\":\\"R101\\",'
@@ -2169,58 +2169,58 @@ class CodeGen:
         e("static double kshana_min_f(double a, double b) { return a < b ? a : b; }")
         e("static double kshana_max_f(double a, double b) { return a > b ? a : b; }")
         # stdin input: whole stdin buffered on first read
-        e("static char *kshana_in_buf = NULL; static size_t kshana_in_pos = 0;"
-          " static size_t kshana_in_len = 0;")
+        e("static char *kshana_rt_in_buf = NULL; static size_t kshana_rt_in_pos = 0;"
+          " static size_t kshana_rt_in_len = 0;")
         e("static void kshana_in_load(void) {")
-        e("if (kshana_in_buf) return;", 1)
-        e("size_t cap = 65536; kshana_in_buf = (char *)kshana_alloc(cap);", 1)
+        e("if (kshana_rt_in_buf) return;", 1)
+        e("size_t cap = 65536; kshana_rt_in_buf = (char *)kshana_alloc(cap);", 1)
         e("size_t got;", 1)
-        e("while ((got = fread(kshana_in_buf + kshana_in_len, 1,"
-          " cap - kshana_in_len, stdin)) > 0) {", 1)
-        e("kshana_in_len += got;", 2)
-        e("if (kshana_in_len == cap) { cap *= 2;"
-          " kshana_in_buf = (char *)kshana_realloc(kshana_in_buf, cap); } }", 2)
+        e("while ((got = fread(kshana_rt_in_buf + kshana_rt_in_len, 1,"
+          " cap - kshana_rt_in_len, stdin)) > 0) {", 1)
+        e("kshana_rt_in_len += got;", 2)
+        e("if (kshana_rt_in_len == cap) { cap *= 2;"
+          " kshana_rt_in_buf = (char *)kshana_realloc(kshana_rt_in_buf, cap); } }", 2)
         e("}")
         e("static int kshana_eof(void) {")
         e("kshana_in_load();", 1)
-        e("size_t p = kshana_in_pos;", 1)
-        e("while (p < kshana_in_len && (kshana_in_buf[p] == ' ' ||"
-          " kshana_in_buf[p] == '\\t' || kshana_in_buf[p] == '\\n' ||"
-          " kshana_in_buf[p] == '\\r')) p++;", 1)
-        e("return p >= kshana_in_len;", 1)
+        e("size_t p = kshana_rt_in_pos;", 1)
+        e("while (p < kshana_rt_in_len && (kshana_rt_in_buf[p] == ' ' ||"
+          " kshana_rt_in_buf[p] == '\\t' || kshana_rt_in_buf[p] == '\\n' ||"
+          " kshana_rt_in_buf[p] == '\\r')) p++;", 1)
+        e("return p >= kshana_rt_in_len;", 1)
         e("}")
         e("static const char *kshana_rd(void) {")
         e("kshana_in_load();", 1)
-        e("if (kshana_in_pos >= kshana_in_len) return \"\";", 1)
-        e("size_t start = kshana_in_pos;", 1)
-        e("while (kshana_in_pos < kshana_in_len &&"
-          " kshana_in_buf[kshana_in_pos] != '\\n') kshana_in_pos++;", 1)
-        e("size_t end = kshana_in_pos;", 1)
-        e("if (kshana_in_pos < kshana_in_len) kshana_in_pos++;", 1)
-        e("if (end > start && kshana_in_buf[end - 1] == '\\r') end--;", 1)
+        e("if (kshana_rt_in_pos >= kshana_rt_in_len) return \"\";", 1)
+        e("size_t start = kshana_rt_in_pos;", 1)
+        e("while (kshana_rt_in_pos < kshana_rt_in_len &&"
+          " kshana_rt_in_buf[kshana_rt_in_pos] != '\\n') kshana_rt_in_pos++;", 1)
+        e("size_t end = kshana_rt_in_pos;", 1)
+        e("if (kshana_rt_in_pos < kshana_rt_in_len) kshana_rt_in_pos++;", 1)
+        e("if (end > start && kshana_rt_in_buf[end - 1] == '\\r') end--;", 1)
         e("char *r = (char *)kshana_alloc(end - start + 1);", 1)
-        e("memcpy(r, kshana_in_buf + start, end - start); r[end - start] = 0;", 1)
+        e("memcpy(r, kshana_rt_in_buf + start, end - start); r[end - start] = 0;", 1)
         e("return r;", 1)
         e("}")
         e("static long long kshana_rdi(void) {")
         e("kshana_in_load();", 1)
-        e("while (kshana_in_pos < kshana_in_len &&"
-          " (kshana_in_buf[kshana_in_pos] == ' ' || kshana_in_buf[kshana_in_pos] == '\\t'"
-          " || kshana_in_buf[kshana_in_pos] == '\\n'"
-          " || kshana_in_buf[kshana_in_pos] == '\\r')) kshana_in_pos++;", 1)
-        e("if (kshana_in_pos >= kshana_in_len) return 0;", 1)
-        e("char *endp; long long v = strtoll(kshana_in_buf + kshana_in_pos, &endp, 10);", 1)
-        e("kshana_in_pos = (size_t)(endp - kshana_in_buf); return v;", 1)
+        e("while (kshana_rt_in_pos < kshana_rt_in_len &&"
+          " (kshana_rt_in_buf[kshana_rt_in_pos] == ' ' || kshana_rt_in_buf[kshana_rt_in_pos] == '\\t'"
+          " || kshana_rt_in_buf[kshana_rt_in_pos] == '\\n'"
+          " || kshana_rt_in_buf[kshana_rt_in_pos] == '\\r')) kshana_rt_in_pos++;", 1)
+        e("if (kshana_rt_in_pos >= kshana_rt_in_len) return 0;", 1)
+        e("char *endp; long long v = strtoll(kshana_rt_in_buf + kshana_rt_in_pos, &endp, 10);", 1)
+        e("kshana_rt_in_pos = (size_t)(endp - kshana_rt_in_buf); return v;", 1)
         e("}")
         e("static double kshana_rdf(void) {")
         e("kshana_in_load();", 1)
-        e("while (kshana_in_pos < kshana_in_len &&"
-          " (kshana_in_buf[kshana_in_pos] == ' ' || kshana_in_buf[kshana_in_pos] == '\\t'"
-          " || kshana_in_buf[kshana_in_pos] == '\\n'"
-          " || kshana_in_buf[kshana_in_pos] == '\\r')) kshana_in_pos++;", 1)
-        e("if (kshana_in_pos >= kshana_in_len) return 0.0;", 1)
-        e("char *endp; double v = strtod(kshana_in_buf + kshana_in_pos, &endp);", 1)
-        e("kshana_in_pos = (size_t)(endp - kshana_in_buf); return v;", 1)
+        e("while (kshana_rt_in_pos < kshana_rt_in_len &&"
+          " (kshana_rt_in_buf[kshana_rt_in_pos] == ' ' || kshana_rt_in_buf[kshana_rt_in_pos] == '\\t'"
+          " || kshana_rt_in_buf[kshana_rt_in_pos] == '\\n'"
+          " || kshana_rt_in_buf[kshana_rt_in_pos] == '\\r')) kshana_rt_in_pos++;", 1)
+        e("if (kshana_rt_in_pos >= kshana_rt_in_len) return 0.0;", 1)
+        e("char *endp; double v = strtod(kshana_rt_in_buf + kshana_rt_in_pos, &endp);", 1)
+        e("kshana_rt_in_pos = (size_t)(endp - kshana_rt_in_buf); return v;", 1)
         e("}")
         # v4 string helpers (byte-based, ASCII case mapping)
         e("static const char *kshana_up(const char *s) {")
@@ -2265,10 +2265,10 @@ class CodeGen:
         e("return r;", 1)
         e("}")
         # v4.1 self-hosting runtime: argv, stderr, char codes.
-        e("static int kshana_argc = 0; static char **kshana_argv = NULL;")
+        e("static int kshana_rt_argc = 0; static char **kshana_rt_argv = NULL;")
         e("static kshana_arr_s *kshana_args(void) {")
         e("kshana_arr_s *r = kshana_arr_s_new();", 1)
-        e("for (int k = 1; k < kshana_argc; k++) kshana_push_s(r, kshana_argv[k]);", 1)
+        e("for (int k = 1; k < kshana_rt_argc; k++) kshana_push_s(r, kshana_rt_argv[k]);", 1)
         e("return r;", 1)
         e("}")
         e("static void kshana_err(const char *s) { fprintf(stderr, \"%s\\n\", s); }")
@@ -2297,11 +2297,11 @@ class CodeGen:
           " return v ? v : \"\"; }")
         # v4 file I/O: error-as-value.  fr -> "" + fe() message on error;
         # fw/fa -> bool; fe() returns "" when the last file op succeeded.
-        e('static const char *kshana_file_err = "";')
-        e("static const char *kshana_fe(void) { return kshana_file_err; }")
+        e('static const char *kshana_rt_file_err = "";')
+        e("static const char *kshana_fe(void) { return kshana_rt_file_err; }")
         e("static const char *kshana_fr(const char *path) {")
         e('FILE *f = fopen(path, "rb");', 1)
-        e('if (!f) { kshana_file_err = "cannot open file for reading"; return ""; }', 1)
+        e('if (!f) { kshana_rt_file_err = "cannot open file for reading"; return ""; }', 1)
         e("size_t cap = 65536, len = 0; char *buf = (char *)kshana_alloc(cap);", 1)
         e("size_t got;", 1)
         e("while ((got = fread(buf + len, 1, cap - len, f)) > 0) {", 1)
@@ -2309,16 +2309,16 @@ class CodeGen:
         e("if (len == cap) { cap *= 2; buf = (char *)kshana_realloc(buf, cap); } }", 2)
         e("fclose(f);", 1)
         e('if (len == cap) buf = (char *)kshana_realloc(buf, cap + 1);', 1)
-        e('buf[len] = 0; kshana_file_err = ""; return buf;', 1)
+        e('buf[len] = 0; kshana_rt_file_err = ""; return buf;', 1)
         e("}")
         e("static int kshana_fw_mode(const char *path, const char *content,"
           " const char *mode) {")
         e("FILE *f = fopen(path, mode);", 1)
-        e('if (!f) { kshana_file_err = "cannot open file for writing"; return 0; }', 1)
+        e('if (!f) { kshana_rt_file_err = "cannot open file for writing"; return 0; }', 1)
         e("size_t n = strlen(content);", 1)
         e('int ok = fwrite(content, 1, n, f) == n;', 1)
         e("if (fclose(f) != 0) ok = 0;", 1)
-        e('kshana_file_err = ok ? "" : "write failed"; return ok;', 1)
+        e('kshana_rt_file_err = ok ? "" : "write failed"; return ok;', 1)
         e("}")
         e('static int kshana_fw(const char *p, const char *c) {'
           ' return kshana_fw_mode(p, c, "wb"); }')
@@ -2523,22 +2523,22 @@ class CodeGen:
         e('}')
         e('static const char *kshana_jget(const char *json, const char *key) {')
         e('    const char *p = kshana_js_find(json, key);')
-        e('    if (!p) { kshana_file_err = "json key not found or invalid json"; return ""; }')
-        e('    kshana_file_err = "";')
+        e('    if (!p) { kshana_rt_file_err = "json key not found or invalid json"; return ""; }')
+        e('    kshana_rt_file_err = "";')
         e('    return kshana_js_tostr(p);')
         e('}')
         e('static double kshana_jnum(const char *json, const char *key) {')
         e('    const char *p = kshana_js_find(json, key);')
-        e('    if (!p) { kshana_file_err = "json key not found or invalid json"; return 0.0; }')
-        e('    kshana_file_err = "";')
+        e('    if (!p) { kshana_rt_file_err = "json key not found or invalid json"; return 0.0; }')
+        e('    kshana_rt_file_err = "";')
         e('    if (*p == \'"\') return strtod(kshana_js_decode(p), NULL);')
         e('    return strtod(p, NULL);')
         e('}')
         e('static kshana_arr_s *kshana_jarr(const char *json, const char *key) {')
         e('    kshana_arr_s *r = kshana_arr_s_new();')
         e('    const char *p = kshana_js_find(json, key);')
-        e('    if (!p || *p != \'[\') { kshana_file_err = "json value is not an array"; return r; }')
-        e('    kshana_file_err = "";')
+        e('    if (!p || *p != \'[\') { kshana_rt_file_err = "json value is not an array"; return r; }')
+        e('    kshana_rt_file_err = "";')
         e('    p = kshana_js_ws(p + 1);')
         e("    if (*p == ']') return r;")
         e('    for (;;) {')
@@ -2554,8 +2554,8 @@ class CodeGen:
         e('static kshana_arr_s *kshana_jkeys(const char *json, const char *key) {')
         e('    kshana_arr_s *r = kshana_arr_s_new();')
         e('    const char *p = kshana_js_find(json, key);')
-        e('    if (!p || *p != \'{\') { kshana_file_err = "json value is not an object"; return r; }')
-        e('    kshana_file_err = "";')
+        e('    if (!p || *p != \'{\') { kshana_rt_file_err = "json value is not an object"; return r; }')
+        e('    kshana_rt_file_err = "";')
         e('    p = kshana_js_ws(p + 1);')
         e("    if (*p == '}') return r;")
         e('    for (;;) {')
@@ -2619,7 +2619,7 @@ class CodeGen:
         e('}')
         e('static const char *kshana_capture(const char *cmd, long long *code) {')
         e('    FILE *f = popen(cmd, "r");')
-        e('    if (!f) { kshana_file_err = "cannot start process"; *code = -1; return ""; }')
+        e('    if (!f) { kshana_rt_file_err = "cannot start process"; *code = -1; return ""; }')
         e('    kshana_sb b = {0, 0, 0};')
         e('    char tmp[8192]; size_t got;')
         e('    while ((got = fread(tmp, 1, sizeof(tmp), f)) > 0) kshana_sb_putn(&b, tmp, got);')
@@ -2634,13 +2634,13 @@ class CodeGen:
         e('    const char *out = kshana_capture(cmd, &code);')
         e('    size_t n = strlen(out);')
         e("    while (n && (out[n - 1] == '\\n' || out[n - 1] == '\\r')) n--;")
-        e('    kshana_file_err = code == 0 ? "" : "command exited with non-zero status";')
+        e('    kshana_rt_file_err = code == 0 ? "" : "command exited with non-zero status";')
         e('    return kshana_strdup_n(out, n);')
         e('}')
         e('static long long kshana_shc(const char *cmd) {')
         e('    long long code = 0;')
         e('    kshana_capture(cmd, &code);')
-        e('    kshana_file_err = code == 0 ? "" : "command exited with non-zero status";')
+        e('    kshana_rt_file_err = code == 0 ? "" : "command exited with non-zero status";')
         e('    return code;')
         e('}')
         e('static const char *kshana_hget(const char *url) {')
@@ -2650,7 +2650,7 @@ class CodeGen:
         e('    kshana_sb_puts(&b, " 2>/dev/null");')
         e('    long long code = 0;')
         e('    const char *out = kshana_capture(kshana_sb_done(&b), &code);')
-        e('    kshana_file_err = code == 0 ? "" : "http request failed (curl missing or network error)";')
+        e('    kshana_rt_file_err = code == 0 ? "" : "http request failed (curl missing or network error)";')
         e('    return out;')
         e('}')
         e('static const char *kshana_hpost(const char *url, const char *body) {')
@@ -2662,7 +2662,7 @@ class CodeGen:
         e('    kshana_sb_puts(&b, " 2>/dev/null");')
         e('    long long code = 0;')
         e('    const char *out = kshana_capture(kshana_sb_done(&b), &code);')
-        e('    kshana_file_err = code == 0 ? "" : "http request failed (curl missing or network error)";')
+        e('    kshana_rt_file_err = code == 0 ? "" : "http request failed (curl missing or network error)";')
         e('    return out;')
         e('}')
         e('static long long kshana_hcode(const char *url) {')
@@ -2673,7 +2673,7 @@ class CodeGen:
         e('    long long code = 0;')
         e('    const char *out = kshana_capture(kshana_sb_done(&b), &code);')
         e('    long long status = strtoll(out, NULL, 10);')
-        e('    kshana_file_err = status > 0 ? "" : "http request failed (curl missing or network error)";')
+        e('    kshana_rt_file_err = status > 0 ? "" : "http request failed (curl missing or network error)";')
         e('    return status;')
         e('}')
         e('/* ---- time + random (xorshift64*, seed() makes it deterministic) ---- */')
@@ -2692,18 +2692,18 @@ class CodeGen:
         e('    return b;')
         e('}')
         e('static const char *kshana_today(void) { return kshana_date("%Y-%m-%d"); }')
-        e('static unsigned long long kshana_rng_state = 0;')
+        e('static unsigned long long kshana_rt_rng_state = 0;')
         e('static void kshana_seed(long long n) {')
-        e('    kshana_rng_state = n ? (unsigned long long)n * 2685821657736338717ULL')
+        e('    kshana_rt_rng_state = n ? (unsigned long long)n * 2685821657736338717ULL')
         e('                         : 88172645463325252ULL;')
         e('}')
         e('static unsigned long long kshana_rng_next(void) {')
-        e('    if (!kshana_rng_state)')
-        e('        kshana_rng_state = (unsigned long long)time(NULL) * 2685821657736338717ULL')
+        e('    if (!kshana_rt_rng_state)')
+        e('        kshana_rt_rng_state = (unsigned long long)time(NULL) * 2685821657736338717ULL')
         e('            ^ ((unsigned long long)getpid() << 32) ^ 88172645463325252ULL;')
-        e('    unsigned long long x = kshana_rng_state;')
+        e('    unsigned long long x = kshana_rt_rng_state;')
         e('    x ^= x >> 12; x ^= x << 25; x ^= x >> 27;')
-        e('    kshana_rng_state = x;')
+        e('    kshana_rt_rng_state = x;')
         e('    return x * 2685821657736338717ULL;')
         e('}')
         e('static double kshana_rnd(void) {')
@@ -2717,10 +2717,10 @@ class CodeGen:
         e('/* ---- POSIX extended regex ---- */')
         e('static int kshana_rx_compile(regex_t *re, const char *pat) {')
         e('    if (regcomp(re, pat, REG_EXTENDED | REG_NEWLINE) != 0) {')
-        e('        kshana_file_err = "invalid regex pattern";')
+        e('        kshana_rt_file_err = "invalid regex pattern";')
         e('        return 0;')
         e('    }')
-        e('    kshana_file_err = "";')
+        e('    kshana_rt_file_err = "";')
         e('    return 1;')
         e('}')
         e('static int kshana_rxm(const char *s, const char *pat) {')
@@ -2775,8 +2775,8 @@ class CodeGen:
         e('static kshana_arr_s *kshana_ls(const char *dir) {')
         e('    kshana_arr_s *r = kshana_arr_s_new();')
         e('    DIR *d = opendir(dir[0] ? dir : ".");')
-        e('    if (!d) { kshana_file_err = "cannot open directory"; return r; }')
-        e('    kshana_file_err = "";')
+        e('    if (!d) { kshana_rt_file_err = "cannot open directory"; return r; }')
+        e('    kshana_rt_file_err = "";')
         e('    struct dirent *ent;')
         e('    while ((ent = readdir(d)) != NULL) {')
         e('        if (!strcmp(ent->d_name, ".") || !strcmp(ent->d_name, "..")) continue;')
@@ -2787,7 +2787,7 @@ class CodeGen:
         e('    return r;')
         e('}')
         e('static int kshana_mkd(const char *path) {')
-        e('    if (!path[0]) { kshana_file_err = "empty path"; return 0; }')
+        e('    if (!path[0]) { kshana_rt_file_err = "empty path"; return 0; }')
         e('    char *tmp = (char *)kshana_strdup_n(path, strlen(path));')
         e('    size_t n = strlen(tmp);')
         e("    while (n > 1 && tmp[n - 1] == '/') tmp[--n] = 0;")
@@ -2796,32 +2796,32 @@ class CodeGen:
         e('    }')
         e('    mkdir(tmp, 0777);')
         e('    int ok = kshana_isd(tmp);')
-        e('    kshana_file_err = ok ? "" : "cannot create directory";')
+        e('    kshana_rt_file_err = ok ? "" : "cannot create directory";')
         e('    return ok;')
         e('}')
         e('static int kshana_rm(const char *path) {')
         e('    int ok = kshana_isd(path) ? rmdir(path) == 0 : unlink(path) == 0;')
-        e('    kshana_file_err = ok ? "" : "cannot remove (missing, or non-empty directory)";')
+        e('    kshana_rt_file_err = ok ? "" : "cannot remove (missing, or non-empty directory)";')
         e('    return ok;')
         e('}')
         e('static int kshana_cp(const char *src, const char *dst) {')
         e('    FILE *in = fopen(src, "rb");')
-        e('    if (!in) { kshana_file_err = "cannot open source file"; return 0; }')
+        e('    if (!in) { kshana_rt_file_err = "cannot open source file"; return 0; }')
         e('    FILE *out = fopen(dst, "wb");')
-        e('    if (!out) { fclose(in); kshana_file_err = "cannot open destination file"; return 0; }')
+        e('    if (!out) { fclose(in); kshana_rt_file_err = "cannot open destination file"; return 0; }')
         e('    char tmp[8192]; size_t got; int ok = 1;')
         e('    while ((got = fread(tmp, 1, sizeof(tmp), in)) > 0)')
         e('        if (fwrite(tmp, 1, got, out) != got) { ok = 0; break; }')
         e('    if (ferror(in)) ok = 0;')
         e('    fclose(in);')
         e('    if (fclose(out) != 0) ok = 0;')
-        e('    kshana_file_err = ok ? "" : "copy failed";')
+        e('    kshana_rt_file_err = ok ? "" : "copy failed";')
         e('    return ok;')
         e('}')
         e('static int kshana_mv(const char *src, const char *dst) {')
-        e('    if (rename(src, dst) == 0) { kshana_file_err = ""; return 1; }')
-        e('    if (kshana_cp(src, dst) && unlink(src) == 0) { kshana_file_err = ""; return 1; }')
-        e('    kshana_file_err = "cannot move file";')
+        e('    if (rename(src, dst) == 0) { kshana_rt_file_err = ""; return 1; }')
+        e('    if (kshana_cp(src, dst) && unlink(src) == 0) { kshana_rt_file_err = ""; return 1; }')
+        e('    kshana_rt_file_err = "cannot move file";')
         e('    return 0;')
         e('}')
         e('static const char *kshana_base(const char *path) {')
@@ -2881,14 +2881,14 @@ class CodeGen:
         self._emit_structs()
         # Globals (top-level variables)
         for name, t in self.an.global_types.items():
-            self.emit(f"static {self.c_type(t)} kshana_{name} = {self.c_default(t)};")
+            self.emit(f"static {self.c_type(t)} ku_{name} = {self.c_default(t)};")
         if self.an.global_types:
             self.emit()
         # Prototypes (enables recursion / mutual recursion)
         for fn in self.an.functions.values():
-            params = ", ".join(f"{self.c_type(t)} kshana_{p}"
+            params = ", ".join(f"{self.c_type(t)} ku_{p}"
                                for (p, _), t in zip(fn.params, fn.param_types)) or "void"
-            self.emit(f"static {self.c_type(fn.return_type)} kshana_{fn.name}({params});")
+            self.emit(f"static {self.c_type(fn.return_type)} kf_{fn.name}({params});")
         if self.an.functions:
             self.emit()
         self._emit_helpers()
@@ -2917,12 +2917,12 @@ class CodeGen:
             sd = self.an.structs[name]
             fields = " ".join(f"{self.c_type(ft)} f_{fn};"
                               for fn, ft in sd.fields)
-            self.emit(f"typedef struct kshana_{name} {{ {fields} }} kshana_{name};")
+            self.emit(f"typedef struct ks_{name} {{ {fields} }} ks_{name};")
         if self.an.structs:
             self.emit()
         for name in self._struct_order():
             sd = self.an.structs[name]
-            self.emit(f"static void kshana_print_{name}(kshana_{name} v) {{")
+            self.emit(f"static void kshana_print_{name}(ks_{name} v) {{")
             self.emit(f'printf("{name}{{");', 1)
             for i, (fname, ftype) in enumerate(sd.fields):
                 sep = ", " if i else ""
@@ -2942,12 +2942,12 @@ class CodeGen:
                     conds.append(f"kshana_eq_{ftype}(a.f_{fname}, b.f_{fname})")
                 else:
                     conds.append(f"a.f_{fname} == b.f_{fname}")
-            self.emit(f"static int kshana_eq_{name}(kshana_{name} a, kshana_{name} b) {{")
+            self.emit(f"static int kshana_eq_{name}(ks_{name} a, ks_{name} b) {{")
             self.emit(f"return {' && '.join(conds)};", 1)
             self.emit("}")
         # Array-of-struct runtime (aName), same shape as primitive arrays.
         for name in self._struct_order():
-            arr, ct = f"kshana_arr_{name}", f"kshana_{name}"
+            arr, ct = f"kshana_arr_{name}", f"ks_{name}"
             self.emit(f"typedef struct {arr} {{ long long len; long long cap;"
                       f" {ct} *data; }} {arr};")
             self.emit(f"static {arr} *kshana_arr_{name}_new(void) {{")
@@ -3088,20 +3088,20 @@ class CodeGen:
                 self.emit(f"static {res_c} {helper}({arr_c} a) {{")
                 self.emit(f"{res_c} r = kshana_arr_{res_code}_new();", 1)
                 self.emit(f"if (a) for (long long k = 0; k < a->len; k++)"
-                          f" kshana_push_{res_code}(r, kshana_{fn_name}(a->data[k]));", 1)
+                          f" kshana_push_{res_code}(r, kf_{fn_name}(a->data[k]));", 1)
                 self.emit("return r;", 1)
             elif kind == "flt":
                 self.emit(f"static {arr_c} {helper}({arr_c} a) {{")
                 self.emit(f"{arr_c} r = kshana_arr_{code}_new();", 1)
                 self.emit(f"if (a) for (long long k = 0; k < a->len; k++)"
-                          f" if (kshana_{fn_name}(a->data[k]))"
+                          f" if (kf_{fn_name}(a->data[k]))"
                           f" kshana_push_{code}(r, a->data[k]);", 1)
                 self.emit("return r;", 1)
             else:
                 acc_c = self.c_type(acc_t)
                 self.emit(f"static {acc_c} {helper}({arr_c} a, {acc_c} acc) {{")
                 self.emit(f"if (a) for (long long k = 0; k < a->len; k++)"
-                          f" acc = kshana_{fn_name}(acc, a->data[k]);", 1)
+                          f" acc = kf_{fn_name}(acc, a->data[k]);", 1)
                 self.emit("return acc;", 1)
             self.emit("}")
         if self.helpers:
@@ -3110,19 +3110,19 @@ class CodeGen:
     def gen_function(self, fn: FuncDef):
         self.scope = self.an.local_types[id(fn)]
         self.in_function = True
-        params = ", ".join(f"{self.c_type(t)} kshana_{p}"
+        params = ", ".join(f"{self.c_type(t)} ku_{p}"
                            for (p, _), t in zip(fn.params, fn.param_types)) or "void"
-        self.emit(f"static {self.c_type(fn.return_type)} kshana_{fn.name}({params}) {{")
+        self.emit(f"static {self.c_type(fn.return_type)} kf_{fn.name}({params}) {{")
         param_names = {p for p, _ in fn.params}
         for name, t in self.scope.items():
             if name not in param_names:
-                self.emit(f"{self.c_type(t)} kshana_{name} = {self.c_default(t)};", 1)
+                self.emit(f"{self.c_type(t)} ku_{name} = {self.c_default(t)};", 1)
         for stmt in fn.body:
             self.gen_stmt(stmt, 1)
         if fn.return_type != "void":
             default = self.c_default(fn.return_type)
             if fn.return_type in self.an.structs:
-                default = f"(kshana_{fn.return_type}){{0}}"
+                default = f"(ks_{fn.return_type}){{0}}"
             self.emit(f"return {default};", 1)
         self.emit("}")
         self.emit()
@@ -3132,7 +3132,7 @@ class CodeGen:
         self.scope = self.an.main_types
         self.in_function = False
         self.emit("int main(int argc, char **argv) {")
-        self.emit("kshana_argc = argc; kshana_argv = argv;", 1)
+        self.emit("kshana_rt_argc = argc; kshana_rt_argv = argv;", 1)
         self.emit("atexit(kshana_arena_free);", 1)
         # Top-level variables are C globals, already declared above.
         for stmt in self.program.body:
@@ -3190,13 +3190,21 @@ class CodeGen:
             else:
                 self.emit(f"{target} {stmt.op} {self.gen_expr(stmt.value)};", indent)
         elif isinstance(stmt, Assign):
-            value = self.gen_expr(stmt.value)
-            if stmt.op == "=":
-                self.emit(f"kshana_{stmt.name} = {value};", indent)
-            elif stmt.op == "+=" and self.scope.get(stmt.name, self.an.global_types.get(stmt.name)) == "string":
-                self.emit(f"kshana_{stmt.name} = kshana_concat(kshana_{stmt.name}, {value});", indent)
+            if isinstance(stmt.value, ArrayLit) and not stmt.value.elements:
+                # Empty literal: use the target's array type, not default ai
+                # (ps:as:=[] must create an arr_s, not arr_i).
+                tt = stmt.annotation or self.scope.get(
+                    stmt.name, self.an.global_types.get(stmt.name, "ai"))
+                value = f"kshana_arr_{self.arr_code(tt)}_new()" \
+                    if self.an.is_array(tt) else self.gen_expr(stmt.value)
             else:
-                self.emit(f"kshana_{stmt.name} {stmt.op} {value};", indent)
+                value = self.gen_expr(stmt.value)
+            if stmt.op == "=":
+                self.emit(f"ku_{stmt.name} = {value};", indent)
+            elif stmt.op == "+=" and self.scope.get(stmt.name, self.an.global_types.get(stmt.name)) == "string":
+                self.emit(f"ku_{stmt.name} = kshana_concat(ku_{stmt.name}, {value});", indent)
+            else:
+                self.emit(f"ku_{stmt.name} {stmt.op} {value};", indent)
         elif isinstance(stmt, Print):
             if not stmt.values:
                 self.emit('printf("\\n");', indent)
@@ -3237,7 +3245,7 @@ class CodeGen:
             # functions there); negative step loops downward.
             self.temp_id += 1
             e_, s_ = f"kshana_re{self.temp_id}", f"kshana_rs{self.temp_id}"
-            var = f"kshana_{stmt.var}"
+            var = f"ku_{stmt.var}"
             self.emit(f"long long {e_} = {self.gen_expr(stmt.end)};", indent)
             if stmt.step is not None:
                 self.emit(f"long long {s_} = {self.gen_expr(stmt.step)};", indent)
@@ -3266,38 +3274,45 @@ class CodeGen:
                 self.emit(f"const char *{src} = {code};", indent)
                 self.emit(f"long long {n} = (long long)strlen({src});", indent)
                 self.emit(f"for (long long {k} = 0; {k} < {n}; {k}++) {{", indent)
-                self.emit(f"kshana_{stmt.var} = kshana_str_at({src}, {k}, {stmt.line});",
+                self.emit(f"ku_{stmt.var} = kshana_str_at({src}, {k}, {stmt.line});",
                           indent + 1)
             else:
                 ct = self.c_type(it)
                 self.emit(f"{ct}{src} = {code};", indent)
                 self.emit(f"long long {n} = {src} ? {src}->len : 0;", indent)
                 self.emit(f"for (long long {k} = 0; {k} < {n}; {k}++) {{", indent)
-                self.emit(f"kshana_{stmt.var} = {src}->data[{k}];", indent + 1)
+                self.emit(f"ku_{stmt.var} = {src}->data[{k}];", indent + 1)
             self.gen_body(stmt.body, indent + 1)
             self.emit("}", indent)
         elif isinstance(stmt, PushStmt):
             bt = self.scope.get(stmt.base.id,
                                 self.an.global_types.get(stmt.base.id, "ai"))
             code = self.arr_code(bt)
-            self.emit(f"kshana_{stmt.base.id} = kshana_push_{code}"
-                      f"(kshana_{stmt.base.id}, {self.gen_expr(stmt.value)});", indent)
+            self.emit(f"ku_{stmt.base.id} = kshana_push_{code}"
+                      f"(ku_{stmt.base.id}, {self.gen_expr(stmt.value)});", indent)
         elif isinstance(stmt, IndexAssign):
             bt = self.scope.get(stmt.base.id,
                                 self.an.global_types.get(stmt.base.id, "ai"))
             code = self.arr_code(bt)
             idx = self.gen_expr(stmt.index)
             if stmt.op == "=":
-                self.emit(f"kshana_set_{code}(kshana_{stmt.base.id}, {idx}, "
+                self.emit(f"kshana_set_{code}(ku_{stmt.base.id}, {idx}, "
                           f"{self.gen_expr(stmt.value)}, {stmt.line});", indent)
-            elif stmt.op == "+=" and self.an.elem_of(bt) == "string":
-                self.emit(f"kshana_set_{code}(kshana_{stmt.base.id}, {idx}, "
-                          f"kshana_concat(kshana_get_{code}(kshana_{stmt.base.id}, {idx}, {stmt.line}), "
-                          f"{self.gen_expr(stmt.value)}), {stmt.line});", indent)
             else:
-                self.emit(f"kshana_set_{code}(kshana_{stmt.base.id}, {idx}, "
-                          f"kshana_get_{code}(kshana_{stmt.base.id}, {idx}, {stmt.line}) "
-                          f"{stmt.op[0]} ({self.gen_expr(stmt.value)}), {stmt.line});", indent)
+                # Evaluate the index exactly once: a[expr()] += v must not
+                # call expr() twice (side effects / wrong bucket).
+                self.temp_id += 1
+                iv = f"kshana_ix{self.temp_id}"
+                val = self.gen_expr(stmt.value)
+                if stmt.op == "+=" and self.an.elem_of(bt) == "string":
+                    rhs = (f"kshana_concat(kshana_get_{code}(ku_{stmt.base.id}, {iv}, {stmt.line}), "
+                           f"{val})")
+                else:
+                    rhs = (f"kshana_get_{code}(ku_{stmt.base.id}, {iv}, {stmt.line}) "
+                           f"{stmt.op[0]} ({val})")
+                self.emit(f"{{ long long {iv} = {idx}; "
+                          f"kshana_set_{code}(ku_{stmt.base.id}, {iv}, {rhs}, {stmt.line}); }}",
+                          indent)
         elif isinstance(stmt, Return):
             if stmt.value is None:
                 self.emit("return;", indent)
@@ -3326,10 +3341,10 @@ class CodeGen:
             if expr.id in CONSTANTS and expr.id not in self.scope \
                     and expr.id not in self.an.global_types:
                 return CONSTANTS[expr.id]
-            return f"kshana_{expr.id}"
+            return f"ku_{expr.id}"
         if isinstance(expr, StructLit):
             vals = ", ".join(self.gen_expr(v) for v in expr.values)
-            return f"(kshana_{expr.name}){{{vals}}}"
+            return f"(ks_{expr.name}){{{vals}}}"
         if isinstance(expr, Field):
             return f"({self.gen_expr(expr.base)}).f_{expr.field_name}"
         if isinstance(expr, UnaryOp):
@@ -3338,7 +3353,7 @@ class CodeGen:
             if expr.func in BUILTINS:
                 return self.gen_builtin(expr)
             args = ", ".join(self.gen_expr(a) for a in expr.args)
-            return f"kshana_{expr.func}({args})"
+            return f"kf_{expr.func}({args})"
         if isinstance(expr, ArrayLit):
             t = self.an.type_of(expr, self.scope)
             if not self.an.is_array(t):
@@ -3435,8 +3450,8 @@ class CodeGen:
             # Only valid as a statement; ExprStmt emits it with ';' and the
             # assignment back to the variable happens here via the Name.
             var = expr.args[0].id
-            return (f"(kshana_{var} = kshana_push_{self.arr_code(arg_t[0])}"
-                    f"(kshana_{var}, {args[1]}))")
+            return (f"(ku_{var} = kshana_push_{self.arr_code(arg_t[0])}"
+                    f"(ku_{var}, {args[1]}))")
         if name == "ti":
             if arg_t[0] == "string":
                 return f"strtoll({args[0]}, NULL, 10)"
@@ -3478,20 +3493,21 @@ class CodeGen:
         if name == "red":
             return f"{self._helper_name(expr, self.scope)}({args[0]}, {args[1]})"
         if name == "idx":
-            code = self.arr_code(arg_t[0])
+            # Unique temp names: a fixed "kshana_a" temp collides with a
+            # user variable named `a` (self-initialization UB / segfault).
+            self.temp_id += 1
+            av, rv, kv = (f"kshana_ia{self.temp_id}", f"kshana_ir{self.temp_id}",
+                          f"kshana_ik{self.temp_id}")
             if arg_t[0] == "as":
-                eq = f"strcmp({args[0]}->data[k], {args[1]}) == 0"
+                eq = f"strcmp({av}->data[{kv}], {args[1]}) == 0"
             elif arg_t[0] not in ARRAY_TYPES:
-                eq = f"kshana_eq_{arg_t[0][1:]}({args[0]}->data[k], {args[1]})"
+                eq = f"kshana_eq_{arg_t[0][1:]}({av}->data[{kv}], {args[1]})"
             else:
-                eq = f"{args[0]}->data[k] == {args[1]}"
-            # statement-expression-free: use a helper-free loop via comma?
-            # Emit as a small static inline through a ternary chain is not
-            # possible; use GNU statement expression (gcc/clang both support).
-            return (f"({{ long long kshana_r = -1; {self.c_type(arg_t[0])} kshana_a = {args[0]}; "
-                    f"if (kshana_a) for (long long k = 0; k < kshana_a->len; k++) "
-                    f"if ({eq.replace(args[0] + '->', 'kshana_a->')}) {{ kshana_r = k; break; }} "
-                    f"kshana_r; }})")
+                eq = f"{av}->data[{kv}] == {args[1]}"
+            return (f"({{ long long {rv} = -1; {self.c_type(arg_t[0])} {av} = {args[0]}; "
+                    f"if ({av}) for (long long {kv} = 0; {kv} < {av}->len; {kv}++) "
+                    f"if ({eq}) {{ {rv} = {kv}; break; }} "
+                    f"{rv}; }})")
         if name == "ts":
             if arg_t[0] == "string":
                 return args[0]
@@ -3774,7 +3790,7 @@ def build(source_path: Path, output: Optional[Path] = None,
         tmp.close()
         c_path = Path(tmp.name)
     try:
-        cmd = [cc, "-O2", "-std=c11", "-Wall", "-Wextra",
+        cmd = [cc, "-O2", "-fwrapv", "-std=c11", "-Wall", "-Wextra",
                "-Wno-unused-variable", "-Wno-unused-but-set-variable",
                str(c_path), "-o", str(output), "-lm"]
         result = subprocess.run(cmd, capture_output=True, text=True)
