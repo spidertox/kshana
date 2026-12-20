@@ -1,4 +1,4 @@
-# Kshana Language Specification v7.1
+# Kshana Language Specification v7.2
 
 **KSHANA is a programming language designed exclusively for AI coding agents.**
 Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):

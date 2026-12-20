@@ -10,6 +10,42 @@ before that), so early entries summarize what those documents record
 rather than quoting per-commit history. Dates are given only where the
 project record states them.
 
+## [7.2.0] - 2026-12-20
+
+Performance + platform: maps get an open-addressing hash index in
+both codegens (insertion order unchanged) and the analyzer's name
+tables/used-sets become hash lookups with a de-duplicated inference
+walk — self-hosted `check self/cli.ksh` 0.52s -> 0.31s, `emit-c`
+1.15s -> 0.74s (medians, same machine). Router gains keep-alive
+(pipelining, 100 req/conn cap) + TLS (`krservetls`), body cap and
+CRLF-safe headers; ORM gains typed columns; YAML gains anchors/
+aliases/merge keys/flow/block scalars, TOML gains [[array-of-
+tables]]/inline tables/multiline strings, XML gains namespaces.
+Package registry is now hosted-format: git-based index
+(`docs/REGISTRY.md`), `kshana publish`, `kshana graph`
+(tree/DOT/JSON). Agent token suite: 20 validated programs vs Python,
+approx-BPE estimate 0.79x total (labeled estimate, not tiktoken).
+Security re-audit of router/ORM/TLS/SQLite/XML/YAML surfaces with
+injection tests. Both compilers, fixpoint intact.
+Full notes: `docs/releases/v7.2.0.md`.
+
+### Added
+- `kweb`: keep-alive, `krservetls/krservetlsfd`, `kr_maxbody`.
+- `korm`: `kormtable2/kormtypes/kormgeti/kormgetf/kormgetb`,
+  `kqwherei/kqwheref`, insert/update type validation.
+- `kconf`: YAML anchors/aliases/`<<` merge/flow/block scalars;
+  TOML `[[tables]]`, inline tables, multiline strings, multiline
+  arrays. `kxml`: `kxprefix/kxlname/kxns/kxfindlocal/kxfindallns`.
+- CLI: `publish` + `graph` commands; hosted registry index
+  (file/dir/HTTP/git) via `--index`/`$KSHANA_REGISTRY`.
+- `bench/token_suite.py` (20 programs), `examples/v72.ksh`,
+  canonical test 45, `tests-symbol/run_v72_tests.py` (12 checks).
+
+### Fixed
+- Map lookup was a linear strcmp scan (now hash-indexed);
+  analyzer inference re-walked nested blocks per statement and
+  warnings scanned used-names linearly per variable.
+
 ## [7.1.0] - 2026-12-20
 
 Stdlib expansion (pure KSHANA): bigint div/mod/gcd/powmod, exact

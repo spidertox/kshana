@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-VERSION = "7.1.0"
+VERSION = "7.2.0"
 # Deeply nested (but valid) programs recurse in parser/analyzer/codegen;
 # CPython frames are heap-allocated, so a generous limit is safe and
 # matches the self-hosted compiler, which handles thousands of levels.
@@ -7061,6 +7061,10 @@ class CodeGen:
         e("}")
 
     def _emit_map(self, t):
+        # v7.2: open-addressing hash index over the insertion-ordered
+        # keys/vals arrays (iteration/print order unchanged; mfind is
+        # O(1) amortized instead of a linear strcmp scan). htab stores
+        # index+1, 0 = empty; delete rebuilds the index (rare).
         code = self.arr_code(t)
         val = self.an.elem_of(t)
         mp = f"kshana_map_{code}"
@@ -7068,17 +7072,41 @@ class CodeGen:
         ikey = self.an.is_imap(t)   # n<val>: int keys; m<val>: string keys
         kct = "long long" if ikey else "const char *"
         e = self.emit
-        e(f"typedef struct {mp} {{ long long len; long long cap; {kct} *keys; {vct} *vals; }} {mp};")
+        e(f"typedef struct {mp} {{ long long len; long long cap; {kct} *keys; {vct} *vals; long long *htab; long long hcap; }} {mp};")
         e(f"static {mp} *kshana_map_{code}_new(void) {{")
         e(f"{mp} *m = ({mp} *)kshana_alloc(sizeof({mp}));", 1)
-        e("m->len = 0; m->cap = 0; m->keys = NULL; m->vals = NULL; return m;", 1)
+        e("m->len = 0; m->cap = 0; m->keys = NULL; m->vals = NULL; m->htab = NULL; m->hcap = 0; return m;", 1)
+        e("}")
+        e(f"static unsigned long long kshana_mhash_{code}({kct} k) {{")
+        if ikey:
+            e("unsigned long long h = (unsigned long long)k * 11400714819323198485ULL;", 1)
+            e("return h ^ (h >> 32);", 1)
+        else:
+            e("unsigned long long h = 1469598103934665603ULL;", 1)
+            e("for (const unsigned char *p = (const unsigned char *)k; *p; p++) { h ^= *p; h *= 1099511628211ULL; }", 1)
+            e("return h;", 1)
+        e("}")
+        e(f"static void kshana_mrehash_{code}({mp} *m, long long ncap) {{")
+        e("long long *nt = (long long *)kshana_alloc(sizeof(long long) * (size_t)ncap);", 1)
+        e("for (long long i = 0; i < ncap; i++) nt[i] = 0;", 1)
+        e("for (long long i = 0; i < m->len; i++) {", 1)
+        e(f"unsigned long long h = kshana_mhash_{code}(m->keys[i]) & (unsigned long long)(ncap - 1);", 2)
+        e("while (nt[h]) h = (h + 1) & (unsigned long long)(ncap - 1);", 2)
+        e("nt[h] = i + 1;", 2)
+        e("}", 1)
+        e("m->htab = nt; m->hcap = ncap;", 1)
         e("}")
         e(f"static long long kshana_mfind_{code}({mp} *m, {kct} k) {{")
-        e("if (!m) return -1;", 1)
+        e("if (!m || m->hcap == 0) return -1;", 1)
+        e(f"unsigned long long h = kshana_mhash_{code}(k) & (unsigned long long)(m->hcap - 1);", 1)
+        e("while (m->htab[h]) {", 1)
+        e("long long i = m->htab[h] - 1;", 2)
         if ikey:
-            e("for (long long i = 0; i < m->len; i++) if (m->keys[i] == k) return i;", 1)
+            e("if (m->keys[i] == k) return i;", 2)
         else:
-            e("for (long long i = 0; i < m->len; i++) if (strcmp(m->keys[i], k) == 0) return i;", 1)
+            e("if (strcmp(m->keys[i], k) == 0) return i;", 2)
+        e("h = (h + 1) & (unsigned long long)(m->hcap - 1);", 2)
+        e("}", 1)
         e("return -1;", 1)
         e("}")
         e(f"static {vct} kshana_mget_{code}({mp} *m, {kct} k, int line) {{")
@@ -7104,7 +7132,14 @@ class CodeGen:
         e("if (m->len == m->cap) { m->cap = m->cap ? m->cap * 2 : 8;", 1)
         e(f"m->keys = ({kct} *)kshana_realloc(m->keys, sizeof({kct}) * (size_t)m->cap);", 2)
         e(f"m->vals = ({vct} *)kshana_realloc(m->vals, sizeof({vct}) * (size_t)m->cap); }}", 2)
-        e("m->keys[m->len] = k; m->vals[m->len] = v; m->len++; return m;", 1)
+        e("m->keys[m->len] = k; m->vals[m->len] = v; m->len++;", 1)
+        e(f"if (m->len * 2 > m->hcap) kshana_mrehash_{code}(m, m->hcap ? m->hcap * 2 : 16);", 1)
+        e("else {", 1)
+        e(f"unsigned long long h = kshana_mhash_{code}(k) & (unsigned long long)(m->hcap - 1);", 2)
+        e("while (m->htab[h]) h = (h + 1) & (unsigned long long)(m->hcap - 1);", 2)
+        e("m->htab[h] = m->len;", 2)
+        e("}", 1)
+        e("return m;", 1)
         e("}")
         e(f"static int kshana_mhas_{code}({mp} *m, {kct} k) {{")
         e(f"return kshana_mfind_{code}(m, k) >= 0;", 1)
@@ -7113,7 +7148,9 @@ class CodeGen:
         e(f"long long i = kshana_mfind_{code}(m, k);", 1)
         e("if (i < 0) return 0;", 1)
         e("for (long long j = i + 1; j < m->len; j++) { m->keys[j - 1] = m->keys[j]; m->vals[j - 1] = m->vals[j]; }", 1)
-        e("m->len--; return 1;", 1)
+        e("m->len--;", 1)
+        e(f"if (m->hcap) kshana_mrehash_{code}(m, m->hcap);", 1)
+        e("return 1;", 1)
         e("}")
         karr = "kshana_arr_i" if ikey else "kshana_arr_s"
         kpush = "kshana_push_i" if ikey else "kshana_push_s"
@@ -10434,18 +10471,71 @@ def _pkg_manifest_of(dest):
     return _read_json_file(Path(dest) / "kshana.json") or {}
 
 
-def _load_index(index_path=None):
-    cands = []
-    if index_path:
-        cands.append(Path(index_path))
-    if os.environ.get("KSHANA_INDEX"):
-        cands.append(Path(os.environ["KSHANA_INDEX"]))
-    cands.append(Path.cwd() / "kshana-index.json")
-    cands.append(Path(os.environ.get("HOME", "")) / ".kshana" / "index.json")
-    for cand in cands:
-        data = _read_json_file(cand)
+def _registry_cache_dir(url):
+    import hashlib
+    key = hashlib.sha256(url.encode()).hexdigest()[:16]
+    return Path(os.environ.get("HOME", "")) / ".kshana" / "registry" / key
+
+
+def _fetch_index(spec):
+    """Hosted registry index (v7.2, docs/REGISTRY.md): spec may be a
+    local file, an http(s) URL to index.json, or a git URL / local git
+    repo containing index.json at its root (cloned/pulled into
+    ~/.kshana/registry/<hash>). Returns packages dict or None."""
+    if not spec:
+        return None
+    spec = str(spec)
+    if spec.startswith(("http://", "https://")) and \
+            not spec.endswith(".git"):
+        try:
+            import urllib.request
+            with urllib.request.urlopen(spec, timeout=15) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            if isinstance(data, dict):
+                return data.get("packages", data)
+        except Exception:
+            return None
+        return None
+    if spec.endswith(".git") or spec.startswith("git@"):
+        if not _valid_git_url(spec):
+            return None
+        cache = _registry_cache_dir(spec)
+        if (cache / ".git").exists():
+            subprocess.run(["git", "-C", str(cache), "pull", "-q",
+                            "--ff-only"], capture_output=True, text=True)
+        else:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            r = subprocess.run(["git", "clone", "-q", "--depth", "1", "--",
+                                spec, str(cache)],
+                               capture_output=True, text=True)
+            if r.returncode != 0:
+                return None
+        data = _read_json_file(cache / "index.json")
         if isinstance(data, dict):
             return data.get("packages", data)
+        return None
+    data = _read_json_file(Path(spec).expanduser())
+    if isinstance(data, dict):
+        return data.get("packages", data)
+    # local directory (registry checkout) -> index.json inside
+    data = _read_json_file(Path(spec).expanduser() / "index.json")
+    if isinstance(data, dict):
+        return data.get("packages", data)
+    return None
+
+
+def _load_index(index_path=None):
+    cands = [index_path, os.environ.get("KSHANA_INDEX"),
+             os.environ.get("KSHANA_REGISTRY"),
+             str(Path.cwd() / "kshana-index.json"),
+             str(Path(os.environ.get("HOME", "")) / ".kshana" /
+                 "index.json")]
+    for cand in cands:
+        if not cand:
+            continue
+        data = _fetch_index(cand)
+        if data is not None:
+            return data
     return {}
 
 
@@ -10874,6 +10964,204 @@ def pkg_remove(name: str) -> int:
     return 0
 
 
+def _git_out(args, cwd=None):
+    r = subprocess.run(["git"] + args, capture_output=True, text=True,
+                       cwd=cwd)
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def pkg_publish(registry=None, dry_run=False, source=None, push=False):
+    """kshana publish: register ./kshana.json package in a git-based
+    registry (docs/REGISTRY.md). Registry = local dir (index.json
+    edited in place; committed if it is a git repo) or git URL
+    (cloned, edited, committed, pushed). --dry-run prints the entry."""
+    manifest = _read_json_file(Path.cwd() / "kshana.json")
+    if not manifest:
+        print("error: ./kshana.json nahi mila (package dir se chalao)",
+              file=sys.stderr)
+        return 1
+    name = str(manifest.get("name", ""))
+    version = str(manifest.get("version", ""))
+    if not _valid_pkg_name(name):
+        print(f"error: kshana.json name invalid hai: {name!r}",
+              file=sys.stderr)
+        return 1
+    if _semver(version) is None:
+        print(f"error: kshana.json version semver nahi hai: {version!r}",
+              file=sys.stderr)
+        return 1
+    entry = manifest.get("entry") or ""
+    cands = [entry] if entry else [f"{name}.ksh", "main.ksh", "lib.ksh",
+                                   "index.ksh"]
+    if not any((Path.cwd() / c).is_file() for c in cands if c):
+        print(f"error: entry file nahi mili ({', '.join(cands)})",
+              file=sys.stderr)
+        return 1
+    if not source:
+        source = _git_out(["remote", "get-url", "origin"])
+    if not source:
+        print("error: source maloom nahi (git remote origin set karo ya "
+              "--source do)", file=sys.stderr)
+        return 1
+    if not _valid_git_url(source):
+        print(f"error: unsafe git url: {source}", file=sys.stderr)
+        return 1
+    commit = _git_out(["rev-parse", "HEAD"])
+    ref = "v" + version
+    entry_json = {"source": source,
+                  "versions": {version: {"ref": ref, "commit": commit}}}
+    if manifest.get("description"):
+        entry_json["description"] = str(manifest["description"])
+    if dry_run:
+        print(json.dumps({name: entry_json}, indent=2, sort_keys=True))
+        return 0
+    registry = registry or os.environ.get("KSHANA_REGISTRY", "")
+    if not registry:
+        print("error: registry do (--registry <dir|git-url> ya "
+              "$KSHANA_REGISTRY)", file=sys.stderr)
+        return 1
+    tmp = None
+    if registry.endswith(".git") or registry.startswith("git@"):
+        if not _valid_git_url(registry):
+            print(f"error: unsafe git url: {registry}", file=sys.stderr)
+            return 1
+        tmp = tempfile.mkdtemp(prefix="kshana-registry-")
+        r = subprocess.run(["git", "clone", "-q", "--", registry,
+                            tmp + "/reg"], capture_output=True, text=True)
+        if r.returncode != 0:
+            print(f"error: registry clone fail: {r.stderr.strip()}",
+                  file=sys.stderr)
+            shutil.rmtree(tmp, ignore_errors=True)
+            return 1
+        reg_dir = Path(tmp) / "reg"
+    else:
+        reg_dir = Path(registry).expanduser()
+        reg_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        index_path = reg_dir / "index.json"
+        index = _read_json_file(index_path) or {"version": 1,
+                                                "packages": {}}
+        packages = index.setdefault("packages", {})
+        existing = packages.get(name, {})
+        versions = existing.get("versions", {})
+        if isinstance(versions, list):
+            versions = {v: {"ref": "v" + v} for v in versions}
+        if version in versions and \
+                versions[version].get("commit") not in ("", commit):
+            print(f"error: {name}@{version} pehle se published hai "
+                  f"(alag commit); version badhao", file=sys.stderr)
+            return 1
+        versions[version] = {"ref": ref, "commit": commit}
+        merged = dict(existing)
+        merged.update(entry_json)
+        merged["versions"] = versions
+        packages[name] = merged
+        index["version"] = 1
+        index_path.write_text(json.dumps(index, indent=2, sort_keys=True)
+                              + "\n", encoding="utf-8")
+        if (reg_dir / ".git").exists():
+            subprocess.run(["git", "-C", str(reg_dir), "add", "index.json"],
+                           capture_output=True, text=True)
+            r = subprocess.run(
+                ["git", "-C", str(reg_dir), "commit", "-q", "-m",
+                 f"publish {name}@{version}"],
+                capture_output=True, text=True)
+            if r.returncode != 0 and "nothing to commit" not in \
+                    (r.stdout + r.stderr):
+                print(f"error: registry commit fail: {r.stderr.strip()}",
+                      file=sys.stderr)
+                return 1
+            if tmp or push:
+                r = subprocess.run(["git", "-C", str(reg_dir), "push", "-q"],
+                                   capture_output=True, text=True)
+                if r.returncode != 0:
+                    print(f"error: registry push fail: {r.stderr.strip()}",
+                          file=sys.stderr)
+                    return 1
+        print(f"published {name}@{version} -> {registry} "
+              f"(ref {ref}, commit {commit[:12] or '-'})")
+        return 0
+    finally:
+        if tmp:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+def pkg_graph(fmt="tree"):
+    """kshana graph: dependency tree of ./kshana.json + installed
+    packages (transitive), as tree / DOT / JSON."""
+    manifest = _read_json_file(Path.cwd() / "kshana.json") or {}
+    lock = (_read_json_file(Path.cwd() / "kshana.lock") or {}).get(
+        "packages", {})
+    root_name = str(manifest.get("name") or "(root)")
+    root_ver = str(manifest.get("version") or "")
+    nodes, edges, seen = {}, [], set()
+
+    def version_of(name):
+        if name in lock:
+            return str(lock[name].get("version", ""))
+        return str(_pkg_meta(name).get("version") or
+                   _pkg_manifest_of(_pkg_dir() / name).get("version", ""))
+
+    def walk(name, deps, path):
+        for dep, spec in sorted((deps or {}).items()):
+            _src, constraint, _br = _parse_spec(str(spec))
+            ver = version_of(dep)
+            nodes[dep] = {"name": dep, "version": ver,
+                          "source": str(spec)}
+            edges.append({"from": name, "to": dep,
+                          "constraint": constraint})
+            if dep in path or dep in seen:
+                continue
+            seen.add(dep)
+            sub = _pkg_manifest_of(_pkg_dir() / dep).get("dependencies", {})
+            walk(dep, sub, path + [dep])
+
+    walk(root_name, manifest.get("dependencies", {}), [root_name])
+    if fmt == "json":
+        print(json.dumps(
+            {"root": {"name": root_name, "version": root_ver},
+             "nodes": [nodes[k] for k in sorted(nodes)],
+             "edges": edges}, indent=2, sort_keys=True))
+        return 0
+    if fmt == "dot":
+        print("digraph kshana {")
+        print(f'  "{root_name}" [shape=box];')
+        for e in edges:
+            label = f' [label="{e["constraint"]}"]' if e["constraint"] \
+                else ""
+            print(f'  "{e["from"]}" -> "{e["to"]}"{label};')
+        print("}")
+        return 0
+    print(root_name + (f"@{root_ver}" if root_ver else ""))
+    printed = set()
+
+    def tree(deps, prefix, path):
+        items = sorted((deps or {}).items())
+        for i, (dep, spec) in enumerate(items):
+            last = i == len(items) - 1
+            _src, constraint, _br = _parse_spec(str(spec))
+            ver = version_of(dep)
+            label = dep + (f"@{ver}" if ver else " (not installed)")
+            if constraint:
+                label += f" [{constraint}]"
+            note = ""
+            if dep in path:
+                note = " (cycle)"
+            elif dep in printed:
+                note = " (*)"
+            print(prefix + ("└── " if last else "├── ") + label + note)
+            if note:
+                continue
+            printed.add(dep)
+            sub = _pkg_manifest_of(_pkg_dir() / dep).get("dependencies", {})
+            tree(sub, prefix + ("    " if last else "│   "), path + [dep])
+
+    tree(manifest.get("dependencies", {}), "", [root_name])
+    if printed:
+        print("(*) upar dikhaya gaya hai")
+    return 0
+
+
 def run_tests(path: str, json_out: bool = False) -> int:
     """kshana test [file|dir]: discover *_test.ksh / test_*.ksh files,
     run each $test_*() function in isolation (try/catch per test, assert
@@ -11014,9 +11302,11 @@ def main(argv=None) -> int:
                             ("install", "package install karo (user/repo[@^1.2.0][#branch])"),
                             ("update", "installed packages update karo"),
                             ("list", "installed packages dikhao"),
-                            ("remove", "package hatao")]:
+                            ("remove", "package hatao"),
+                            ("publish", "package registry mein publish karo"),
+                            ("graph", "dependency graph dikhao")]:
         p = sub.add_parser(name, help=help_text)
-        p.add_argument("file", nargs="?" if name in ("repl", "list", "install", "update", "lsp", "test") else None,
+        p.add_argument("file", nargs="?" if name in ("repl", "list", "install", "update", "lsp", "test", "publish", "graph") else None,
                        help=".ksh source file / package spec")
         p.add_argument("--json-errors", action="store_true", default=argparse.SUPPRESS,
                        help="errors JSON mein do")
@@ -11077,6 +11367,20 @@ def main(argv=None) -> int:
         if name == "update":
             p.add_argument("--index", default=None,
                            help="registry index file (kshana-index.json)")
+        if name == "publish":
+            p.add_argument("--registry", default=None,
+                           help="registry dir ya git URL")
+            p.add_argument("--source", default=None,
+                           help="package git source (default: origin)")
+            p.add_argument("--dry-run", action="store_true",
+                           help="entry JSON dikhao, likho mat")
+            p.add_argument("--push", action="store_true",
+                           help="local registry repo ko push bhi karo")
+        if name == "graph":
+            p.add_argument("--json", action="store_true",
+                           help="JSON graph")
+            p.add_argument("--dot", action="store_true",
+                           help="Graphviz DOT graph")
 
     # `run file.ksh -- a b`: everything after -- goes to the program
     # (args() builtin); compiler flags stay before it.
@@ -11121,6 +11425,15 @@ def main(argv=None) -> int:
         return pkg_update(args.file, index_path=getattr(args, "index", None))
     if args.command == "remove":
         return pkg_remove(args.file)
+    if args.command == "publish":
+        return pkg_publish(registry=getattr(args, "registry", None),
+                           dry_run=getattr(args, "dry_run", False),
+                           source=getattr(args, "source", None),
+                           push=getattr(args, "push", False))
+    if args.command == "graph":
+        fmt = "json" if getattr(args, "json", False) else \
+            "dot" if getattr(args, "dot", False) else "tree"
+        return pkg_graph(fmt)
     source_path = Path(args.file)
     if not source_path.is_file():
         _emit_error(KshanaError(f"file nahi mili: {source_path}",

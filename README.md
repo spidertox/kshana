@@ -132,6 +132,28 @@ Legacy keyword syntax (Hinglish, English, and Unicode aliases) still
 compiles for backward compatibility, but it is non-canonical; `kshana fmt`
 rewrites any alias form into the canonical symbol form.
 
+## What's new in v7.2.0
+
+Performance + platform. Maps now carry an open-addressing hash index
+in both codegens (insertion/iteration order unchanged) and the
+analyzer's inference/warnings use hash lookups instead of linear
+scans and repeated subtree walks: self-hosted `check self/cli.ksh`
+0.52s -> 0.31s, `emit-c` 1.15s -> 0.74s (medians). The HTTP router
+gains keep-alive with pipelining, TLS serving (`krservetls`), a body
+cap and CRLF-safe response headers; the ORM gains typed columns
+(`kormtable2` with int/float/bool/text/blob + NOT NULL/UNIQUE,
+validated on insert/update); YAML gains anchors/aliases/merge keys/
+flow/block scalars, TOML gains `[[array-of-tables]]`/inline tables/
+multiline strings, XML gains namespace resolution. Packages: hosted
+git-based registry format (`docs/REGISTRY.md`), `kshana publish`,
+and `kshana graph` (tree/DOT/JSON). Agent token suite
+(`bench/token_suite.py`): 20 validated programs vs Python,
+approx-BPE estimate 0.79x total, median 0.78x — an estimate with
+stated assumptions, not a tiktoken measurement. Security re-audit
+of the new router/ORM/TLS/SQLite/XML/YAML surface with injection
+tests. Both compilers, fixpoint intact.
+Full notes: `docs/releases/v7.2.0.md`.
+
 ## What's new in v7.1.0
 
 Stdlib expansion (pure KSHANA, importable): bigint division/mod/gcd/
@@ -708,17 +730,18 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 ```
 
 Every test program is compiled to a native binary and verified against its
-expected output. Latest run (v7.1.0): **8/8 legacy, 44/44 canonical,
+expected output. Latest run (v7.2.0): **8/8 legacy, 45/45 canonical,
 52/52 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
 50/50 v6.3 LSP/debugger/platform (both compilers; mingw cross-compile
 skipped, no toolchain), 70/70 v6.4 fuzz-regression/security/memory
 (both compilers), 44/44 v6.6, 41/41 v6.7, 42/42 v6.8, 44/44 v6.9,
-18/18 v7.0, 12/12 v7.1 stdlib/router/ORM (both compilers, incl. a
-real socket-server run), lexer 112/112, expr 23/23, AST 112/112,
+18/18 v7.0, 12/12 v7.1, 12/12 v7.2 hash-maps/router-TLS/typed-ORM/
+config-subsets/registry/security (both compilers, incl. real
+socket + TLS runs), lexer 114/114, expr 23/23, AST 114/114,
 fixpoint identical (Python/stage1/stage2 emit byte-identical C,
-24,096 lines), 164/164 under the self-compiler with emit-c
-byte-identical 107/107, playground 47/47 under node, fuzz 50,000
-Python + 3,000x3 self cases 0 bugs, version check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through
+24,997 lines), 167/167 under the self-compiler with emit-c
+byte-identical 109/109, playground 47/47 under node, version check
+clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through
 the Python compiler, 2,400 through the self-hosted compiler under
 ASan/UBSan, zero crashes/hangs; v6.6.0 smoke re-run 3,000 + 200x3,
 zero bugs. fib(35) is ~73ms on the development machine with the

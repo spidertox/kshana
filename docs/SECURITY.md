@@ -65,6 +65,32 @@ already impossible and is regression-tested. Fixed in v6.4.0:
   as most compiler caches. Use `KSHANA_CACHE_DIR` or `--no-cache` on
   shared machines.
 
+## v7.2 re-audit (router / ORM / TLS / SQLite / XML / YAML)
+
+New-surface audit with injection tests (`tests-symbol/
+run_v72_tests.py`, both compilers):
+
+- Router: response-splitting via `krredirect`/content-type CRLF is
+  stripped; duplicate differing `Content-Length` (request smuggling)
+  -> 400; body over `kr_maxbody` (1 MiB default) -> 413; bad
+  content-length/request line -> 400; header block capped at 64 KiB;
+  keep-alive capped at 100 requests/connection. Handler exceptions
+  still become 500, not a dead server. TLS serving uses the same
+  dispatch; `tlsconnect` verify-by-default unchanged.
+- ORM/SQLite: values are always `?`-bound (injection payloads are
+  stored as text / match nothing); table/column identifiers are
+  charset-validated including `kormtable2` specs; operators are
+  whitelisted; typed columns reject non-numeric int/float values
+  before binding. Column types come from a fixed whitelist.
+- XML: DOCTYPE internal subsets are skipped and declared entities
+  are never expanded (unknown entity throws — no billion-laughs /
+  XXE); nesting capped at 256.
+- YAML: alias expansion capped at 10,000 copied entries and flow
+  nesting at 64 (anchor-bomb guard); tags rejected.
+- Registry: publish validates name/semver/entry, rejects unsafe
+  source/registry git URLs (`ext::` etc.), and refuses re-publishing
+  a version with a different commit.
+
 ## Verification
 `tests-symbol/run_v64_tests.py` (70 checks, both compilers),
 `tests-symbol/fuzz_compiler.py` (seeded mutation fuzzing; 20,000

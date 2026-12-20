@@ -8,7 +8,7 @@ overflow-x:auto} pre code{background:none;color:inherit;padding:0}
 table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
 nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
 h1,h2,h3{color:#16213e}
-</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>KSHANA examples gallery</h1>
+</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>KSHANA examples gallery</h1>
 <h2>agent.ksh</h2>
 <pre><code>$fib(n){?n&lt;2{^n}^fib(n-1)+fib(n-2)}!fib(20)
 </code></pre>
@@ -342,6 +342,28 @@ db:=sqlopen(&quot;:memory:&quot;)
 kormtable(db,&quot;users&quot;,[&quot;name&quot;,&quot;age&quot;])
 id:=korminsert(db,&quot;users&quot;,{&quot;name&quot;:&quot;kr&quot;,&quot;age&quot;:&quot;20&quot;})
 !&quot;orm:&quot;,id,kormfind(db,&quot;users&quot;,id),kormcount(db,&quot;users&quot;)
+</code></pre>
+<h2>v72.ksh</h2>
+<p>v7.2 demo: hash maps, YAML anchors/flow/block scalars, TOML</p>
+<pre><code># v7.2 demo: hash maps, YAML anchors/flow/block scalars, TOML
+# [[tables]]/inline tables, XML namespaces, ORM typed columns.
+# Router keep-alive/TLS: examples/router.ksh + stdlib/kweb.ksh header.
+# Registry publish/graph: docs/REGISTRY.md.
+&amp;&quot;../stdlib/kconf.ksh&quot;
+&amp;&quot;../stdlib/kxml.ksh&quot;
+&amp;&quot;../stdlib/korm.ksh&quot;
+m:mi:={}
+@i:0..9999{m[&quot;k&quot;+ts(i)]=i}
+!m[&quot;k9999&quot;],|mkeys(m)|
+!kyaml(&quot;def: &amp;d\n  x: 1\none:\n  &lt;&lt;: *d\n  y: 2\nflow: {a: [1, 2]}\n&quot;)
+!ktoml(&quot;[[users]]\nname=\&quot;a\&quot;\n[[users]]\nname=\&quot;b\&quot;\npoint={x=1,y=2}\n&quot;)
+x:=kxparse(&quot;&lt;r xmlns:p=\&quot;urn:p\&quot;&gt;&lt;p:item&gt;a&lt;/p:item&gt;&lt;item&gt;b&lt;/item&gt;&lt;/r&gt;&quot;)
+!|kxfindallns(x,&quot;urn:p&quot;,&quot;item&quot;)|,kxfindlocal(x,&quot;item&quot;)[1].text
+db:=sqlopen(&quot;:memory:&quot;)
+kormtable2(db,&quot;users&quot;,{&quot;name&quot;:&quot;text!&quot;,&quot;age&quot;:&quot;int&quot;,&quot;score&quot;:&quot;float&quot;})
+id:=korminsert(db,&quot;users&quot;,{&quot;name&quot;:&quot;kr&quot;,&quot;age&quot;:&quot;20&quot;,&quot;score&quot;:&quot;9.5&quot;})
+row:=kormfind(db,&quot;users&quot;,id)
+!row,kormgeti(row,&quot;age&quot;)+1
 </code></pre>
 <h2>webserver.ksh</h2>
 <p>KSHANA v6.7 web server: asal TCP socket par HTTP/1.1 jawab.</p>

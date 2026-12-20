@@ -5,7 +5,7 @@
 &"analyze.ksh"
 &"codegen.ksh"
 &"fmtlib.ksh"
-VERSION:s:="7.1.0"
+VERSION:s:="7.2.0"
 clifile:s:=""
 jsonerr:b:=false
 $classify(msg:s):as{
@@ -687,16 +687,43 @@ name:=parts[|parts|-1]
 }
 $metajson(name:s):s{^readjson(pkgdir()+"/"+name+"/.kshana-meta.json")}
 $manifestof(dest:s):s{^readjson(dest+"/kshana.json")}
+# hosted registry index (v7.2, docs/REGISTRY.md): local file, local
+# registry dir (index.json inside), http(s) URL, or git URL (cloned/
+# pulled into ~/.kshana/registry/<sha256[:16]>)
+$fetchindex(spec:s):s{
+?spec==""{^""}
+?(pre(spec,"http://")||pre(spec,"https://"))&&!suf(spec,".git"){
+t:=hget(spec)
+?fe()!=""{^""}
+^t
+}
+?suf(spec,".git")||pre(spec,"git@"){
+?!validgiturl(spec){^""}
+cache:=home()+"/.kshana/registry/"+sha256(spec)[:16]
+?isd(cache+"/.git"){
+shc("git -C "+shquote(cache)+" pull -q --ff-only 2>/dev/null")
+}:{
+mkd(home()+"/.kshana/registry")
+rc:=shc("git clone -q --depth 1 -- "+shquote(spec)+" "+shquote(cache)+" 2>/dev/null")
+?rc!=0{^""}
+}
+^readjson(cache+"/index.json")
+}
+t:=readjson(spec)
+?t!=""{^t}
+^readjson(spec+"/index.json")
+}
 $loadindex(indexpath:s){
 *idxjson
 idxjson=""
 cands:as:=[]
 ?indexpath!=""{cands<<indexpath}
 ?env("KSHANA_INDEX")!=""{cands<<env("KSHANA_INDEX")}
+?env("KSHANA_REGISTRY")!=""{cands<<env("KSHANA_REGISTRY")}
 cands<<cwd()+"/kshana-index.json"
 cands<<home()+"/.kshana/index.json"
 @c:cands{
-t:=readjson(c)
+t:=fetchindex(c)
 ?t!=""{
 sub:=jsub(t,"packages")
 ?sub!=""{idxjson=sub}:{idxjson=t}
@@ -1324,6 +1351,251 @@ fw(cwd()+"/kshana.lock",outv)
 !"removed "+name
 ^0
 }
+# ---- v7.2 publish + dependency graph -------------------------------
+$pkgpublish(registry:s,dryrun:b,source:s,push:b):i{
+manifest:=readjson(cwd()+"/kshana.json")
+?manifest==""{
+err("error: ./kshana.json nahi mila (package dir se chalao)")
+^1
+}
+name:=jstr(manifest,"name")
+version:=jstr(manifest,"version")
+?!validpkgname(name){
+err("error: kshana.json name invalid hai: '"+name+"'")
+^1
+}
+?|svparts(version)|==0{
+err("error: kshana.json version semver nahi hai: '"+version+"'")
+^1
+}
+entry:=jstr(manifest,"entry")
+cands:as:=[name+".ksh","main.ksh","lib.ksh","index.ksh"]
+?entry!=""{cands=[entry]}
+found:=false
+@c:cands{?fx(cwd()+"/"+c){found:=true}}
+?!found{
+err("error: entry file nahi mili ("+jn(cands,", ")+")")
+^1
+}
+?source==""{source:=gitout("git remote get-url origin 2>/dev/null")}
+?source==""{
+err("error: source maloom nahi (git remote origin set karo ya --source do)")
+^1
+}
+?!validgiturl(source){
+err("error: unsafe git url: "+source)
+^1
+}
+commit:=gitout("git rev-parse HEAD 2>/dev/null")
+ref:="v"+version
+desc:=jstr(manifest,"description")
+?dryrun{
+outv:="{\n  \""+jesc(name)+"\": {\n"
+?desc!=""{outv+="    \"description\": \""+jesc(desc)+"\",\n"}
+outv+="    \"source\": \""+jesc(source)+"\",\n"
+outv+="    \"versions\": {\""+jesc(version)+"\": {\"commit\": \""+jesc(commit)+"\", \"ref\": \""+jesc(ref)+"\"}}\n  }\n}"
+!outv
+^0
+}
+?registry==""{registry:=env("KSHANA_REGISTRY")}
+?registry==""{
+err("error: registry do (--registry <dir|git-url> ya $KSHANA_REGISTRY)")
+^1
+}
+regdir:=registry
+tmp:=""
+?suf(registry,".git")||pre(registry,"git@"){
+?!validgiturl(registry){
+err("error: unsafe git url: "+registry)
+^1
+}
+tmp:=tmpdir()+"/kshana-registry-"+ts(pid())
+mkd(tmp)
+rc:=shc("git clone -q -- "+shquote(registry)+" "+shquote(tmp+"/reg")+" 2>/dev/null")
+?rc!=0{
+err("error: registry clone fail hua")
+sys("rm -rf "+shquote(tmp))
+^1
+}
+regdir:=tmp+"/reg"
+}:{
+mkd(regdir)
+}
+index:=readjson(regdir+"/index.json")
+pkgs:=jsub(index,"packages")
+?pkgs==""{pkgs="{}"}
+existing:=jsub(pkgs,name)
+versraw:=jsub(existing,"versions")
+vernames:as:=[]
+verinfo:ms:={}
+?pre(versraw,"{"){
+@v:jtopkeys(versraw){
+vernames<<v
+verinfo[v]:=jsub(versraw,v)
+}
+}:?pre(versraw,"["){
+@v2:jarr(existing,"versions"){
+vernames<<v2
+verinfo[v2]="{\"ref\": \"v"+jesc(v2)+"\"}"
+}
+}
+?mhas(verinfo,version){
+oldcommit:=jstr(verinfo[version],"commit")
+?oldcommit!=""&&oldcommit!=commit{
+err("error: "+name+"@"+version+" pehle se published hai (alag commit); version badhao")
+?tmp!=""{sys("rm -rf "+shquote(tmp))}
+^1
+}
+}:{vernames<<version}
+verinfo[version]="{\"commit\": \""+jesc(commit)+"\", \"ref\": \""+jesc(ref)+"\"}"
+sort(vernames)
+entryjson:="{"
+?desc!=""{entryjson+="\"description\": \""+jesc(desc)+"\", "}
+entryjson+="\"source\": \""+jesc(source)+"\", \"versions\": {"
+@vi:0..|vernames|-1{
+?vi>0{entryjson+=", "}
+entryjson+="\""+jesc(vernames[vi])+"\": "+verinfo[vernames[vi]]
+}
+entryjson+="}}"
+names:as:=[]
+@n:jtopkeys(pkgs){?n!=name{names<<n}}
+names<<name
+sort(names)
+outidx:="{\n  \"packages\": {"
+@ni:0..|names|-1{
+?ni>0{outidx+=","}
+outidx+="\n    \""+jesc(names[ni])+"\": "
+?names[ni]==name{outidx+=entryjson}:{outidx+=jsub(pkgs,names[ni])}
+}
+outidx+="\n  },\n  \"version\": 1\n}\n"
+fw(regdir+"/index.json",outidx)
+?isd(regdir+"/.git"){
+shc("git -C "+shquote(regdir)+" add index.json")
+rc2:=shc("git -C "+shquote(regdir)+" commit -q -m "+shquote("publish "+name+"@"+version)+" 2>/dev/null")
+?rc2!=0{
+st:=gitout("git -C "+shquote(regdir)+" status --porcelain")
+?st!=""{
+err("error: registry commit fail hua (git identity set hai?)")
+?tmp!=""{sys("rm -rf "+shquote(tmp))}
+^1
+}
+}
+?tmp!=""||push{
+rc3:=shc("git -C "+shquote(regdir)+" push -q 2>/dev/null")
+?rc3!=0{
+err("error: registry push fail hua")
+?tmp!=""{sys("rm -rf "+shquote(tmp))}
+^1
+}
+}
+}
+?tmp!=""{sys("rm -rf "+shquote(tmp))}
+short:=commit
+?|short|>12{short:=short[:12]}
+?short==""{short:="-"}
+!"published "+name+"@"+version+" -> "+registry+" (ref "+ref+", commit "+short+")"
+^0
+}
+grfrom:as:=[]
+grto:as:=[]
+grconstraint:as:=[]
+grseen:as:=[]
+grprinted:as:=[]
+$grversion(name:s):s{
+lock:=jsub(readjson(cwd()+"/kshana.lock"),"packages")
+?lock!=""&&jsub(lock,name)!=""{^jstr(jsub(lock,name),"version")}
+v:=jstr(metajson(name),"version")
+?v==""{v:=jstr(manifestof(pkgdir()+"/"+name),"version")}
+^v
+}
+$grwalk(name:s,deps:s,path:as){
+*grfrom,grto,grconstraint,grseen
+?deps==""{^}
+dnames:=jtopkeys(deps)
+sort(dnames)
+@dep:dnames{
+parsespec(jstr(deps,dep))
+grfrom<<name
+grto<<dep
+grconstraint<<psconstraint
+?idx(path,dep)>=0||idx(grseen,dep)>=0{~~}
+grseen<<dep
+sub:=jsub(manifestof(pkgdir()+"/"+dep),"dependencies")
+grwalk(dep,sub,path+[dep])
+}
+}
+$grtree(deps:s,prefix:s,path:as){
+*grprinted
+?deps==""{^}
+dnames:=jtopkeys(deps)
+sort(dnames)
+@i:0..|dnames|-1{
+dep:=dnames[i]
+last:=i==|dnames|-1
+parsespec(jstr(deps,dep))
+ver:=grversion(dep)
+label:=dep
+?ver!=""{label+="@" + ver}:{label+=" (not installed)"}
+?psconstraint!=""{label+=" ["+psconstraint+"]"}
+note:=""
+?idx(path,dep)>=0{note:=" (cycle)"}:?idx(grprinted,dep)>=0{note:=" (*)"}
+branch:="├── "
+?last{branch:="└── "}
+!prefix+branch+label+note
+?note!=""{~~}
+grprinted<<dep
+sub:=jsub(manifestof(pkgdir()+"/"+dep),"dependencies")
+ext:="│   "
+?last{ext:="    "}
+grtree(sub,prefix+ext,path+[dep])
+}
+}
+$pkggraph(fmt:s):i{
+*grfrom,grto,grconstraint,grseen,grprinted
+grfrom=[];grto=[];grconstraint=[];grseen=[];grprinted=[]
+manifest:=readjson(cwd()+"/kshana.json")
+rootname:=jstr(manifest,"name")
+?rootname==""{rootname:="(root)"}
+rootver:=jstr(manifest,"version")
+deps:=jsub(manifest,"dependencies")
+?fmt=="json"{
+grwalk(rootname,deps,[rootname])
+nodes:as:=[]
+@n:grto{?idx(nodes,n)<0{nodes<<n}}
+sort(nodes)
+outv:="{\n  \"edges\": ["
+@e:0..|grfrom|-1{
+?e>0{outv+=","}
+outv+="\n    {\"constraint\": \""+jesc(grconstraint[e])+"\", \"from\": \""+jesc(grfrom[e])+"\", \"to\": \""+jesc(grto[e])+"\"}"
+}
+?|grfrom|>0{outv+="\n  "}
+outv+="],\n  \"nodes\": ["
+@ni:0..|nodes|-1{
+?ni>0{outv+=","}
+outv+="\n    {\"name\": \""+jesc(nodes[ni])+"\", \"version\": \""+jesc(grversion(nodes[ni]))+"\"}"
+}
+?|nodes|>0{outv+="\n  "}
+outv+="],\n  \"root\": {\"name\": \""+jesc(rootname)+"\", \"version\": \""+jesc(rootver)+"\"}\n}"
+!outv
+^0
+}
+?fmt=="dot"{
+grwalk(rootname,deps,[rootname])
+!"digraph kshana {"
+!"  \""+rootname+"\" [shape=box];"
+@e:0..|grfrom|-1{
+line:="  \""+grfrom[e]+"\" -> \""+grto[e]+"\""
+?grconstraint[e]!=""{line+=" [label=\""+grconstraint[e]+"\"]"}
+!line+";"
+}
+!"}"
+^0
+}
+?rootver!=""{!rootname+"@"+rootver}:{!rootname}
+grtree(deps,"",[rootname])
+?|grprinted|>0{!"(*) upar dikhaya gaya hai"}
+^0
+}
 # ---- v6.3 LSP server: `kshana lsp` (stdio JSON-RPC) -----------------------
 # Diagnostics from the real parser+analyzer (imports expanded), hover
 # (builtin docs + document symbols), completion (builtins/keywords/types/
@@ -1920,6 +2192,7 @@ a:=a[0:cut]
 cmd:="";file:="";output:="";cc:=""
 keepc:b:=false;nocache:b:=false;jsonout:b:=false;canonical:b:=false;strict:b:=false;writefmt:b:=false
 strictcanon:b:=false;debug:b:=false;fast:b:=false;prof:b:=false;coverage:b:=false;chkof:b:=false;release:b:=false;force:b:=false;locked:b:=false;savepkg:b:=false;indexpath:s:=""
+registry:s:="";pkgsource:s:="";dryrun:b:=false;pushreg:b:=false;dotgraph:b:=false
 breaks:as:=[];dbginteractive:b:=false
 k:=0
 ~k<|a|{
@@ -1941,6 +2214,11 @@ x:=a[k]
 "--locked"{locked:=true}
 "--save"{savepkg:=true}
 "--index"{k+=1;?k<|a|{indexpath:=a[k]}}
+"--registry"{k+=1;?k<|a|{registry:=a[k]}}
+"--source"{k+=1;?k<|a|{pkgsource:=a[k]}}
+"--dry-run"{dryrun:=true}
+"--push"{pushreg:=true}
+"--dot"{dotgraph:=true}
 "--json"{jsonout:=true;jsonerr:=true}
 "--keep-c"{keepc:=true}
 "--no-cache"{nocache:=true}
@@ -1958,7 +2236,7 @@ x:=a[k]
 k+=1
 }
 ?cmd==""||cmd=="help"{
-err("usage: kshana [--json-errors] [--canonical] [--strict] [--strict-canonical] [--debug] [--fast] [--prof] [--coverage] [--check-overflow] [--release] [--break <line|fn>] <build|run|debug|check|emit-c|fmt|repl|lsp|test|prof|install|update|list|remove> [file.ksh] [options]")
+err("usage: kshana [--json-errors] [--canonical] [--strict] [--strict-canonical] [--debug] [--fast] [--prof] [--coverage] [--check-overflow] [--release] [--break <line|fn>] <build|run|debug|check|emit-c|fmt|repl|lsp|test|prof|install|update|list|remove|publish|graph> [file.ksh] [options]")
 err("KSHANA -- a programming language designed exclusively for AI coding agents")
 ?cmd=="help"{^0}
 ^2
@@ -1982,6 +2260,14 @@ err("KSHANA -- a programming language designed exclusively for AI coding agents"
 ?cmd=="remove"{
 ?file==""{err("usage: kshana remove <name>");^2}
 ^pkgremove(file)
+}
+?cmd=="publish"{
+^pkgpublish(registry,dryrun,pkgsource,pushreg)
+}
+?cmd=="graph"{
+fmt:="tree"
+?jsonout{fmt:="json"}:?dotgraph{fmt:="dot"}
+^pkggraph(fmt)
 }
 ?file==""{err("usage: kshana "+cmd+" file.ksh");^2}
 clifile:=file

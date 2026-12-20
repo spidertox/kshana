@@ -1,6 +1,6 @@
 # KSHANA Cheatsheet (one page)
 
-Canonical syntax, v7.1.0 — for AI agents generating KSHANA.
+Canonical syntax, v7.2.0 — for AI agents generating KSHANA.
 Symbols in depth: [SYMBOLS.md](SYMBOLS.md) · Learn it: [TUTORIAL.md](TUTORIAL.md) ·
 Full spec: `SPEC.md` in the repo (github.com/spidertox/kshana).
 
@@ -186,15 +186,22 @@ kdround/kdcmp/kdfmt/kdmoney(a,cur)` Indian grouping, half-up);
 `kdate` date/time (`ktparse/ktformat(epoch,off)/ktparts/ktadd/
 ktdiff/ktdiffdays/ktfmt`, fixed tz offset minutes, no DST);
 `kcsv` (`kcsvparse/kcsvwrite/kcsvmaps`), `kxml` (`kxparse` -> `KXml`
-tree, `kxfind/kxattr/kxtext/kxstringify`), `kconf` (`ktoml/kyaml`
-subset -> flat dotted-key `ms`); `kweb` HTTP router
-(`krget/krpost/krroute(pattern,handler)`, `:param`/`*` patterns,
-`KHandler`/`KBefore`/`KAfter` interface middleware, `krserve(port,
+tree, `kxfind/kxattr/kxtext/kxstringify`, v7.2 namespaces
+`kxprefix/kxlname/kxns/kxfindlocal/kxfindallns`), `kconf`
+(`ktoml/kyaml` subset -> flat dotted-key `ms`; v7.2 YAML
+anchors/aliases/`<<` merge/flow/block scalars, TOML
+`[[array-of-tables]]`/inline tables/multiline strings); `kweb` HTTP
+router (`krget/krpost/krroute(pattern,handler)`, `:param`/`*`
+patterns, `KHandler`/`KBefore`/`KAfter` interface middleware,
+`krserve(port,maxreq)` keep-alive, `krservetls(port,cert,key,
 maxreq)`, `krhandle(...)` pure dispatch, `krtext/krjson/krresp`);
 `korm` query builder + ORM-lite (`kqselect/kqwhere/kqorder/kqlimit/
 kqrun`, `kormtable/korminsert/kormfind/kormall/kormupdate/
-kormdelete/kormcount`; values `?`-bound, identifiers validated).
-Demo: `examples/v71.ksh`, server: `examples/router.ksh`.
+kormdelete/kormcount`, v7.2 typed `kormtable2/kormtypes/kormgeti/
+kormgetf/kormgetb`; values `?`-bound, identifiers validated).
+Packages: `kshana publish` + `kshana graph [--dot|--json]`, hosted
+git registry (`docs/REGISTRY.md`).
+Demo: `examples/v72.ksh`, server: `examples/router.ksh`.
 Details: `docs/RUNTIME-KSHANA.md`.
 
 ## Errors (stable codes, `--json-errors` for repair loops)
@@ -212,7 +219,7 @@ catchable with `??{ }:{ }` and always carry a `"stack"` in JSON.
 Warnings: `W201` unused var · `W202` unused function · `W203` missing return ·
 `W204` unreachable · `W205` shadows global.
 
-## Honest limitations (v7.1.0)
+## Honest limitations (v7.2.0)
 
 No classes/class inheritance (embedding + interfaces instead) or
 lambdas. Sockets are TCP/text only (POSIX; Windows stubs return -1 +
@@ -233,11 +240,11 @@ text. Multi-error reporting caps at 20 errors; parse/collect-phase
 errors are still single, and the two compilers may report different
 counts (first error identical). v7.1 stdlib limits: date/time is
 fixed-offset only (no tz database/DST); TOML/YAML are subsets (no
-multiline strings, anchors, flow maps — see `stdlib/kconf.ksh`
-header); XML has no namespaces/DTD validation and its parser is not
-reentrant; the router is HTTP/1.1 one-request-per-connection,
-Content-Length bodies only, no TLS; ORM columns are TEXT (plus
-integer id) and tab/newline in values cannot round-trip. Coverage is
+YAML tags/complex keys/multi-doc, see `stdlib/kconf.ksh` header);
+XML has no DTD validation (declared entities are not expanded) and
+its parser is not reentrant; the router is single-threaded,
+Content-Length bodies only (no chunked), keep-alive capped at 100
+requests/connection; ORM tab/newline in values cannot round-trip. Coverage is
 statement-line, not branch; profiling is inclusive time (recursion
 accumulates, `exit()` may omit main total). Interface signature match
 is exact types; no conversion between different interfaces. Maps have

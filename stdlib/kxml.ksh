@@ -1,9 +1,14 @@
-# kxml.ksh — XML parse/serialize in pure KSHANA (v7.1.0).
+# kxml.ksh — XML parse/serialize in pure KSHANA (v7.2.0).
 # Import:  &"stdlib/kxml.ksh"          (path relative to your file)
 # Subset: elements, attributes ('"' or '\''), text, self-closing tags,
 # comments <!-- -->, processing instructions <?..?>, CDATA, the five
-# predefined entities + numeric &#65; / &#x41;. No namespaces/DTD
-# validation (names with ':' are kept as-is). Malformed input throws
+# predefined entities + numeric &#65; / &#x41;. Namespaces: prefix
+# kept in name (p:tag), xmlns/xmlns:p stay in attrs; kxprefix/
+# kxlname/kxns/kxfindlocal/kxfindalllocal resolve them (kxns looks at
+# the node's own xmlns declarations; use kxfindallns(root,uri,local)
+# for inherited scope). DOCTYPE with internal subset is skipped,
+# entities declared there are NOT expanded (unknown entity throws --
+# billion-laughs safe), nesting capped at 256. Malformed input throws
 # (catchable ??{ }:{ }); kxvalid() probes without throwing.
 # The parser uses a global cursor (like kjson): not reentrant /
 # not thread-safe for concurrent parses.
@@ -21,6 +26,7 @@
 %KXml{name:s,text:s,attrs:ms,kids:aKXml}
 kx_src:s:=""
 kx_pos:i:=0
+kx_depth:i:=0
 
 $kxerr(msg:s):s{thr("kxml: "+msg+" at "+ts(kx_pos));^""}
 $kxskipws():v{
@@ -111,7 +117,13 @@ kx_pos:=end+2
 }
 ?kxstarts("<!"){
 end:=kx_pos+2
-~end<|kx_src|&&kx_src[end]!=">"{end+=1}
+brackets:=0
+~end<|kx_src|{
+?kx_src[end]=="["{brackets+=1}
+?kx_src[end]=="]"{brackets-=1}
+?kx_src[end]==">"&&brackets<=0{!!}
+end+=1
+}
 kx_pos:=end+1
 ^true
 }
@@ -119,6 +131,9 @@ kx_pos:=end+1
 }
 $kxelement():KXml{
 *kx_pos
+*kx_depth
+kx_depth+=1
+?kx_depth>256{kxerr("nesting too deep (256)")}
 ?kx_pos>=|kx_src| || kx_src[kx_pos]!="<"{kxerr("expected '<'")}
 kx_pos+=1
 name:=kxname()
@@ -129,6 +144,7 @@ text:=""
 kxskipws()
 ?kxstarts("/>"){
 kx_pos+=2
+kx_depth-=1
 ^KXml{name,tr(text),attrs,kids}
 }
 ?kx_pos<|kx_src|&&kx_src[kx_pos]==">"{
@@ -164,6 +180,7 @@ kxskipws()
 ?kx_pos>=|kx_src| || kx_src[kx_pos]!=">"{kxerr("bad close tag")}
 kx_pos+=1
 ?cname!=name{kxerr("mismatched close </"+cname+"> for <"+name+">")}
+kx_depth-=1
 ^KXml{name,tr(text),attrs,kids}
 }
 ?kxstarts("<![CDATA["){
@@ -188,6 +205,8 @@ $kxparse(s:s):KXml{
 *kx_pos
 kx_src:=s
 kx_pos:=0
+*kx_depth
+kx_depth:=0
 kxskipws()
 ~kxskipmisc(){kxskipws()}
 root:=kxelement()
@@ -231,4 +250,65 @@ out+=t
 }
 }
 ^out
+}
+
+# --- namespaces -------------------------------------------------------
+$kxprefix(n:KXml):s{
+colon:=0
+~colon<|n.name|&&n.name[colon]!=":"{colon+=1}
+?colon<|n.name|{^n.name[:colon]}
+^""
+}
+$kxlname(n:KXml):s{
+colon:=0
+~colon<|n.name|&&n.name[colon]!=":"{colon+=1}
+?colon<|n.name|{^n.name[colon+1:]}
+^n.name
+}
+# namespace URI from the node's own xmlns declarations ("" if none)
+$kxns(n:KXml):s{
+p:=kxprefix(n)
+?p==""{^mget(n.attrs,"xmlns","")}
+^mget(n.attrs,"xmlns:"+p,"")
+}
+$kxfindlocal(n:KXml,local:s):aKXml{
+out:aKXml:=[]
+@kid:n.kids{?kxlname(kid)==local{out<<kid}}
+^out
+}
+$kxfindalllocal(n:KXml,local:s):aKXml{
+out:aKXml:=[]
+@kid:n.kids{
+?kxlname(kid)==local{out<<kid}
+@deep:kxfindalllocal(kid,local){out<<deep}
+}
+^out
+}
+# descendants (incl. root) in namespace uri with local name,
+# tracking inherited xmlns scope
+$kxfindallns(n:KXml,uri:s,local:s):aKXml{
+scope:ms:={}
+out:aKXml:=[]
+kxns_walk(n,scope,uri,local,out)
+^out
+}
+$kxns_walk(n:KXml,scope:ms,uri:s,local:s,out:aKXml){
+saved:ms:={}
+had:mi:={}
+@k:n.attrs{
+?k=="xmlns"||pre(k,"xmlns:"){
+?mhas(scope,k){had[k]:=1;saved[k]:=scope[k]}
+scope[k]:=n.attrs[k]
+}
+}
+p:=kxprefix(n)
+ns:=""
+?p==""{ns:=mget(scope,"xmlns","")}:{ns:=mget(scope,"xmlns:"+p,"")}
+?ns==uri&&kxlname(n)==local{out<<n}
+@kid:n.kids{kxns_walk(kid,scope,uri,local,out)}
+@k:n.attrs{
+?k=="xmlns"||pre(k,"xmlns:"){
+?mhas(had,k){scope[k]:=saved[k]}:{mdel(scope,k)}
+}
+}
 }

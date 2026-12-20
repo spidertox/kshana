@@ -8,7 +8,7 @@ overflow-x:auto} pre code{background:none;color:inherit;padding:0}
 table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
 nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
 h1,h2,h3{color:#16213e}
-</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Security model &amp; v6.4.0 audit</h1>
+</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Security model &amp; v6.4.0 audit</h1>
 <p>KSHANA is designed for AI coding agents, so the trust boundary matters:</p>
 <p>a <code>.ksh</code> program is <strong>code</strong>, not data. Running an untrusted program is</p>
 <p>running untrusted code — <code>sh()</code>/<code>sys()</code> (shell), <code>fr()</code>/<code>fw()</code> (files)</p>
@@ -89,6 +89,39 @@ h1,h2,h3{color:#16213e}
 <p>  hostile local user who can write your temp dir can poison it, same</p>
 <p>  as most compiler caches. Use <code>KSHANA_CACHE_DIR</code> or <code>--no-cache</code> on</p>
 <p>  shared machines.</p>
+<h2>v7.2 re-audit (router / ORM / TLS / SQLite / XML / YAML)</h2>
+<p>New-surface audit with injection tests (`tests-symbol/</p>
+<p>run_v72_tests.py`, both compilers):</p>
+<ul>
+<li>Router: response-splitting via <code>krredirect</code>/content-type CRLF is</li>
+</ul>
+<p>  stripped; duplicate differing <code>Content-Length</code> (request smuggling)</p>
+<p>  -&gt; 400; body over <code>kr_maxbody</code> (1 MiB default) -&gt; 413; bad</p>
+<p>  content-length/request line -&gt; 400; header block capped at 64 KiB;</p>
+<p>  keep-alive capped at 100 requests/connection. Handler exceptions</p>
+<p>  still become 500, not a dead server. TLS serving uses the same</p>
+<p>  dispatch; <code>tlsconnect</code> verify-by-default unchanged.</p>
+<ul>
+<li>ORM/SQLite: values are always <code>?</code>-bound (injection payloads are</li>
+</ul>
+<p>  stored as text / match nothing); table/column identifiers are</p>
+<p>  charset-validated including <code>kormtable2</code> specs; operators are</p>
+<p>  whitelisted; typed columns reject non-numeric int/float values</p>
+<p>  before binding. Column types come from a fixed whitelist.</p>
+<ul>
+<li>XML: DOCTYPE internal subsets are skipped and declared entities</li>
+</ul>
+<p>  are never expanded (unknown entity throws — no billion-laughs /</p>
+<p>  XXE); nesting capped at 256.</p>
+<ul>
+<li>YAML: alias expansion capped at 10,000 copied entries and flow</li>
+</ul>
+<p>  nesting at 64 (anchor-bomb guard); tags rejected.</p>
+<ul>
+<li>Registry: publish validates name/semver/entry, rejects unsafe</li>
+</ul>
+<p>  source/registry git URLs (<code>ext::</code> etc.), and refuses re-publishing</p>
+<p>  a version with a different commit.</p>
 <h2>Verification</h2>
 <p><code>tests-symbol/run_v64_tests.py</code> (70 checks, both compilers),</p>
 <p><code>tests-symbol/fuzz_compiler.py</code> (seeded mutation fuzzing; 20,000</p>

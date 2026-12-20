@@ -73,6 +73,24 @@ warnhint:as:=[]
 a_uname:as:=[]
 a_ufn:ai:=[]
 a_cname:as:=[]
+# v7.2 perf: append-only name tables ke hash index (first-match wins,
+# linear scan jaisa hi semantics; size-sync se incremental build)
+a_fmap:mi:={}
+a_fmapn:i:=0
+a_gmap:mi:={}
+a_gmapn:i:=0
+a_smap:mi:={}
+a_smapn:i:=0
+a_imap:mi:={}
+a_imapn:i:=0
+a_bmap:mi:={}
+a_bmapn:i:=0
+a_usedset:mi:={}
+a_usedn:i:=0
+a_callset:mi:={}
+a_calln:i:=0
+a_declmap:mi:={}
+a_declbuilt:b:=false
 bname:as:=["abs","min","max","sqrt","pow","floor","ceil","sort","rev","sum","pop","sp","jn","rd","rdi","rdf","eof","ti","tf","ts","len","push","fr","fw","fa","fx","fe","up","lo","tr","has","rep","pre","suf","map","flt","red","idx","args","err","ord","chr","alp","dig","aln","spc","sys","pid","cwd","env","js","jget","jnum","jarr","jkeys","jesc","jobj","hget","hpost","hcode","now","today","date","clock","rnd","rndi","seed","rxm","rxf","rxr","sh","shc","ls","mkd","rm","cp","mv","isd","base","dir","ext","sin","cos","tan","asin","acos","atan","atan2","log","log10","exp","sinh","cosh","tanh","hypot","sgn","clamp","padl","padr","rpt","rvs","cap","ttl","cnt","fsz","fmtm","apth","home","tmpd","exe","slp","hgeth","hposth","hhead","sha256","md5","b64e","b64d","hex","unhex","uuid","thr","ex","spn","join","nproc","rln","tty","out","mhas","mdel","mkeys","mget","lnew","lock","unlock","ltry","chnew","chsend","chrecv","chsendt","chrecvt","chclose","ok","bad","trace","rdb","chnews","chsends","chrecvs","chsendts","chrecvts","hush","tcplisten","tcpaccept","tcpacceptt","tcpconnect","tcpsend","tcprecv","tcpclose","tcpport","tcperr","ulen","uat","ucode","uchr","uslice","uvalid","fut","await","awaitt","futdone","futall","futrace","futs","awaits","awaitts","futsall","futsrace","assert","assertm","hreq","tlslisten","tlsaccept","tlsacceptt","tlsconnect","tlsconnectv","tlssend","tlsrecv","tlsclose","tlsport","tlserr","sqlopen","sqlexec","sqlquery","sqlclose","sqlerr","sorted","sortcmp","jparse","jgeth","jfree","tlsconnecti","sqlexecp","sqlqueryp"]
 bmin:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,1,1,1,1,1,1,1,0,0,1,1,2,2,2,1,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,1,1,2,1,3,3,3,2,1,1,1,2,1,1,1,0,0,0,1,2,3,1,1,1,1,1,1,1,0,1,0,2,1,0,0,0,1,2,2,1,3,0,1,1,1,1,2,1,3,2,1,1,1,0,1,1,2,1,3,2,1,1,1,2,2,2,2,1,1,0,1,2,2,1,3,1,2,1,2,1,1,1,2,1,2,1,1,1,2,4,3,1,2,2,2,2,2,1,1,0,1,2,2,1,0,1,2,1,2,1,2,3,3]
 bmax:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,2,1,1,1,1,1,1,0,0,1,1,2,2,2,2,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,1,1,2,1,3,3,3,2,1,1,1,2,1,1,1,0,0,0,1,2,3,1,1,1,1,1,1,1,0,1,0,2,1,0,0,0,1,2,2,1,3,0,1,1,1,1,2,1,3,2,1,1,1,0,1,1,2,1,3,2,1,1,1,2,2,2,2,1,1,0,1,2,2,1,3,1,2,1,2,1,1,1,2,1,2,1,1,1,2,4,3,1,2,2,2,2,2,1,1,0,1,2,2,1,0,1,2,1,2,1,2,3,3]
@@ -101,21 +119,25 @@ $a_isin(x:s,list:s):b{
 }
 $a_isconst(x:s):b{^a_isin(x,"pi tau eu")}
 $a_bidx(x:s):i{
-k:=0;~k<|bname|{?bname[k]==x{^k};k+=1}
-^-1
+*a_bmap,a_bmapn
+~a_bmapn<|bname|{?!mhas(a_bmap,bname[a_bmapn]){a_bmap[bname[a_bmapn]]:=a_bmapn};a_bmapn+=1}
+^mget(a_bmap,x,-1)
 }
 $a_isbuiltin(x:s):b{^a_bidx(x)>=0}
 $a_fnidx(x:s):i{
-k:=0;~k<|fnames|{?fnames[k]==x{^k};k+=1}
-^-1
+*a_fmap,a_fmapn
+~a_fmapn<|fnames|{?!mhas(a_fmap,fnames[a_fmapn]){a_fmap[fnames[a_fmapn]]:=a_fmapn};a_fmapn+=1}
+^mget(a_fmap,x,-1)
 }
 $a_gidx(x:s):i{
-k:=0;~k<|gname|{?gname[k]==x{^k};k+=1}
-^-1
+*a_gmap,a_gmapn
+~a_gmapn<|gname|{?!mhas(a_gmap,gname[a_gmapn]){a_gmap[gname[a_gmapn]]:=a_gmapn};a_gmapn+=1}
+^mget(a_gmap,x,-1)
 }
 $a_sidx(x:s):i{
-k:=0;~k<|sname|{?sname[k]==x{^k};k+=1}
-^-1
+*a_smap,a_smapn
+~a_smapn<|sname|{?!mhas(a_smap,sname[a_smapn]){a_smap[sname[a_smapn]]:=a_smapn};a_smapn+=1}
+^mget(a_smap,x,-1)
 }
 # locals collect ke time per-function contiguous hain (a_lstart/a_lbase);
 # inference mein bane locals a_ltail ke baad append hote hain
@@ -134,8 +156,9 @@ k:=0;~k<|a_gdname|{?(a_gdfn[k]==fi)&&(a_gdname[k]==x){^true};k+=1}
 }
 $a_isstruct(t:s):b{^a_sidx(t)>=0}
 $a_iidx(x:s):i{
-k:=0;~k<|iname|{?iname[k]==x{^k};k+=1}
-^-1
+*a_imap,a_imapn
+~a_imapn<|iname|{?!mhas(a_imap,iname[a_imapn]){a_imap[iname[a_imapn]]:=a_imapn};a_imapn+=1}
+^mget(a_imap,x,-1)
 }
 $a_isiface(t:s):b{^a_iidx(t)>=0}
 $a_validcomp(t:s):b{
@@ -1160,7 +1183,17 @@ k+=1
 }:?kind=="Block"{
 c2:=a_infer_stmts(stmt,0,fi);?c2{changed:=true}
 }
+?kind=="If"||kind=="While"||kind=="ForEach"||kind=="Match"{
+c9:=a_calls_in(kidat(stmt,0),fi);?c9{changed:=true}
+}:?kind=="ForRange"{
+hk:=0;~hk<nkids(stmt)-1{
+c9:=a_calls_in(kidat(stmt,hk),fi);?c9{changed:=true}
+hk+=1
+}
+}:?kind!="Block"&&kind!="Try"{
+# Block/Try: body stmts apne calls khud visit karte hain
 c9:=a_calls_in(stmt,fi);?c9{changed:=true}
+}
 ^changed
 }
 $a_infer_once(root:i):b{
@@ -2072,12 +2105,18 @@ first:=kidat(node,0)
 c:=nkid[node];~c!=-1{nx:=nnext[c];a_used_walk(c,ctx);c:=nx}
 }
 $a_isused(ctx:i,name:s):b{
-k:=0;~k<|a_uname|{?(a_ufn[k]==ctx)&&(a_uname[k]==name){^true};k+=1}
-^false
+*a_usedset,a_usedn
+~a_usedn<|a_uname|{
+a_usedset[ts(a_ufn[a_usedn])+":"+a_uname[a_usedn]]:=1
+a_usedset["*:"+a_uname[a_usedn]]:=1
+a_usedn+=1
+}
+^mhas(a_usedset,ts(ctx)+":"+name)
 }
 $a_iscalled(name:s):b{
-@c:a_cname{?c==name{^true}}
-^false
+*a_callset,a_calln
+~a_calln<|a_cname|{a_callset[a_cname[a_calln]]:=1;a_calln+=1}
+^mhas(a_callset,name)
 }
 $a_always_stmt(stmt:i):b{
 kind:=nk[stmt]
@@ -2165,16 +2204,18 @@ $a_collect_toploop(node:i){
 }
 c:=nkid[node];~c!=-1{nx:=nnext[c];a_collect_toploop(c);c:=nx}
 }
-$a_find_decl(node:i,name:s):i{
-?has(" Assign ForRange ForEach "," "+nk[node]+" ")&&(nv[node]==name){^node}
-c:=nkid[node]
-~c!=-1{
-nx:=nnext[c]
-found:=a_find_decl(c,name)
-?found>=0{^found}
-c:=nx
+$a_decl_walk(node:i){
+*a_declmap
+?has(" Assign ForRange ForEach "," "+nk[node]+" ")&&!mhas(a_declmap,nv[node]){
+a_declmap[nv[node]]:=node
 }
-^-1
+c:=nkid[node]
+~c!=-1{nx:=nnext[c];a_decl_walk(c);c:=nx}
+}
+$a_find_decl(node:i,name:s):i{
+*a_declmap,a_declbuilt
+?!a_declbuilt{a_declmap:mi:={};a_decl_walk(node);a_declbuilt:=true}
+^mget(a_declmap,name,-1)
 }
 $a_warnings(root:i){
 *a_toploop
@@ -2228,8 +2269,8 @@ a_warn_unreach_stmts(stmt,-1)
 }
 # globals: kahin bhi read na hue hon to W201
 gi:=0;~gi<|gname|{
-read:=false
-@u:a_uname{?u==gname[gi]{read:=true}}
+a_isused(-999999,"")
+read:=mhas(a_usedset,"*:"+gname[gi])
 ?(read==false)&&(gname[gi]!="_"){
 node:=a_find_decl(root,gname[gi])
 ?node<0{node:=root}
@@ -3030,6 +3071,8 @@ $analyze(root:i):b{
 *a_embstruct,a_embname,a_implstruct,a_implname
 *a_lname,a_ltype,a_lfn,a_lstart,a_lbase,a_ltail,a_gdname,a_gdfn
 *warncode,warnmsg,warnline,warncol,warnhint,a_uname,a_ufn,a_cname
+*a_fmap,a_fmapn,a_gmap,a_gmapn,a_smap,a_smapn,a_imap,a_imapn
+*a_usedset,a_usedn,a_callset,a_calln,a_declmap,a_declbuilt
 aerrmsg:="";aerrline:=0;aerrcol:=0;aerrhint:=""
 aerrmsgs:=[];aerrlines:=[];aerrcols:=[];aerrhints:=[];a_collecting:=false
 fnames:=[];fnode:=[];fret:=[];a_fpstart:=[];a_fpcount:=[]
@@ -3044,6 +3087,10 @@ a_lname:=[];a_ltype:=[];a_lfn:=[]
 a_lstart:=[];a_lbase:=[];a_ltail:=1000000000
 a_gdname:=[];a_gdfn:=[]
 warncode:=[];warnmsg:=[];warnline:=[];warncol:=[];warnhint:=[]
+a_fmap:mi:={};a_fmapn:=0;a_gmap:mi:={};a_gmapn:=0
+a_smap:mi:={};a_smapn:=0;a_imap:mi:={};a_imapn:=0
+a_usedset:mi:={};a_usedn:=0;a_callset:mi:={};a_calln:=0
+a_declmap:mi:={};a_declbuilt:=false
 a_uname:=[];a_ufn:=[];a_cname:=[]
 a_expand_generics(root)
 ?aerrmsg!=""{^false}

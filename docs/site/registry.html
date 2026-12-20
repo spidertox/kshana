@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Registry — KSHANA</title><style>
+body{font-family:system-ui,sans-serif;max-width:860px;margin:2rem auto;
+padding:0 1rem;line-height:1.55;color:#1a1a2e;background:#fafafa}
+a{color:#0b7285} code{background:#e9ecef;padding:.1em .3em;border-radius:4px}
+pre{background:#1a1a2e;color:#e6e6fa;padding:1rem;border-radius:8px;
+overflow-x:auto} pre code{background:none;color:inherit;padding:0}
+table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
+nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
+h1,h2,h3{color:#16213e}
+</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>KSHANA package registry (hosted format v1, v7.2)</h1>
+<p>The registry is <strong>git-based</strong>: a registry is any git repository with an</p>
+<p><code>index.json</code> at its root. There is no central server to run — host it</p>
+<p>on GitHub/GitLab/your own git server, or keep it as a local directory.</p>
+<h2>Index format</h2>
+<pre><code class="language-json">{
+  &quot;version&quot;: 1,
+  &quot;packages&quot;: {
+    &quot;mylib&quot;: {
+      &quot;description&quot;: &quot;demo lib&quot;,
+      &quot;source&quot;: &quot;https://github.com/user/mylib.git&quot;,
+      &quot;versions&quot;: {
+        &quot;1.2.0&quot;: {&quot;ref&quot;: &quot;v1.2.0&quot;, &quot;commit&quot;: &quot;dc59750bf472...&quot;},
+        &quot;1.1.0&quot;: {&quot;ref&quot;: &quot;v1.1.0&quot;, &quot;commit&quot;: &quot;abc123...&quot;}
+      }
+    }
+  }
+}</code></pre>
+<ul>
+<li><code>source</code>: git URL, <code>user/repo</code> GitHub shorthand, or local path.</li>
+</ul>
+<p>  Option-injection (<code>-...</code>) and command transports (<code>ext::</code>, <code>fd::</code>)</p>
+<p>  are rejected, same as install specs.</p>
+<ul>
+<li><code>versions</code>: map of semver -&gt; <code>{ref, commit}</code>. <code>ref</code> is the git tag</li>
+</ul>
+<p>  to clone (usually <code>v&lt;version&gt;</code>); <code>commit</code> is recorded for audit and</p>
+<p>  lockfile verification. A plain list <code>[&quot;1.0.0&quot;]</code> is also accepted</p>
+<p>  (ref guessed as <code>v1.0.0</code>).</p>
+<ul>
+<li>Install resolution: <code>kshana install mylib@^1.0.0</code> looks the name up</li>
+</ul>
+<p>  in the index, picks the best version satisfying the constraint</p>
+<p>  (live git tags win when reachable; index versions are the offline</p>
+<p>  fallback), clones at <code>ref</code>, and writes <code>kshana.lock</code>.</p>
+<h2>Where the index is read from</h2>
+<p>In order: <code>--index &lt;spec&gt;</code>, <code>$KSHANA_INDEX</code>, <code>$KSHANA_REGISTRY</code>,</p>
+<p><code>./kshana-index.json</code>, <code>~/.kshana/index.json</code>. A spec may be:</p>
+<table>
+<tr><th>spec</th><th>meaning</th></tr>
+<tr><th><code>path/to/index.json</code></th><th>local index file</th></tr>
+<tr><th><code>path/to/registry-dir</code></th><th>local checkout; reads <code>index.json</code> inside</th></tr>
+<tr><th><code>https://host/index.json</code></th><th>hosted index over HTTP(S)</th></tr>
+<tr><th><code>https://host/registry.git</code> / <code>git@host:registry.git</code></th><th>git registry; cloned/pulled into <code>~/.kshana/registry/&lt;sha256[:16]&gt;</code></th></tr>
+</table>
+<h2>Publishing</h2>
+<p>From the package directory (needs <code>kshana.json</code> with <code>name</code>,</p>
+<p>semver <code>version</code>, and an entry file; tag your release <code>v&lt;version&gt;</code>):</p>
+<pre><code class="language-sh">kshana publish --registry https://github.com/you/kshana-registry.git
+kshana publish --registry ~/my-registry        # local dir/repo
+kshana publish --dry-run                       # print entry JSON only</code></pre>
+<p><code>publish</code> validates the manifest, takes <code>source</code> from <code>--source</code> or</p>
+<p>the <code>origin</code> remote, records the current <code>HEAD</code> commit, merges the</p>
+<p>version into the registry <code>index.json</code> (other packages/versions are</p>
+<p>preserved), and commits — pushing when the registry is a git URL or</p>
+<p><code>--push</code> is given. Re-publishing the same version with a different</p>
+<p>commit is an error; bump the version instead. A local registry repo</p>
+<p>needs a git identity configured for the commit.</p>
+<h2>Dependency graph</h2>
+<pre><code class="language-sh">kshana graph          # tree of ./kshana.json deps (transitive, installed)
+kshana graph --dot    # Graphviz DOT
+kshana graph --json   # {&quot;root&quot;:..., &quot;nodes&quot;:[...], &quot;edges&quot;:[...]}</code></pre>
+<p>Versions come from <code>kshana.lock</code> when present, else the installed</p>
+<p>package metadata. Cycles and already-shown subtrees are marked.</p></body></html>

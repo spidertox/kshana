@@ -13,7 +13,7 @@ Build the native compiler with any C compiler — no Python anywhere:
 cc -O2 -std=c11 -w -fno-omit-frame-pointer release/kshana.c -o kshana-bin -lm -pthread
 ```
 
-Verified: the resulting binary (691,144 bytes, linux-x86_64, v7.1.0) compiles and runs
+Verified: the resulting binary (671,392 bytes, linux-x86_64, v7.2.0) compiles and runs
 KSHANA programs with `python3` absent from `PATH`, and recompiling
 `self/cli.ksh` with it emits byte-identical C (bootstrap fixpoint).
 

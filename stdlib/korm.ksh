@@ -1,4 +1,4 @@
-# korm.ksh — query builder + ORM-lite over SQLite (v7.1.0).
+# korm.ksh — query builder + ORM-lite over SQLite (v7.2.0).
 # Import:  &"stdlib/korm.ksh"          (path relative to your file)
 # Values are ALWAYS bound with ? parameters (sqlexecp/sqlqueryp) —
 # never string-interpolated. Identifiers (table/column names) cannot
@@ -17,6 +17,15 @@
 #   kormall(db,"users"):ams              kormwhere(db,t,col,val):ams
 #   kormupdate(db,"users",1,{"age":"21"}):b
 #   kormdelete(db,"users",1):b           kormcount(db,"users"):i
+# Typed columns (v7.2):
+#   kormtable2(db,"users",{"name":"text!","age":"int","score":"float",
+#                          "admin":"bool","email":"text*"})
+#     types int/float/text/bool/blob; suffix ! = NOT NULL, * = UNIQUE
+#   kormtypes(db,table):ms     column -> declared type (lowercase)
+#   insert/update validate values against declared int/float/bool
+#   columns and throw on mismatch (TEXT columns unchecked, as before)
+#   kormgeti(row,col):i kormgetf(row,col):f kormgetb(row,col):b
+#   kqwherei(q,col,op,val:i) kqwheref(q,col,op,val:f) typed params
 # Column lists come from PRAGMA table_info, so tables created outside
 # korm work too. Values containing tab/newline cannot round-trip
 # through sqlquery's tab-joined rows (inherited limit).
@@ -78,6 +87,7 @@ defs:as:=["id integer primary key autoincrement"]
 ^sqlexec(db,"create table if not exists "+kqident(table)+" ("+jn(defs,",")+")")
 }
 $korminsert(db:i,table:s,row:ms):i{
+kormcheck(db,table,row)
 cols:as:=[]
 marks:as:=[]
 params:as:=[]
@@ -130,6 +140,7 @@ out<<kormrow(cols,line)
 ^out
 }
 $kormupdate(db:i,table:s,id:i,row:ms):b{
+kormcheck(db,table,row)
 sets:as:=[]
 params:as:=[]
 @k:row{
@@ -148,3 +159,94 @@ rows:=sqlquery(db,"select count(*) from "+kqident(table))
 ?|rows|==0{^-1}
 ^ti(rows[0])
 }
+
+# --- typed columns ----------------------------------------------------
+$kormisint(v:s):b{
+?|v|==0{^false}
+i:=0
+?v[0]=="-"||v[0]=="+"{i:=1}
+?i>=|v|{^false}
+~i<|v|{?!dig(v[i]){^false};i+=1}
+^true
+}
+$kormisfloat(v:s):b{
+?kormisint(v){^true}
+?|v|==0{^false}
+i:=0
+?v[0]=="-"||v[0]=="+"{i:=1}
+digits:=0
+~i<|v|&&dig(v[i]){digits+=1;i+=1}
+?i<|v|&&v[i]=="."{
+i+=1
+~i<|v|&&dig(v[i]){digits+=1;i+=1}
+}
+?digits==0{^false}
+?i<|v|&&(v[i]=="e"||v[i]=="E"){
+i+=1
+?i<|v|&&(v[i]=="-"||v[i]=="+"){i+=1}
+ed:=0
+~i<|v|&&dig(v[i]){ed+=1;i+=1}
+?ed==0{^false}
+}
+^i==|v|
+}
+$kormtypes(db:i,table:s):ms{
+rows:=sqlquery(db,"pragma table_info("+kqident(table)+")")
+out:ms:={}
+@r:rows{
+parts:=sp(r,"\t")
+?|parts|>=3{out[parts[1]]:=lo(parts[2])}
+}
+^out
+}
+$kormtable2(db:i,table:s,spec:ms):b{
+defs:as:=["id integer primary key autoincrement"]
+@c:mkeys(spec){
+t:=lo(spec[c])
+notnull:=suf(t,"!")
+unique:=suf(t,"*")
+?notnull||unique{t:=t[:|t|-1]}
+sqlt:=""
+?=t{
+"int"{sqlt:="integer"}
+"float"{sqlt:="real"}
+"text"{sqlt:="text"}
+"bool"{sqlt:="integer"}
+"blob"{sqlt:="blob"}
+:{thr("korm: bad column type '"+spec[c]+"' for '"+c+"'")}
+}
+d:=kqident(c)+" "+sqlt
+?notnull{d+=" not null"}
+?unique{d+=" unique"}
+defs<<d
+}
+?|defs|==1{thr("korm: kormtable2 needs at least one column")}
+^sqlexec(db,"create table if not exists "+kqident(table)+" ("+jn(defs,",")+")")
+}
+# validate row values vs declared types; throws on mismatch.
+# bool accepts 0/1/true/false (stored as given; affinity keeps ints).
+$kormcheck(db:i,table:s,row:ms){
+types:=kormtypes(db,table)
+@k:row{
+?mhas(types,k){
+t:=types[k]
+v:=row[k]
+?t=="integer"&&k!="id"{
+?!(kormisint(v)||v=="true"||v=="false"){
+thr("korm: column '"+k+"' integer hai, '"+v+"' diya")
+}
+}
+?t=="real"&&!kormisfloat(v){
+thr("korm: column '"+k+"' real hai, '"+v+"' diya")
+}
+}
+}
+}
+$kormgeti(row:ms,col:s):i{^ti(mget(row,col,"0"))}
+$kormgetf(row:ms,col:s):f{^tf(mget(row,col,"0"))}
+$kormgetb(row:ms,col:s):b{
+v:=lo(mget(row,col,"0"))
+^v=="1"||v=="true"
+}
+$kqwherei(q:KQ,col:s,op:s,val:i):KQ{^kqwhere(q,col,op,ts(val))}
+$kqwheref(q:KQ,col:s,op:s,val:f):KQ{^kqwhere(q,col,op,ts(val))}
