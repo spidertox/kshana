@@ -91,7 +91,30 @@ tasks:=[Task{"design",true,30},Task{"code",false,90}]
 | `pi tau eu` | math constants | `--strict` | warnings become errors |
 | `*name` | writable global declaration | `args() err(s)` | argv / stderr |
 | `ord chr alp dig aln spc` | char codes + classification | `sys pid cwd env` | process / environment |
+| `js jget jnum jarr jkeys jesc jobj` | JSON parse/build (dotted paths) | `hget hpost hcode` | HTTP via curl |
+| `now today date clock rnd rndi seed` | time + random | `rxm rxf rxr` | POSIX regex match/find/replace |
+| `sh shc` | shell capture / exit code | `ls mkd rm cp mv isd base dir ext` | path + file utils |
 | `self/` | **compiler written in KSHANA (v5)** | `self/bootstrap.sh` | fixpoint test |
+
+## Agent standard library (v5.1)
+
+Real-world builtins for agent programs (full table + limits in
+[SPEC.md](SPEC.md#8-v51-additions--agent-standard-library); demo in
+`examples/agent_stdlib.ksh`). Everything is error-as-value: failure returns
+`""`/`0`/`false`/empty and `fe()` holds the last I/O error message.
+
+```kshana
+resp:=hget("https://api.example.com/v1/status")   # needs curl + network
+?js(resp){!jget(resp,"data.state"),jnum(resp,"data.count"),jarr(resp,"data.items")}
+out:=jobj(["status","date"],["ok",today()]);!hpost("https://api.example.com/v1",out)
+!rxf(sh("git log -1 --oneline"),"[0-9a-f]{7,}"),ls("."),base("/a/b/c.txt")
+```
+
+HTTP shells out to `curl` (30s timeout, redirects followed) — the only
+runtime dependency beyond libc. JSON access uses dotted paths
+(`jget(j,"choices.0.text")`); `jobj` values that are already valid
+non-string JSON (`"42"`, `"true"`, `"{...}"`) are embedded raw, everything
+else is quoted/escaped.
 
 Legacy keyword syntax (Hinglish, English, and Unicode aliases) still
 compiles for backward compatibility, but it is non-canonical; `kshana fmt`

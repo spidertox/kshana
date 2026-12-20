@@ -5,18 +5,9 @@
 &"analyze.ksh"
 &"codegen.ksh"
 &"fmtlib.ksh"
-VERSION:s:="5.0.0"
+VERSION:s:="5.1.0"
 clifile:s:=""
 jsonerr:b:=false
-$jesc(s:s):s{
-r:=""
-@k:0..|s|-1{
-c:=s[k];code:=ord(s,k)
-?=c{"\\"{r+="\\\\"}"\""{r+="\\\""}"\n"{r+="\\n"}"\t"{r+="\\t"}"\r"{r+="\\r"}:{
-?code<32{r+="\\u00"+chr(48+code/16)+chr(48+code%16)}:{r+=c}
-}}}
-^r
-}
 $classify(msg:s):as{
 m:=lo(msg)
 needles:as:=["c compiler","index sirf","array nahi hai","builtin","reserved naam","khaali array","push sirf statement","define nahi hai","argument chahiye","nahi daal sakte","wapas karta hai","sirf int","string","argument","indent","string band nahi","unknown escape","expected tha","expected thi","samajh nahi aaya","sirf loop ke andar","sirf kaam","top level","do baar define","duplicate parameter","khaali hai","file nahi mili","struct","import","match pattern","constant"]

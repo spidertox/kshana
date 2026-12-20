@@ -56,9 +56,9 @@ warnhint:as:=[]
 a_uname:as:=[]
 a_ufn:ai:=[]
 a_cname:as:=[]
-bname:as:=["abs","min","max","sqrt","pow","floor","ceil","sort","rev","sum","pop","sp","jn","rd","rdi","rdf","eof","ti","tf","ts","len","push","fr","fw","fa","fx","fe","up","lo","tr","has","rep","pre","suf","map","flt","red","idx","args","err","ord","chr","alp","dig","aln","spc","sys","pid","cwd","env"]
-bmin:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,1,1,1,1,1,1,1,0,0,1]
-bmax:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,2,1,1,1,1,1,1,0,0,1]
+bname:as:=["abs","min","max","sqrt","pow","floor","ceil","sort","rev","sum","pop","sp","jn","rd","rdi","rdf","eof","ti","tf","ts","len","push","fr","fw","fa","fx","fe","up","lo","tr","has","rep","pre","suf","map","flt","red","idx","args","err","ord","chr","alp","dig","aln","spc","sys","pid","cwd","env","js","jget","jnum","jarr","jkeys","jesc","jobj","hget","hpost","hcode","now","today","date","clock","rnd","rndi","seed","rxm","rxf","rxr","sh","shc","ls","mkd","rm","cp","mv","isd","base","dir","ext"]
+bmin:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,1,1,1,1,1,1,1,0,0,1,1,2,2,2,1,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1]
+bmax:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,2,1,1,1,1,1,1,0,0,1,1,2,2,2,2,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1]
 
 # ---- chhote helpers -------------------------------------------------------
 $a_fail(msg:s,node:i,hint:s){
@@ -264,8 +264,8 @@ k:=0;~k<na{at<<a_typeof(kidat(node,k),fi);k+=1}
 ?na>=1{^"int"}
 ^"unknown"
 }
-?a_isin(name,"sqrt pow floor ceil rdf tf"){^"float"}
-?a_isin(name,"sort rev push err"){^"void"}
+?a_isin(name,"sqrt pow floor ceil rdf tf jnum clock rnd"){^"float"}
+?a_isin(name,"sort rev push err seed"){^"void"}
 ?name=="sum"{
 ?(na>=1)&&(at[0]=="af"){^"float"}
 ^"int"
@@ -274,10 +274,10 @@ k:=0;~k<na{at<<a_typeof(kidat(node,k),fi);k+=1}
 ?na>=1{^a_elem(at[0])}
 ^"unknown"
 }
-?a_isin(name,"sp args"){^"as"}
-?a_isin(name,"jn rd ts chr fr fe up lo tr rep cwd env"){^"string"}
-?a_isin(name,"rdi ti len ord sys pid"){^"int"}
-?a_isin(name,"eof fw fa fx has pre suf alp dig aln spc"){^"bool"}
+?a_isin(name,"sp args jarr jkeys ls"){^"as"}
+?a_isin(name,"jn rd ts chr fr fe up lo tr rep cwd env jget jesc jobj hget hpost today date rxf rxr sh base dir ext"){^"string"}
+?a_isin(name,"rdi ti len ord sys pid hcode now rndi shc"){^"int"}
+?a_isin(name,"eof fw fa fx has pre suf alp dig aln spc js rxm mkd rm cp mv isd"){^"bool"}
 ?name=="flt"{
 ?(na>=1)&&(a_isarray(at[0])){^at[0]}
 ^"unknown"
@@ -693,11 +693,11 @@ elem:="unknown"
 c2:=a_upd(fi,nv[stmt],elem);?c2{changed:=true}
 c3:=a_infer_block(kidat(stmt,1),fi);?c3{changed:=true}
 }:?kind=="PushStmt"{
-base:=kidat(stmt,0)
-?(a_isgdecl(fi,nv[base]))==false{
+basev:=kidat(stmt,0)
+?(a_isgdecl(fi,nv[basev]))==false{
 et:=a_typeof(kidat(stmt,1),fi)
 at2:=a_arrtype(et)
-?at2!=""{c2:=a_upd(fi,nv[base],at2);?c2{changed:=true}}
+?at2!=""{c2:=a_upd(fi,nv[basev],at2);?c2{changed:=true}}
 }
 }:?(kind=="If"){
 c2:=a_infer_block(kidat(stmt,1),fi);?c2{changed:=true}
@@ -866,6 +866,24 @@ a_need(okb,name,"ord(string[, index]) chahiye",node);^
 ?name=="chr"{a_need(a_isin(at[0],"int bool"),name,"chr(int code) chahiye",node);^}
 ?a_isin(name,"alp dig aln spc"){
 a_need(a_isin(at[0],"string int bool"),name,name+"(char string ya code) chahiye",node);^
+}
+?a_isin(name,"js jesc hget hcode date sh shc ls mkd rm isd base dir ext"){
+a_need(at[0]=="string",name,name+"(string) chahiye",node);^
+}
+?a_isin(name,"jget jnum jarr hpost rxm rxf cp mv"){
+a_need((at[0]=="string")&&(at[1]=="string"),name,name+"(string, string) chahiye",node);^
+}
+?name=="jkeys"{
+okb:=(at[0]=="string")&&((na==1)||(at[1]=="string"))
+a_need(okb,name,"jkeys(json[, path]) chahiye",node);^
+}
+?name=="jobj"{a_need((at[0]=="as")&&(at[1]=="as"),name,"jobj(as keys, as values) chahiye",node);^}
+?name=="rxr"{
+a_need((at[0]=="string")&&(at[1]=="string")&&(at[2]=="string"),name,"rxr(string, pattern, replacement) chahiye",node);^
+}
+?name=="seed"{a_need(a_isin(at[0],"int bool"),name,"seed(int) chahiye",node);^}
+?name=="rndi"{
+a_need((a_isin(at[0],"int bool"))&&(a_isin(at[1],"int bool")),name,"rndi(int lo, int hi) chahiye",node);^
 }
 ?a_isin(name,"map flt red"){a_check_higher(node,at);^}
 # rd/rdi/rdf/eof/fe/args/cwd/pid: sirf arity check (upar ho gaya)
@@ -1161,12 +1179,12 @@ a_fail("@x:... for-each sirf array/string par chalta hai, "+it+" array nahi hai"
 a_check_block(kidat(stmt,1),fi,depth+1);^
 }
 ?kind=="PushStmt"{
-base:=kidat(stmt,0)
-a_check_expr(base,fi);?aerrmsg!=""{^}
+basev:=kidat(stmt,0)
+a_check_expr(basev,fi);?aerrmsg!=""{^}
 a_check_expr(kidat(stmt,1),fi);?aerrmsg!=""{^}
-bt:=a_scopetype(fi,nv[base]);?bt==""{bt:="unknown"}
+bt:=a_scopetype(fi,nv[basev]);?bt==""{bt:="unknown"}
 ?a_isarray(bt)==false{
-a_fail("'"+nv[base]+"' array nahi hai, usme << push nahi ho sakta",stmt,"");^
+a_fail("'"+nv[basev]+"' array nahi hai, usme << push nahi ho sakta",stmt,"");^
 }
 et:=a_typeof(kidat(stmt,1),fi)
 ?a_compat(a_elem(bt),et)==false{
@@ -1175,13 +1193,13 @@ a_fail("array "+bt+" mein "+et+" nahi daal sakte",stmt,"");^
 ^
 }
 ?kind=="IndexAssign"{
-base:=kidat(stmt,0)
-a_check_expr(base,fi);?aerrmsg!=""{^}
+basev:=kidat(stmt,0)
+a_check_expr(basev,fi);?aerrmsg!=""{^}
 a_check_expr(kidat(stmt,1),fi);?aerrmsg!=""{^}
 a_check_expr(kidat(stmt,2),fi);?aerrmsg!=""{^}
-bt:=a_scopetype(fi,nv[base]);?bt==""{bt:="unknown"}
+bt:=a_scopetype(fi,nv[basev]);?bt==""{bt:="unknown"}
 ?a_isarray(bt)==false{
-a_fail("'"+nv[base]+"' array nahi hai, index assignment nahi ho sakta",stmt,"");^
+a_fail("'"+nv[basev]+"' array nahi hai, index assignment nahi ho sakta",stmt,"");^
 }
 ?a_isin(a_typeof(kidat(stmt,1),fi),"int bool")==false{
 a_fail("index sirf int hota hai",kidat(stmt,1),"");^

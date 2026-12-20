@@ -1,0 +1,8 @@
+!shc("rm -rf /tmp/kshana_stdtest")
+!mkd("/tmp/kshana_stdtest/sub"),isd("/tmp/kshana_stdtest/sub"),isd("/tmp/kshana_stdtest/nope")
+!fw("/tmp/kshana_stdtest/sub/a.txt","hi"),fw("/tmp/kshana_stdtest/b.md","yo")
+!ls("/tmp/kshana_stdtest"),ls("/tmp/kshana_stdtest/nope")
+!cp("/tmp/kshana_stdtest/sub/a.txt","/tmp/kshana_stdtest/c.txt"),fr("/tmp/kshana_stdtest/c.txt")
+!mv("/tmp/kshana_stdtest/c.txt","/tmp/kshana_stdtest/d.txt"),fx("/tmp/kshana_stdtest/c.txt"),fr("/tmp/kshana_stdtest/d.txt")
+!rm("/tmp/kshana_stdtest/d.txt"),fx("/tmp/kshana_stdtest/d.txt"),rm("/tmp/kshana_stdtest/d.txt")
+!base("/a/b/c.txt"),dir("/a/b/c.txt"),ext("/a/b/c.txt"),base("/a/b/"),dir("file.txt"),ext(".gitignore")=="",ext("noext")=="",dir("/file.txt"),base("file.txt")

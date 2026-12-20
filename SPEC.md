@@ -1,4 +1,4 @@
-# Kshana Language Specification v5
+# Kshana Language Specification v5.1
 
 **KSHANA is a programming language designed exclusively for AI coding agents.**
 Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):
@@ -10,6 +10,9 @@ array types `ai af as ab`, `[1,2]` literal, `a[i]`/`a[lo:hi]` index/slice,
 builtins `abs min max sqrt pow floor ceil sort rev sum pop sp jn ti tf ts`,
 self-hosting builtins `args() err(s) ord(s[,i]) chr(c) alp dig aln spc`,
 process builtins `sys(cmd):i pid():i cwd():s env(name):s` (v5),
+agent stdlib (v5.1, section 8): JSON `js jget jnum jarr jkeys jesc jobj`,
+HTTP `hget hpost hcode`, time/random `now today date clock rnd rndi seed`,
+regex `rxm rxf rxr`, capture `sh shc`, paths `ls mkd rm cp mv isd base dir ext`,
 `*name,...` writable-global declaration inside functions.
 `kshana fmt` rewrites any alias form into this canonical form.
 Hinglish/English/Unicode forms below are backward-compatible aliases for
@@ -264,3 +267,92 @@ New builtins:
 
 The runtime arena is a bump allocator over 1MB chunks; allocations are
 freed at process exit.
+
+## 8. v5.1 additions — agent standard library
+
+All of these are error-as-value, like file I/O: on failure they return
+`""` / `0` / `false` / empty array and set the message returned by `fe()`
+(now the last I/O error: file, JSON, HTTP, process, regex or path).
+The new names are reserved and cannot be redefined or used as variables.
+
+### JSON
+
+| Builtin | Meaning |
+|---|---|
+| `js(s):b` | true iff `s` is one well-formed JSON value (nesting depth <= 200) |
+| `jget(json,path):s` | value at dotted path (`"a.b.0.c"`; `""` = root). Strings are decoded (`\uXXXX` incl. surrogate pairs -> UTF-8); numbers/bools/null return their literal text; objects/arrays return their raw JSON slice; missing/invalid -> `""` |
+| `jnum(json,path):f` | numeric value at path (numeric strings accepted); missing/invalid -> `0` |
+| `jarr(json,path):as` | array elements as strings (same conversion as `jget`); not an array -> `[]` |
+| `jkeys(json[,path]):as` | object keys in document order; not an object -> `[]` |
+| `jesc(s):s` | JSON-escape a string's contents (no surrounding quotes) |
+| `jobj(keys:as,vals:as):s` | build a JSON object. A value that is already valid non-string JSON (`"42"`, `"true"`, `"null"`, `"{...}"`, `"[...]"`) is embedded raw; any other value is quoted and escaped. Extra keys/values are dropped |
+
+Keys containing a literal `.` cannot be addressed by path. Each lookup
+re-validates the whole document (O(n) per call) — fine for API responses,
+not a streaming parser. There is no JSON mutation; rebuild with `jobj`.
+
+### HTTP (curl subprocess)
+
+| Builtin | Meaning |
+|---|---|
+| `hget(url):s` | GET body; redirects followed, 30s timeout; failure -> `""` |
+| `hpost(url,body):s` | POST `body` with `Content-Type: application/json`; failure -> `""` |
+| `hcode(url):i` | final HTTP status code; `0` on transport failure (and for `file://`) |
+
+Requires `curl` on PATH at runtime — the only non-libc dependency.
+No custom headers/auth, no streaming; the POST body travels in argv
+(shell-quoted), so very large bodies hit OS argv limits. HTTP error
+statuses (4xx/5xx) still return the body with `fe()==""`; check `hcode`
+if the status matters (that is a second request).
+
+### Time and random
+
+| Builtin | Meaning |
+|---|---|
+| `now():i` | Unix epoch seconds |
+| `today():s` | local date `YYYY-MM-DD` |
+| `date(fmt):s` | local time formatted with `strftime` codes; `""` if the result exceeds 255 chars |
+| `clock():f` | monotonic seconds (for durations; arbitrary origin) |
+| `seed(n:i):v` | seed the PRNG; same seed -> same sequence |
+| `rnd():f` | uniform float in [0,1) |
+| `rndi(lo,hi):i` | uniform int in [lo,hi] inclusive (bounds auto-swapped) |
+
+The PRNG is xorshift64\* — deterministic after `seed()`, **not**
+cryptographic. Unseeded, it seeds itself from time+pid on first use.
+
+### Regex (POSIX extended, `REG_NEWLINE`)
+
+| Builtin | Meaning |
+|---|---|
+| `rxm(s,pat):b` | true iff the pattern matches anywhere in `s` |
+| `rxf(s,pat):s` | first whole match, or `""` |
+| `rxr(s,pat,repl):s` | replace all matches; `&` in `repl` = whole match, `\&` = literal `&` |
+
+Invalid pattern: `rxm` -> false, `rxf` -> `""`, `rxr` -> original string,
+`fe()` set. No capture-group references (`\1`) in replacements, no
+lookahead/backreferences in patterns (POSIX ERE, not PCRE). `.` does not
+match newline; `^`/`$` are line anchors.
+
+### Process capture
+
+| Builtin | Meaning |
+|---|---|
+| `sh(cmd):s` | run via shell, return stdout with trailing newlines stripped; stderr is inherited |
+| `shc(cmd):i` | run via shell, discard stdout, return normalized exit code (128+signal) |
+
+`sys(cmd)` (v5) still streams stdout/stderr to the terminal. `sh`/`shc`
+each run the command fresh — calling both runs it twice.
+
+### Paths and files
+
+| Builtin | Meaning |
+|---|---|
+| `ls(dir):as` | sorted entry names (no `.`/`..`); `""` means `.`; failure -> `[]` |
+| `mkd(path):b` | create directory and parents (`mkdir -p`); true if it exists after |
+| `rm(path):b` | remove a file or an *empty* directory; false if missing/non-empty (no recursive delete) |
+| `cp(src,dst):b` | binary copy, overwrites `dst` |
+| `mv(src,dst):b` | rename, falling back to copy+delete across filesystems |
+| `isd(path):b` | true iff path is a directory |
+| `base(path):s` | last component (`"/a/b/"` -> `"b"`, `"/"` -> `"/"`) |
+| `dir(path):s` | parent (`"file.txt"` -> `"."`, `"/file.txt"` -> `"/"`) |
+| `ext(path):s` | extension without dot; `""` for none or dotfiles |

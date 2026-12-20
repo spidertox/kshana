@@ -1,0 +1,6 @@
+sach jhooth sach jhooth
+krishna 21 9.5 Patna code
+["ai", "code"] ["name", "age", "score", "tags", "addr", "ok"] ["city"]
+sach sach 0 []
+a\"b\nc {"name":"krishna","age":21,"ok":true,"note":"hi there"}
+sach {"name":"krishna","age":21,"score":9.5,"tags":["ai","code"],"addr":{"city":"Patna"},"ok":true} 20
