@@ -122,11 +122,15 @@ rewrites any alias form into the canonical symbol form.
 
 ## Quick start
 
-Requirements: Python 3.10+ (for the compiler) and `gcc` (for the native
-binary).
+Requirements: any C compiler (`cc`/`gcc`/`clang`). **Python is not needed** —
+the compiler ships as a single generated C file, `release/kshana.c`
+(the KSHANA-written compiler from `self/`, emitted as C), and one command
+builds the native `kshana-bin` (235 KB on linux-x86_64):
 
 ```bash
-./kshana run examples/data.ksh        # compile + run immediately
+./install.sh                          # build ./kshana-bin, no Python
+./kshana-bin run examples/data.ksh    # compile + run immediately
+./install.sh --prefix ~/.local        # optional: install as ~/.local/bin/kshana
 ./kshana build demo.ksh               # build a native binary (./demo)
 ./kshana build demo.ksh -o myapp      # choose the binary name
 ./kshana check --canonical --json-errors file.ksh   # verifier, JSON errors
@@ -138,7 +142,10 @@ binary).
 ```
 
 Once built, the binary is a real native executable: running it needs
-neither Python nor KSHANA, only the operating system.
+neither Python nor KSHANA, only the operating system. The `./kshana`
+launcher uses `./kshana-bin` when present and only falls back to the
+Python seed in `bootstrap/` (kept for history/reference) when it is not.
+See [release/README.md](release/README.md).
 
 ## Benchmarks
 
@@ -195,8 +202,9 @@ gcc -O2          native machine-code binary
 
 The real compiler is written in KSHANA itself and lives in `self/`
 (`self/cli.ksh` plus libraries). The original Python implementation in
-`bootstrap/compiler.py` is kept only as the bootstrap seed that builds
-the first KSHANA-written binary; after that, KSHANA compiles itself.
+`bootstrap/compiler.py` is kept only as history/reference. You do not need
+it: `release/kshana.c` is the KSHANA-written compiler emitted as C, so any
+C compiler builds the native binary directly, and KSHANA then compiles itself.
 The seed compiler is one file, `bootstrap/compiler.py` (~3,250 lines, Python standard
 library only). Runtime allocations go through an arena allocator that is
 freed at process exit; out-of-memory is a structured `R102` error.
@@ -248,7 +256,9 @@ Stated plainly:
 
 ```
 self/                     THE compiler, written in KSHANA (cli.ksh + libraries, bootstrap.sh)
-kshana                    CLI launcher (./kshana run file.ksh)
+release/kshana.c          THE compiler as single-file C (build: ./install.sh, no Python)
+install.sh                one-command native build + smoke test
+kshana                    CLI launcher (uses ./kshana-bin, Python seed only as fallback)
 logo.svg / logo-light.svg project logo (dark / light)
 examples/                 example programs
 tests/                    legacy-syntax tests + expected output + runner
