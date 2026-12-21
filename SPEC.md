@@ -1,4 +1,4 @@
-# Kshana Language Specification v8.41
+# Kshana Language Specification v8.42
 
 **KSHANA is a programming language designed exclusively for AI coding agents.**
 Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):
@@ -403,6 +403,9 @@ v8.4: LSP multi-diagnostics. Both language servers publish
 every lex/parse/analyzer error as diagnostics with code and
 hint.
 
+v8.42: HTTP/2 client builtins h2get/h2post/h2req/h2ver/h2last
+(curl --http2, strict negotiation; HTTP/1.1 fallback is error-as-
+value naming the real version).
 v8.41: pure-KSHANA stdlib kmsgpack (MessagePack encode/decode
 over byte arrays; KMsg tree; uint64>int64max and non-string map
 keys are error-as-value).
@@ -481,6 +484,25 @@ not a streaming parser. There is no JSON mutation; rebuild with `jobj`.
 | `hget(url):s` | GET body; redirects followed, 30s timeout; failure -> `""` |
 | `hpost(url,body):s` | POST `body` with `Content-Type: application/json`; failure -> `""` |
 | `hcode(url):i` | final HTTP status code; `0` on transport failure (and for `file://`) |
+| `h2get(url):s` | HTTP/2 GET (`curl --http2`); body ONLY if HTTP/2 negotiated, else `""` + `fe()` |
+| `h2post(url,body):s` | HTTP/2 JSON POST, strict like `h2get` |
+| `h2req(method,url,body,headers:as):s` | generic HTTP/2 request, strict like `h2get` |
+| `h2ver(url):s` | probe negotiated version `"2"`/`"1.1"`/`"1.0"`; `""` + `fe()` on failure |
+| `h2last():s` | version of last `h2*` request on this thread; `""` if none/failed |
+
+HTTP/2 (v8.42): https negotiates via ALPN, http via h2c Upgrade
+(curl `--http2` semantics; no prior-knowledge h2c, no HTTP/2
+server). Negotiation is strict — a server that falls back to
+HTTP/1.1/1.0 makes `h2get/h2post/h2req` return `""` with
+`fe() == "http/2 not negotiated: server used HTTP/1.1 (use
+hget/hpost/hreq for HTTP/1.1 fallback)"` and `h2last() == "1.1"`;
+HTTP/1.1 is never silently reported as HTTP/2. `h2ver` is the
+non-strict probe (returns the actual version, `fe()==""`).
+Requires curl built with HTTP/2 support (nghttp2); otherwise every
+`h2*` call fails with `fe()` naming that possibility. Same 30s
+timeout, redirect following and http/https proto allowlist as
+`hget`. `hush(true)` makes `h2post/h2req` no-ops (like
+`hpost/hreq`); `h2get/h2ver` are reads.
 
 Requires `curl` on PATH at runtime — the only non-libc dependency.
 No custom headers/auth, no streaming; the POST body travels in argv
@@ -1071,6 +1093,8 @@ C/KSHANA runtime boundary: `docs/RUNTIME-KSHANA.md` and
   join all/first. `hush(true)` starts no thread.
 - `hreq(method,url,body,headers:as):s`: generic HTTP via curl;
   method validated, CR/LF in headers rejected.
+- `h2get/h2post/h2req/h2ver/h2last` (v8.42): HTTP/2 client via
+  `curl --http2`, strict negotiation (see HTTP table).
 - TLS (POSIX; Windows stubs error): OpenSSL loaded via dlopen
   (libssl.so.3/.so/.1.1/.dylib), no link-time dependency, missing
   library is -1/`""`/`false` + `tlserr()` (mirrored to `fe()`).

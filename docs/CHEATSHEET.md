@@ -1,6 +1,6 @@
 # KSHANA Cheatsheet (one page)
 
-Canonical syntax, v8.41.0 — for AI agents generating KSHANA.
+Canonical syntax, v8.42.0 — for AI agents generating KSHANA.
 Symbols in depth: [SYMBOLS.md](SYMBOLS.md) · Learn it: [TUTORIAL.md](TUTORIAL.md) ·
 Full spec: `SPEC.md` in the repo (github.com/spidertox/kshana).
 
@@ -150,6 +150,7 @@ tasks:aTask:=[Task{"a",true}]   # array of structs
 | Futures | `fut(f,arg):ui` `await(f):i` (consumes) `awaitt(f,ms):ai` `[1,v]`/`[0,0]` `futdone(f):b` `futall(fs:aui):ai` `futrace(fs:aui):i` — over `spn` threads |
 | String futures | `futs(f,arg):us` `awaits(f):s` (consumes) `awaitts(f,ms):as` `["1",v]`/`["0",""]` `futdone(f):b` (ui/us) `futsall(fs:aus):as` `futsrace(fs:aus):s` — parallel HTTP: `examples/async_http.ksh` |
 | HTTP | `hget(url):s` `hpost(url,body):s` `hgeth/hposth(url[,body],headers:as):s` `hhead(url):s` `hreq(method,url,body,headers:as):s` — curl, `""`+`fe()` on error |
+| HTTP/2 | `h2get(url):s` `h2post(url,body):s` JSON `h2req(method,url,body,headers:as):s` — curl `--http2`, STRICT: body only if HTTP/2 negotiated, else `""`+`fe()` naming real version · `h2ver(url):s` probe `"2"`/`"1.1"`/`"1.0"` · `h2last():s` last h2* version (thread-local) |
 | TLS | `tlslisten(port,cert,key):i` `tlsaccept/tlsacceptt(srv[,ms]):i` `tlsconnect(host,port):i` (CA+hostname verify, default since v7) `tlsconnectv` alias `tlsconnecti(host,port):i` (explicit insecure) `tlssend(h,s):i` `tlsrecv(h,max):s` `tlsclose(h):b` `tlsport(h):i` `tlserr():s` — libssl via dlopen, -1+`tlserr()`; `examples/tls_echo.ksh` |
 | SQLite | `sqlopen(path):i` (`":memory:"` ok) `sqlexec(db,sql):b` `sqlquery(db,sql):as` rows tab-joined `sqlexecp(db,sql,params:as):b` `sqlqueryp(db,sql,params:as):as` `?` param binding (injection-safe) `sqlclose(db):b` `sqlerr():s` — libsqlite3 via dlopen; pure-KSHANA KV: `stdlib/kkv.ksh` |
 | Assert/test | `assert(cond):b` `assertm(cond,msg):b` — catchable R112; `kshana test` discovery |
@@ -236,7 +237,7 @@ Warnings: `W201` unused var · `W202` unused function · `W203` missing return �
 `W204` unreachable · `W205` shadows global · `W206` duplicate match case ·
 `W207` constant condition · `W208` self-assignment · `W209` no-op `+=0`/`*=1` · `W210` deprecated spelling (legacy Hinglish/`sach`/`jhooth`; `kshana migrate --write` auto-fix).
 
-## Honest limitations (v8.41.0)
+## Honest limitations (v8.42.0)
 
 No classes/class inheritance (embedding + interfaces instead) or
 lambdas. Sockets are TCP (POSIX + Winsock2 on Windows since v7.5,
@@ -261,8 +262,9 @@ YAML tags/complex keys/multi-doc, see `stdlib/kconf.ksh` header);
 XML has no DTD validation (declared entities are not expanded) and
 its parser is not reentrant; the router pool runs handlers
 concurrently (shared handler state needs your locks), keep-alive
-capped at 100 requests/connection, no HTTP/2 or streaming response
-API; websocket (`stdlib/kws.ksh`, RFC 6455) is ws+wss with a thread pool
+capped at 100 requests/connection, no HTTP/2 server or streaming
+response API (HTTP/2 client `h2*` since v8.42 via curl `--http2`;
+needs curl built with nghttp2, strict-negotiation errors otherwise); websocket (`stdlib/kws.ksh`, RFC 6455) is ws+wss with a thread pool
 (v7.5; one pool per process, handler state thread-safety is yours),
 subprotocol + permessage-deflate negotiation since v7.6
 (needs libz at runtime), handler payloads are strings (binary

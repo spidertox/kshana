@@ -17,7 +17,7 @@ h1,h2,h3{color:#16213e}
 <p>is everything where <em>data</em> (URLs, package names, specs, source bytes)</p>
 <p>could escape into a capability the author did not write.</p>
 <h2>Audit results (v6.4.0)</h2>
-<h3>HTTP builtins (<code>hget</code>/<code>hpost</code>/<code>hcode</code>/<code>hgeth</code>/<code>hposth</code>/<code>hhead</code>)</h3>
+<h3>HTTP builtins (<code>hget</code>/<code>hpost</code>/<code>hcode</code>/<code>hgeth</code>/<code>hposth</code>/<code>hhead</code>, HTTP/2 <code>h2get</code>/<code>h2post</code>/<code>h2req</code>/<code>h2ver</code> since v8.42)</h3>
 <p>Implemented as a <code>curl</code> subprocess with every argument single-quote</p>
 <p>escaped (<code>kshana_shq</code>) — shell injection through URL/body/headers was</p>
 <p>already impossible and is regression-tested. Fixed in v6.4.0:</p>

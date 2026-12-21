@@ -115,6 +115,13 @@
     ],
     "description": "hget + fe() error check"
   },
+  "HTTP/2 get": {
+    "prefix": "h2get",
+    "body": [
+      "${1:body}:=h2get(\"${2:https://example.com}\");?${1:body}==\"\"{!fe(),h2last()}$0"
+    ],
+    "description": "h2get strict HTTP/2 + fe()/h2last() check (v8.42)"
+  },
   "File read": {
     "prefix": "fr",
     "body": [

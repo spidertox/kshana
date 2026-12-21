@@ -10,6 +10,13 @@ before that), so early entries summarize what those documents record
 rather than quoting per-commit history. Dates are given only where the
 project record states them.
 
+## [8.42.0] - 2026-12-21
+
+HTTP/2 client builtins h2get/h2post/h2req/h2ver/h2last (curl
+--http2, strict negotiation: HTTP/1.1 fallback is "" + fe() naming
+the real version, never silently called HTTP/2).
+Docs/Termux/Intelli plugin synced (plugin v1.51.0).
+
 ## [8.41.0] - 2026-12-21
 
 Pure-KSHANA stdlib kmsgpack: MessagePack binary serialization

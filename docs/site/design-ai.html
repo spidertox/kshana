@@ -341,6 +341,17 @@ h1,h2,h3{color:#16213e}
 <p>spellings visible in <code>check</code>/<code>--strict</code> first. Property testing is</p>
 <p>stdlib-only with its own seeded LCG (global <code>rnd()</code> untouched, so a</p>
 <p>reported seed reproduces the failure) and verified shrinking.</p>
+<h2>v8.42 additions (HTTP/2 client)</h2>
+<p><code>h2get/h2post/h2req/h2ver/h2last</code> over <code>curl --http2</code> (https ALPN,</p>
+<p>http h2c Upgrade). Strict by design: an agent that asked for HTTP/2</p>
+<p>must never be handed an HTTP/1.1 response labelled as success, so</p>
+<p>fallback is <code>&quot;&quot;</code> + <code>fe()</code> naming the negotiated version, and</p>
+<p><code>h2last()</code>/<code>h2ver(url)</code> make the actual protocol observable.</p>
+<p>Fallback is explicit: call <code>hget/hpost/hreq</code>. No HTTP/2 server,</p>
+<p>no prior-knowledge h2c, no server push/multiplexing API (one curl</p>
+<p>process per request, like the HTTP/1.1 builtins).</p>
+<h2>v8.41 additions (kmsgpack MessagePack)</h2>
+<p>Pure-KSHANA <code>stdlib/kmsgpack.ksh</code> (see README v8.41.0).</p>
 <h2>v8.40 additions (ORM exact round-trip)</h2>
 <p><code>stdlib/korm.ksh</code>: <code>kqrunm(db,q):ams</code> returns exact values from the</p>
 <p>query builder (hex-encoded select rewrite; raw <code>kqrun</code> stays</p>

@@ -66,7 +66,7 @@ through the formatter like every canonical test. Demo:
 | Arena allocator, array/map/string storage | It *is* the memory model. KSHANA values are C structs/pointers; there is no address-of, pointer arithmetic or manual allocation in the language to build it from. |
 | Print formatting (`%.15g` floats, struct/map printing) | Needs libc `printf` float formatting; a KSHANA reimplementation would be a float-to-decimal algorithm with correctness risk for zero user benefit. |
 | File/process I/O (`fr/fw/sh/sys`), `args/env/cwd/pid` | Direct syscalls / `popen` / `exec`. The language has no FFI, by design (one spelling, no unsafe escape hatch). |
-| HTTP (`hget`…) | Shells out to `curl` for TLS; a pure-KSHANA TLS stack is out of scope and would be a security liability. |
+| HTTP (`hget`…, HTTP/2 `h2get`…) | Shells out to `curl` for TLS/HTTP2; a pure-KSHANA TLS/HTTP2 stack is out of scope and would be a security liability. |
 | Regex (`rxm/rxf/rxr`) | POSIX ERE via libc `regex.h`. A backtracking engine in KSHANA is *possible* but would change dialect/perf and invite ReDoS differences; not worth it. |
 | Threads, locks, channels (`spn/join/lnew/chnew`) | pthreads primitives; the synchronization itself cannot be expressed in the language it synchronizes. |
 | Stack trace (`trace()`, error JSON `"stack"`) | Walks the C frame-pointer chain; only generated C knows the frame layout. |

@@ -140,6 +140,8 @@ jobs:
         run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v840_tests.py
       - name: v8.41 suite (kmsgpack MessagePack stdlib)
         run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v841_tests.py
+      - name: v8.42 suite (HTTP/2 client, offline h2c oracle)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v842_tests.py
       - name: Benchmark regression gate (thresholds in bench/baseline.json)
         run: python3 bench/regression.py --runs 3
       - name: Self-hosted compiler suites + emit-c parity

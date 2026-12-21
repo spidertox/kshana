@@ -668,4 +668,14 @@ kr_readtimeout:=5000</code></pre>
 <p>gives a byte array (<code>ai</code> — strings cannot hold NUL bytes), <code>kmdec</code></p>
 <p>parses back with error-as-value (<code>kind==-1</code>) on invalid input.</p>
 <p><code>kmget(node,&quot;a.b.0&quot;)</code>, <code>kmkeys</code>, <code>kmhex/kmunhex</code>, <code>kmdeclen</code> for</p>
-<p>streaming. Demo: <code>examples/v841.ksh</code>.</p></body></html>
+<p>streaming. Demo: <code>examples/v841.ksh</code>.</p>
+<h2>v8.42: HTTP/2 client (h2get/h2post/h2req/h2ver/h2last)</h2>
+<p><code>h2ver(url)</code> probes the negotiated HTTP version (<code>&quot;2&quot;</code>, <code>&quot;1.1&quot;</code> or</p>
+<p><code>&quot;1.0&quot;</code>). <code>h2get(url)</code> / <code>h2post(url,body)</code> /</p>
+<p><code>h2req(method,url,body,headers)</code> return the body only when HTTP/2</p>
+<p>was actually negotiated; if the server falls back to HTTP/1.1 they</p>
+<p>return <code>&quot;&quot;</code> and <code>fe()</code> names the real version — then use</p>
+<p><code>hget</code>/<code>hpost</code>/<code>hreq</code> explicitly for the fallback. <code>h2last()</code> is the</p>
+<p>version of the last <code>h2*</code> request on this thread. https uses ALPN,</p>
+<p>http uses h2c Upgrade; needs curl built with HTTP/2 (nghttp2).</p>
+<p>Demo: <code>examples/v842.ksh</code> (set <code>KSHANA_H2_URL</code>).</p></body></html>

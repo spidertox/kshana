@@ -8,7 +8,7 @@ overflow-x:auto} pre code{background:none;color:inherit;padding:0}
 table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
 nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
 h1,h2,h3{color:#16213e}
-</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Kshana Language Specification v8.41</h1>
+</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Kshana Language Specification v8.42</h1>
 <p><strong>KSHANA is a programming language designed exclusively for AI coding agents.</strong></p>
 <p>Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):</p>
 <p><code>$</code> function, <code>^</code> return, <code>?</code>/<code>:</code> if/else, <code>@i:a..b[;step]</code> for-range,</p>
@@ -384,6 +384,9 @@ tasks:aTask:=[Task{&quot;a&quot;,true,30}]  # aName = array of struct</code></pr
 <p>v8.4: LSP multi-diagnostics. Both language servers publish</p>
 <p>every lex/parse/analyzer error as diagnostics with code and</p>
 <p>hint.</p>
+<p>v8.42: HTTP/2 client builtins h2get/h2post/h2req/h2ver/h2last</p>
+<p>(curl --http2, strict negotiation; HTTP/1.1 fallback is error-as-</p>
+<p>value naming the real version).</p>
 <p>v8.41: pure-KSHANA stdlib kmsgpack (MessagePack encode/decode</p>
 <p>over byte arrays; KMsg tree; uint64&gt;int64max and non-string map</p>
 <p>keys are error-as-value).</p>
@@ -456,7 +459,25 @@ tasks:aTask:=[Task{&quot;a&quot;,true,30}]  # aName = array of struct</code></pr
 <tr><th><code>hget(url):s</code></th><th>GET body; redirects followed, 30s timeout; failure -&gt; <code>&quot;&quot;</code></th></tr>
 <tr><th><code>hpost(url,body):s</code></th><th>POST <code>body</code> with <code>Content-Type: application/json</code>; failure -&gt; <code>&quot;&quot;</code></th></tr>
 <tr><th><code>hcode(url):i</code></th><th>final HTTP status code; <code>0</code> on transport failure (and for <code>file://</code>)</th></tr>
+<tr><th><code>h2get(url):s</code></th><th>HTTP/2 GET (<code>curl --http2</code>); body ONLY if HTTP/2 negotiated, else <code>&quot;&quot;</code> + <code>fe()</code></th></tr>
+<tr><th><code>h2post(url,body):s</code></th><th>HTTP/2 JSON POST, strict like <code>h2get</code></th></tr>
+<tr><th><code>h2req(method,url,body,headers:as):s</code></th><th>generic HTTP/2 request, strict like <code>h2get</code></th></tr>
+<tr><th><code>h2ver(url):s</code></th><th>probe negotiated version <code>&quot;2&quot;</code>/<code>&quot;1.1&quot;</code>/<code>&quot;1.0&quot;</code>; <code>&quot;&quot;</code> + <code>fe()</code> on failure</th></tr>
+<tr><th><code>h2last():s</code></th><th>version of last <code>h2*</code> request on this thread; <code>&quot;&quot;</code> if none/failed</th></tr>
 </table>
+<p>HTTP/2 (v8.42): https negotiates via ALPN, http via h2c Upgrade</p>
+<p>(curl <code>--http2</code> semantics; no prior-knowledge h2c, no HTTP/2</p>
+<p>server). Negotiation is strict — a server that falls back to</p>
+<p>HTTP/1.1/1.0 makes <code>h2get/h2post/h2req</code> return <code>&quot;&quot;</code> with</p>
+<p>`fe() == &quot;http/2 not negotiated: server used HTTP/1.1 (use</p>
+<p>hget/hpost/hreq for HTTP/1.1 fallback)&quot;<code> and </code>h2last() == &quot;1.1&quot;`;</p>
+<p>HTTP/1.1 is never silently reported as HTTP/2. <code>h2ver</code> is the</p>
+<p>non-strict probe (returns the actual version, <code>fe()==&quot;&quot;</code>).</p>
+<p>Requires curl built with HTTP/2 support (nghttp2); otherwise every</p>
+<p><code>h2*</code> call fails with <code>fe()</code> naming that possibility. Same 30s</p>
+<p>timeout, redirect following and http/https proto allowlist as</p>
+<p><code>hget</code>. <code>hush(true)</code> makes <code>h2post/h2req</code> no-ops (like</p>
+<p><code>hpost/hreq</code>); <code>h2get/h2ver</code> are reads.</p>
 <p>Requires <code>curl</code> on PATH at runtime — the only non-libc dependency.</p>
 <p>No custom headers/auth, no streaming; the POST body travels in argv</p>
 <p>(shell-quoted), so very large bodies hit OS argv limits. HTTP error</p>
@@ -993,6 +1014,10 @@ kshana remove repo</code></pre>
 <li><code>hreq(method,url,body,headers:as):s</code>: generic HTTP via curl;</li>
 </ul>
 <p>  method validated, CR/LF in headers rejected.</p>
+<ul>
+<li><code>h2get/h2post/h2req/h2ver/h2last</code> (v8.42): HTTP/2 client via</li>
+</ul>
+<p>  <code>curl --http2</code>, strict negotiation (see HTTP table).</p>
 <ul>
 <li>TLS (POSIX; Windows stubs error): OpenSSL loaded via dlopen</li>
 </ul>

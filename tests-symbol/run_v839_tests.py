@@ -103,8 +103,8 @@ def suite(label, cmd, td):
     try:
         init = lsp.request("initialize",
                            {"rootUri": noncanon(ws)})
-        check(f"{label} lsp initialize v8.41.0",
-              init["serverInfo"]["version"] == "8.41.0",
+        check(f"{label} lsp initialize v8.42.0",
+              init["serverInfo"]["version"] == "8.42.0",
               json.dumps(init)[:200])
         lsp.notify("initialized", {})
         syms = lsp.request("workspace/symbol", {"query": "hello839"})

@@ -352,6 +352,21 @@ spellings visible in `check`/`--strict` first. Property testing is
 stdlib-only with its own seeded LCG (global `rnd()` untouched, so a
 reported seed reproduces the failure) and verified shrinking.
 
+## v8.42 additions (HTTP/2 client)
+
+`h2get/h2post/h2req/h2ver/h2last` over `curl --http2` (https ALPN,
+http h2c Upgrade). Strict by design: an agent that asked for HTTP/2
+must never be handed an HTTP/1.1 response labelled as success, so
+fallback is `""` + `fe()` naming the negotiated version, and
+`h2last()`/`h2ver(url)` make the actual protocol observable.
+Fallback is explicit: call `hget/hpost/hreq`. No HTTP/2 server,
+no prior-knowledge h2c, no server push/multiplexing API (one curl
+process per request, like the HTTP/1.1 builtins).
+
+## v8.41 additions (kmsgpack MessagePack)
+
+Pure-KSHANA `stdlib/kmsgpack.ksh` (see README v8.41.0).
+
 ## v8.40 additions (ORM exact round-trip)
 
 `stdlib/korm.ksh`: `kqrunm(db,q):ams` returns exact values from the

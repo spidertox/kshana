@@ -975,3 +975,15 @@ gives a byte array (`ai` — strings cannot hold NUL bytes), `kmdec`
 parses back with error-as-value (`kind==-1`) on invalid input.
 `kmget(node,"a.b.0")`, `kmkeys`, `kmhex/kmunhex`, `kmdeclen` for
 streaming. Demo: `examples/v841.ksh`.
+
+## v8.42: HTTP/2 client (h2get/h2post/h2req/h2ver/h2last)
+
+`h2ver(url)` probes the negotiated HTTP version (`"2"`, `"1.1"` or
+`"1.0"`). `h2get(url)` / `h2post(url,body)` /
+`h2req(method,url,body,headers)` return the body only when HTTP/2
+was actually negotiated; if the server falls back to HTTP/1.1 they
+return `""` and `fe()` names the real version — then use
+`hget`/`hpost`/`hreq` explicitly for the fallback. `h2last()` is the
+version of the last `h2*` request on this thread. https uses ALPN,
+http uses h2c Upgrade; needs curl built with HTTP/2 (nghttp2).
+Demo: `examples/v842.ksh` (set `KSHANA_H2_URL`).

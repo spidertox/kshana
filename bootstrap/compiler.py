@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-VERSION = "8.41.0"
+VERSION = "8.42.0"
 # Deeply nested (but valid) programs recurse in parser/analyzer/codegen;
 # CPython frames are heap-allocated, so a generous limit is safe and
 # matches the self-hosted compiler, which handles thousands of levels.
@@ -151,7 +151,10 @@ BUILTINS = {"abs": (1, 1), "min": (2, 2), "max": (2, 2), "sqrt": (1, 1),
             # v7.6: zlib raw DEFLATE (websocket permessage-deflate)
             "zdef": (1, 1), "zinf": (1, 1), "zdefl": (2, 2), "zinfl": (2, 2),
             # v7.9: socket/TLS receive with timeout (slowloris guard)
-            "tcprecvt": (3, 3), "tlsrecvt": (3, 3)}
+            "tcprecvt": (3, 3), "tlsrecvt": (3, 3),
+            # v8.42: HTTP/2 client (curl --http2, strict negotiation)
+            "h2get": (1, 1), "h2post": (2, 2), "h2req": (4, 4),
+            "h2ver": (1, 1), "h2last": (0, 0)}
 # Math constants (predefined float names, shadowable): pi, tau, eu.
 CONSTANTS = {"pi": "3.141592653589793", "tau": "6.283185307179586",
              "eu": "2.718281828459045"}
@@ -2264,7 +2267,8 @@ class Analyzer:
                     "b64d", "hex", "unhex", "uuid", "ex", "padl", "padr",
                     "rpt", "hgeth", "hposth", "rln", "rdb", "chrecvs",
                     "tcprecv", "tcprecvt", "tlsrecvt", "tcperr", "uat", "uchr", "uslice", "awaits", "memstat", "tlsget", "sha1", "memcheck",
-                    "futsrace", "hreq", "tlsrecv", "tlserr", "sqlerr"):
+                    "futsrace", "hreq", "tlsrecv", "tlserr", "sqlerr",
+                    "h2get", "h2post", "h2req", "h2ver", "h2last"):
             return "string"
         if name in ("rdi", "ti", "len", "ord", "sys", "pid", "hcode", "now",
                     "rndi", "shc", "cnt", "fsz", "fmtm", "sgn", "join",
@@ -2679,12 +2683,12 @@ class Analyzer:
             need(arg_t == ["string"], "sys(command string) chahiye")
         elif name == "env":
             need(arg_t == ["string"], "env(name) chahiye")
-        elif name in ("js", "jesc", "hget", "hcode", "date", "sh", "shc",
+        elif name in ("js", "jesc", "hget", "hcode", "h2get", "h2ver", "date", "sh", "shc",
                       "ls", "mkd", "rm", "isd", "base", "dir", "ext", "rvs",
                       "cap", "ttl", "apth", "hhead", "sha256", "md5", "b64e",
                       "b64d", "hex", "unhex", "fsz", "fmtm", "thr", "out"):
             need(arg_t == ["string"], f"{name}(string) chahiye")
-        elif name in ("jget", "jnum", "jarr", "hpost", "rxm", "rxf", "cp", "mv", "cnt"):
+        elif name in ("jget", "jnum", "jarr", "hpost", "h2post", "rxm", "rxf", "cp", "mv", "cnt"):
             need(arg_t == ["string", "string"], f"{name}(string, string) chahiye")
         elif name == "jkeys":
             need(arg_t[0] == "string" and (len(arg_t) == 1 or arg_t[1] == "string"),
@@ -2845,9 +2849,9 @@ class Analyzer:
         elif name == "assertm":
             need(arg_t[0] in ("bool", "int") and arg_t[1] == "string",
                  "assertm(bool condition, string message) chahiye")
-        elif name == "hreq":
+        elif name in ("hreq", "h2req"):
             need(arg_t == ["string", "string", "string", "as"],
-                 "hreq(method, url, body, as headers) chahiye")
+                 f"{name}(method, url, body, as headers) chahiye")
         elif name == "tlslisten":
             need(arg_t[0] in ("int", "bool") and arg_t[1] == "string"
                  and arg_t[2] == "string",
@@ -6899,6 +6903,106 @@ class CodeGen:
         e('    kshana_rt_file_err = code == 0 ? "" : "http request failed (curl missing or network error)";')
         e('    return out;')
         e('}')
+        e('/* ---- v8.42: HTTP/2 client (curl --http2). Strict: h2get/h2post/')
+        e('   h2req return the body ONLY when HTTP/2 was actually negotiated;')
+        e('   if the server falls back to HTTP/1.1/1.0 they return "" and')
+        e('   fe() says so (use hget/hpost/hreq for the 1.1 fallback).')
+        e('   h2ver(url) probes and returns the negotiated version')
+        e('   ("2"/"1.1"/"1.0", "" on failure); h2last() is the version of')
+        e('   the last h2* request on this thread ("" = none/failed).')
+        e('   https: ALPN h2. http: h2c Upgrade (curl --http2). ---- */')
+        e('static _Thread_local char kshana_h2_last_buf[16] = "";')
+        e('static const char *kshana_h2last(void) {')
+        e('    return kshana_strdup_n(kshana_h2_last_buf, strlen(kshana_h2_last_buf));')
+        e('}')
+        e('static void kshana_h2_set_last(const char *ver) {')
+        e('    const char *v = ver ? ver : "";')
+        e('    if (strcmp(v, "1") == 0) v = "1.0";')
+        e('    size_t n = strlen(v);')
+        e('    if (n > 15) n = 15;')
+        e('    memcpy(kshana_h2_last_buf, v, n);')
+        e('    kshana_h2_last_buf[n] = 0;')
+        e('}')
+        e('static const char *kshana_h2_core(const char *method, const char *url, const char *body, kshana_arr_s *headers, int send_body, int json_ct) {')
+        e('    if (method) {')
+        e('        for (const char *p = method; *p; p++) {')
+        e("            int ok = (*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') || *p == '-';")
+        e('            if (!ok) { kshana_h2_set_last(""); kshana_rt_file_err = "invalid HTTP method"; return ""; }')
+        e('        }')
+        e('        if (!method[0]) { kshana_h2_set_last(""); kshana_rt_file_err = "invalid HTTP method"; return ""; }')
+        e('    }')
+        e('    kshana_sb b = {0, 0, 0};')
+        e('    kshana_sb_puts(&b, "curl -g -sS -L -m 30 --http2 --proto \'=http,https\' --proto-redir \'=http,https\'");')
+        e('    if (method) { kshana_sb_puts(&b, " -X "); kshana_sb_puts(&b, method); }')
+        e('    if (json_ct) kshana_sb_puts(&b, " -H \'Content-Type: application/json\'");')
+        e('    if (headers) {')
+        e('        for (long long k = 0; k < headers->len; k++) {')
+        e('            if (strchr(headers->data[k], 13) || strchr(headers->data[k], 10)) {')
+        e('                kshana_h2_set_last("");')
+        e('                kshana_rt_file_err = "invalid header (CR/LF)"; return ""; }')
+        e('            kshana_sb_puts(&b, " -H ");')
+        e('            kshana_sb_puts(&b, kshana_shq(headers->data[k]));')
+        e('        }')
+        e('    }')
+        e('    if (send_body) kshana_sb_puts(&b, " --data-binary @-");')
+        e('    kshana_sb_puts(&b, " -w \'\\n__KSHANA_H2VER__%{http_version}\' -- ");')
+        e('    kshana_sb_puts(&b, kshana_shq(url));')
+        e('    kshana_sb_puts(&b, " 2>/dev/null");')
+        e('    long long code = 0;')
+        e('    const char *out = kshana_capture_stdin(kshana_sb_done(&b), body, &code);')
+        e('    const char *mark = NULL;')
+        e('    for (const char *p = out; (p = strstr(p, "\\n__KSHANA_H2VER__")) != NULL; p++) mark = p;')
+        e('    if (code != 0 || !mark) {')
+        e('        kshana_h2_set_last("");')
+        e('        kshana_rt_file_err = "http/2 request failed (curl missing, built without HTTP/2, or network error)";')
+        e('        return "";')
+        e('    }')
+        e('    const char *ver = mark + 17;')
+        e('    char vbuf[16];')
+        e('    size_t vn = 0;')
+        e("    while (ver[vn] && ver[vn] != '\\n' && ver[vn] != '\\r' && ver[vn] != ' ' && vn < 15) { vbuf[vn] = ver[vn]; vn++; }")
+        e('    vbuf[vn] = 0;')
+        e('    kshana_h2_set_last(vbuf);')
+        e('    if (strcmp(vbuf, "2") != 0) {')
+        e('        char *msg = (char *)kshana_alloc(160);')
+        e('        snprintf(msg, 160, "http/2 not negotiated: server used HTTP/%s (use hget/hpost/hreq for HTTP/1.1 fallback)", kshana_h2_last_buf[0] ? kshana_h2_last_buf : "?");')
+        e('        kshana_rt_file_err = msg;')
+        e('        return "";')
+        e('    }')
+        e('    kshana_rt_file_err = "";')
+        e('    return kshana_strdup_n(out, (size_t)(mark - out));')
+        e('}')
+        e('static const char *kshana_h2get(const char *url) {')
+        e('    return kshana_h2_core(NULL, url, "", NULL, 0, 0);')
+        e('}')
+        e('static const char *kshana_h2post(const char *url, const char *body) {')
+        e('    if (kshana_hush_flag) { kshana_rt_file_err = ""; return ""; }')
+        e('    return kshana_h2_core(NULL, url, body, NULL, 1, 1);')
+        e('}')
+        e('static const char *kshana_h2req(const char *method, const char *url, const char *body, kshana_arr_s *headers) {')
+        e('    if (kshana_hush_flag) { kshana_rt_file_err = ""; return ""; }')
+        e('    return kshana_h2_core(method, url, body, headers, body && body[0] ? 1 : 0, 0);')
+        e('}')
+        e('static const char *kshana_h2ver(const char *url) {')
+        e('    kshana_sb b = {0, 0, 0};')
+        e('    kshana_sb_puts(&b, "curl -g -s -L -m 30 --http2 --proto \'=http,https\' --proto-redir \'=http,https\' -o /dev/null -w \'%{http_version}\' -- ");')
+        e('    kshana_sb_puts(&b, kshana_shq(url));')
+        e('    kshana_sb_puts(&b, " 2>/dev/null");')
+        e('    long long code = 0;')
+        e('    const char *out = kshana_capture(kshana_sb_done(&b), &code);')
+        e('    char vbuf[16];')
+        e('    size_t vn = 0;')
+        e("    while (out[vn] && out[vn] != '\\n' && out[vn] != '\\r' && out[vn] != ' ' && vn < 15) { vbuf[vn] = out[vn]; vn++; }")
+        e('    vbuf[vn] = 0;')
+        e('    if (code != 0 || vn == 0 || strcmp(vbuf, "0") == 0) {')
+        e('        kshana_h2_set_last("");')
+        e('        kshana_rt_file_err = "http/2 probe failed (curl missing, built without HTTP/2, or network error)";')
+        e('        return "";')
+        e('    }')
+        e('    kshana_h2_set_last(vbuf);')
+        e('    kshana_rt_file_err = "";')
+        e('    return kshana_h2last();')
+        e('}')
         e('typedef const char *(*kshana_strfn)(const char *);')
         e('typedef struct { pthread_t th; int used; volatile int done; kshana_strfn fn; const char *arg; const char *result; } kshana_futs_slot;')
         e('static kshana_futs_slot kshana_futs_slots[256];')
@@ -9669,7 +9773,7 @@ class CodeGen:
             path = args[1] if len(args) > 1 else '""'
             return f"kshana_jkeys({args[0]}, {path})"
         if name in ("fr", "fw", "fa", "fx", "up", "lo", "tr", "has",
-                    "pre", "suf", "rep", "js", "jget", "jnum", "jarr", "jesc", "jobj", "hget", "hpost", "hcode", "now", "today", "date", "clock", "rnd", "rndi", "seed", "rxm", "rxf", "rxr", "sh", "shc", "ls", "mkd", "rm", "cp", "mv", "isd", "base", "dir", "ext", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "log", "log10", "exp", "sinh", "cosh", "tanh", "hypot", "sgn", "padl", "padr", "rpt", "rvs", "cap", "ttl", "cnt", "fsz", "fmtm", "apth", "home", "tmpd", "exe", "slp", "hgeth", "hposth", "hhead", "sha256", "md5", "sha1", "b64e", "b64d", "hex", "unhex", "uuid", "thr", "ex", "nproc", "rln", "tty", "out", "rdb"):
+                    "pre", "suf", "rep", "js", "jget", "jnum", "jarr", "jesc", "jobj", "hget", "hpost", "hcode", "now", "today", "date", "clock", "rnd", "rndi", "seed", "rxm", "rxf", "rxr", "sh", "shc", "ls", "mkd", "rm", "cp", "mv", "isd", "base", "dir", "ext", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "log", "log10", "exp", "sinh", "cosh", "tanh", "hypot", "sgn", "padl", "padr", "rpt", "rvs", "cap", "ttl", "cnt", "fsz", "fmtm", "apth", "home", "tmpd", "exe", "slp", "hgeth", "hposth", "hhead", "sha256", "md5", "sha1", "b64e", "b64d", "hex", "unhex", "uuid", "thr", "ex", "nproc", "rln", "tty", "out", "rdb", "h2get", "h2post", "h2req", "h2ver", "h2last"):
             return f"kshana_{name}({', '.join(args)})"
         if name == "clamp":
             suffix = "f" if "float" in arg_t else "i"
@@ -10033,6 +10137,8 @@ _GENERIC_BUILTIN_RET = {
     "tlsrecv": "string", "tlserr": "string", "sqlerr": "string",
     "tlssendb": "int", "tlsrecvb": "ai", "zdef": "ai", "zinf": "ai", "zdefl": "ai", "zinfl": "ai",
     "tcprecvt": "string", "tlsrecvt": "string",
+    "h2get": "string", "h2post": "string", "h2req": "string",
+    "h2ver": "string", "h2last": "string",
     "assert": "bool", "assertm": "bool",
 }
 
@@ -11377,6 +11483,11 @@ LSP_BUILTIN_DOCS = [
     ('memstat', 'memstat():s — arena stats JSON (allocs/live_bytes/chunks/peak_chunks/resets/freed_bytes)'),
     ('tlsset', 'tlsset(key,value):b — thread-local string slot (32 keys/thread)'),
     ('tlsget', 'tlsget(key):s — thread-local string slot, "" if unset'),
+    ('h2get', 'h2get(url):s — HTTP/2 GET via curl --http2; body only if HTTP/2 negotiated, else "" + fe() (h2last() tells actual version)'),
+    ('h2post', 'h2post(url,body):s — HTTP/2 JSON POST, strict like h2get'),
+    ('h2req', 'h2req(method,url,body,headers:as):s — generic HTTP/2 request, strict like h2get'),
+    ('h2ver', 'h2ver(url):s — probe negotiated HTTP version "2"/"1.1"/"1.0", "" + fe() on failure'),
+    ('h2last', 'h2last():s — version of last h2* request on this thread, "" if none/failed'),
 ]
 
 # --------------------------------------------------------------------------
@@ -12047,7 +12158,7 @@ def run_repl(json_errors: bool = False) -> int:
     """Line-by-line REPL: state = accumulated decls + statements. Each
     entry recompiles the session, but the replay runs under hush(true)
     (v6.6): prior prints/err/out are suppressed and side-effect builtins
-    (fw/fa/sys/sh/shc/hpost/mkd/rm/cp/mv/slp) are no-ops, so side
+    (fw/fa/sys/sh/shc/hpost/h2post/h2req/mkd/rm/cp/mv/slp) are no-ops, so side
     effects do not repeat; only the new entry runs for real. seed(12345)
     makes rnd replay deterministic. An entry that fails to compile or
     exits non-zero is not committed. Bare expressions are printed.

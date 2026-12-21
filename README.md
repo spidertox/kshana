@@ -123,7 +123,11 @@ out:=jobj(["status","date"],["ok",today()]);!hpost("https://api.example.com/v1",
 ```
 
 HTTP shells out to `curl` (30s timeout, redirects followed) — the only
-runtime dependency beyond libc. JSON access uses dotted paths
+runtime dependency beyond libc. HTTP/2 client builtins
+(`h2get/h2post/h2req/h2ver/h2last`, v8.42) use `curl --http2` and are
+strict: the body is returned only when HTTP/2 was actually negotiated;
+on HTTP/1.1 fallback they return `""` and `fe()`/`h2last()` name the
+real version (use `hget` etc. for the fallback). JSON access uses dotted paths
 (`jget(j,"choices.0.text")`); `jobj` values that are already valid
 non-string JSON (`"42"`, `"true"`, `"{...}"`) are embedded raw, everything
 else is quoted/escaped.
@@ -131,6 +135,22 @@ else is quoted/escaped.
 Legacy keyword syntax (Hinglish, English, and Unicode aliases) still
 compiles for backward compatibility, but it is non-canonical; `kshana fmt`
 rewrites any alias form into the canonical symbol form.
+
+## What's new in v8.42.0
+
+HTTP/2 client: `h2get(url):s`, `h2post(url,body):s` (JSON),
+`h2req(method,url,body,headers:as):s`, `h2ver(url):s` (probe:
+`"2"`/`"1.1"`/`"1.0"`) and `h2last():s` (version of the last `h2*`
+request on this thread). Implemented over `curl --http2` (https:
+ALPN; http: h2c Upgrade), same 30s/redirect/proto-allowlist rules as
+`hget`. Strict negotiation: if the server falls back to HTTP/1.1,
+`h2get` returns `""` and `fe()` says `http/2 not negotiated: server
+used HTTP/1.1 ...` — HTTP/1.1 is never silently reported as HTTP/2.
+Verified offline against a hand-built h2c Upgrade server in the test
+suite (both compilers) and manually against a public https endpoint
+(ALPN `2`). Needs a curl built with HTTP/2 (nghttp2); without it the
+builtins fail with a clear `fe()`. No HTTP/2 server yet.
+Full notes: `docs/releases/v8.42.0.md`.
 
 ## What's new in v8.41.0
 
@@ -1233,8 +1253,8 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 ```
 
 Every test program is compiled to a native binary and verified against its
-expected output. Latest run (v8.41.0): **8/8 legacy, 94/94 canonical,
-102/102 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
+expected output. Latest run (v8.42.0): **8/8 legacy, 95/95 canonical,
+103/103 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
 48/50 v6.3 LSP/debugger/platform + 2 mingw skips (both compilers),
 70/70 v6.4 fuzz-regression/security/memory (both compilers),
 44/44 v6.6, 41/41 v6.7, 42/42 v6.8, 44/44 v6.9, 18/18 v7.0,
@@ -1247,10 +1267,11 @@ multi-diagnostics (both compilers), 5/5 v8.5 playground,
 22/22 v8.39 LSP URI canonicalization (both compilers),
 12/12 v8.40 ORM exact round-trip (both compilers),
 6/6 v8.41 kmsgpack MessagePack oracle corpus (both compilers),
+9/9 v8.42 HTTP/2 client offline h2c oracle (both compilers),
 fixpoint identical
-(Python/stage1/stage2 emit byte-identical C, 28,475 lines),
-356/356 under the self-compiler with emit-c byte-identical
-249/249, playground 49/49 under node,
+(Python/stage1/stage2 emit byte-identical C, 28,675 lines),
+359/359 under the self-compiler with emit-c byte-identical
+251/251, playground 49/49 under node,
 version check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through
 the Python compiler, 2,400 through the self-hosted compiler under
 ASan/UBSan, zero crashes/hangs; v6.6.0 smoke re-run 3,000 + 200x3,

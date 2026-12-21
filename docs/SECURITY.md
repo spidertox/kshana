@@ -10,7 +10,7 @@ could escape into a capability the author did not write.
 
 ## Audit results (v6.4.0)
 
-### HTTP builtins (`hget`/`hpost`/`hcode`/`hgeth`/`hposth`/`hhead`)
+### HTTP builtins (`hget`/`hpost`/`hcode`/`hgeth`/`hposth`/`hhead`, HTTP/2 `h2get`/`h2post`/`h2req`/`h2ver` since v8.42)
 Implemented as a `curl` subprocess with every argument single-quote
 escaped (`kshana_shq`) — shell injection through URL/body/headers was
 already impossible and is regression-tested. Fixed in v6.4.0:

@@ -76,7 +76,7 @@ n:=kjparse(&quot;{\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&q
 <tr><th>Arena allocator, array/map/string storage</th><th>It <em>is</em> the memory model. KSHANA values are C structs/pointers; there is no address-of, pointer arithmetic or manual allocation in the language to build it from.</th></tr>
 <tr><th>Print formatting (<code>%.15g</code> floats, struct/map printing)</th><th>Needs libc <code>printf</code> float formatting; a KSHANA reimplementation would be a float-to-decimal algorithm with correctness risk for zero user benefit.</th></tr>
 <tr><th>File/process I/O (<code>fr/fw/sh/sys</code>), <code>args/env/cwd/pid</code></th><th>Direct syscalls / <code>popen</code> / <code>exec</code>. The language has no FFI, by design (one spelling, no unsafe escape hatch).</th></tr>
-<tr><th>HTTP (<code>hget</code>…)</th><th>Shells out to <code>curl</code> for TLS; a pure-KSHANA TLS stack is out of scope and would be a security liability.</th></tr>
+<tr><th>HTTP (<code>hget</code>…, HTTP/2 <code>h2get</code>…)</th><th>Shells out to <code>curl</code> for TLS/HTTP2; a pure-KSHANA TLS/HTTP2 stack is out of scope and would be a security liability.</th></tr>
 <tr><th>Regex (<code>rxm/rxf/rxr</code>)</th><th>POSIX ERE via libc <code>regex.h</code>. A backtracking engine in KSHANA is <em>possible</em> but would change dialect/perf and invite ReDoS differences; not worth it.</th></tr>
 <tr><th>Threads, locks, channels (<code>spn/join/lnew/chnew</code>)</th><th>pthreads primitives; the synchronization itself cannot be expressed in the language it synchronizes.</th></tr>
 <tr><th>Stack trace (<code>trace()</code>, error JSON <code>&quot;stack&quot;</code>)</th><th>Walks the C frame-pointer chain; only generated C knows the frame layout.</th></tr>
