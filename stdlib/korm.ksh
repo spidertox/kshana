@@ -1,4 +1,4 @@
-# korm.ksh — query builder + ORM-lite over SQLite (v7.2.0).
+# korm.ksh — query builder + ORM-lite over SQLite (v7.6.0).
 # Import:  &"stdlib/korm.ksh"          (path relative to your file)
 # Values are ALWAYS bound with ? parameters (sqlexecp/sqlqueryp) —
 # never string-interpolated. Identifiers (table/column names) cannot
@@ -27,8 +27,11 @@
 #   kormgeti(row,col):i kormgetf(row,col):f kormgetb(row,col):b
 #   kqwherei(q,col,op,val:i) kqwheref(q,col,op,val:f) typed params
 # Column lists come from PRAGMA table_info, so tables created outside
-# korm work too. Values containing tab/newline cannot round-trip
-# through sqlquery's tab-joined rows (inherited limit).
+# korm work too. ORM reads hex-encode every value in SQL
+# (case when c is null then 'N' else 'V'||hex(c) end) so tab,
+# newline and other control bytes round-trip exactly through
+# sqlquery's tab-joined rows (v7.6); NULL still reads back as ""
+# (ms has no null). Raw kqrun rows stay tab-joined plain text.
 
 %KQ{sql:s,params:as}
 
@@ -103,12 +106,22 @@ ids:=sqlquery(db,"select last_insert_rowid()")
 ?|ids|==0{^-1}
 ^ti(ids[0])
 }
+# select-list that hex-encodes values (see header): N = NULL,
+# V<hex> = value bytes. Identifiers already validated by kormcols.
+$kormsel(cols:as):s{
+parts:as:=[]
+@c:cols{parts<<"case when "+c+" is null then 'N' else 'V'||hex(cast("+c+" as blob)) end"}
+^jn(parts,",")
+}
 $kormrow(cols:as,line:s):ms{
 parts:=sp(line,"\t")
 row:ms:={}
 @i:0..|cols|-1{
 v:=""
-?i<|parts|{v:=parts[i]}
+?i<|parts|{
+raw:=parts[i]
+?pre(raw,"V"){v:=unhex(raw[1:])}
+}
 row[cols[i]]:=v
 }
 ^row
@@ -117,7 +130,7 @@ $kormfind(db:i,table:s,id:i):ms{
 cols:=kormcols(db,table)
 empty:ms:={}
 ?|cols|==0{^empty}
-rows:=sqlqueryp(db,"select "+jn(cols,",")+" from "+kqident(table)+" where id=?",[ts(id)])
+rows:=sqlqueryp(db,"select "+kormsel(cols)+" from "+kqident(table)+" where id=?",[ts(id)])
 ?|rows|==0{^empty}
 ^kormrow(cols,rows[0])
 }
@@ -125,7 +138,7 @@ $kormall(db:i,table:s):ams{
 cols:=kormcols(db,table)
 out:ams:=[]
 ?|cols|==0{^out}
-@line:sqlquery(db,"select "+jn(cols,",")+" from "+kqident(table)+" order by id"){
+@line:sqlquery(db,"select "+kormsel(cols)+" from "+kqident(table)+" order by id"){
 out<<kormrow(cols,line)
 }
 ^out
@@ -134,7 +147,7 @@ $kormwhere(db:i,table:s,col:s,val:s):ams{
 cols:=kormcols(db,table)
 out:ams:=[]
 ?|cols|==0{^out}
-@line:sqlqueryp(db,"select "+jn(cols,",")+" from "+kqident(table)+" where "+kqident(col)+"=? order by id",[val]){
+@line:sqlqueryp(db,"select "+kormsel(cols)+" from "+kqident(table)+" where "+kqident(col)+"=? order by id",[val]){
 out<<kormrow(cols,line)
 }
 ^out

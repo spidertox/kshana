@@ -1,4 +1,4 @@
-# Kshana Language Specification v7.5
+# Kshana Language Specification v8.32
 
 **KSHANA is a programming language designed exclusively for AI coding agents.**
 Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):
@@ -303,6 +303,133 @@ edge cases, shrinking, `kp_last` report) and `ksnap.ksh` snapshot
 testing (`ksnap/ksnapcheck/ksdiff`, `KSHANA_SNAP_UPDATE=1`).
 Benchmark regression gate: `bench/regression.py` + `bench/baseline.json`
 thresholds (ratio + slack), wired into `ci/github-actions.yml`.
+
+v7.6: `zdef/zinf(bytes:ai):ai` raw DEFLATE via dlopen(libz)
+(zlib1.dll on Windows), error-as-value (`[]` + `fe()`);
+`zdefl(bytes,sync:b)` with sync=true uses Z_SYNC_FLUSH and
+`zinfl(bytes,partial:b)` with partial=true accepts a
+sync-flushed stream without stream-end — the pair RFC 7692
+permessage-deflate needs. Websocket (`stdlib/kws.ksh`)
+negotiates subprotocols: server allow-list global
+`kw_protocols:as` (first client-offered match wins), client
+`kwconnectp/kwconnectsp/kwconnectspi(host,port,path,protocols,deflate)`,
+negotiated value via `kw_negproto()`/`kw_negdeflate()`
+(thread-local, pool-safe); a server-selected protocol the
+client did not offer fails the handshake. Permessage-deflate:
+server opt-in global `kw_deflate:b`, no-context-takeover both
+ways, RSV1 on compressed data frames (control frames never
+compressed); `kwparse` still rejects RSV1, `kwparsex(raw,mask,allowdeflate)`
+returns `[status,fin,op,len,consumed,rsv1,payload...]`.
+ORM (`stdlib/korm.ksh`) reads hex-encode values in SQL
+(`'V'||hex(cast(c as blob))`, `'N'` for NULL) so tab/newline
+round-trip; NULL reads back as `""`. Self-hosted LSP
+percent-encodes workspace file URIs.
+
+v7.7: regex on Windows. `rxm/rxf/rxr` use POSIX `regcomp`
+(REG_EXTENDED|REG_NEWLINE) where available; on Windows (no
+`regex.h`) the runtime embeds a Thompson-NFA (Pike VM) engine with
+the same leftmost-longest semantics: literals, `. ^ $`, bracket
+and POSIX classes, `* +? {m,n}`, alternation, groups, punctuation
+escapes plus `\n \t \r`, and GNU `\s \S \w \W \b \B \< \>`.
+No backreferences (`\1` is a literal `1` in the own engine,
+unlike glibc); pattern caps 16384 AST nodes / 32768 NFA
+instructions, overflow or invalid pattern is error-as-value
+(`fe()` = "invalid regex pattern"). Defining `KSHANA_OWN_REGEX`
+forces the own engine on any platform. Arena: `memreset` caches
+up to 8 freed standard 1 MiB chunks for reuse; the debug registry
+compacts on reset. `kbpow(a,n)` throws on negative `n`.
+
+v7.8: WASI/browser build. The compiler builds for
+`wasm32-wasi` (`scripts/build_wasm.py`); `check`/`fmt`/`emit-c`/
+`lsp` work fully there (playground Check/Fmt/Emit C buttons run
+it through an in-memory WASI shim). WASI preview1 has no
+subprocesses, sockets, signals or dlopen: `sh/sys/hget/tls/sql/
+zdef` and socket builtins return error-as-value, regex uses the
+own NFA engine, and try/catch cannot catch (`thr()` exits with
+structured R110) because zig-musl has no setjmp runtime.
+`run`/`build` need a C compiler subprocess and do not work in
+the WASM build; the playground Run button is a JS subset
+interpreter.
+
+v7.9: receive timeouts + router streaming. `tcprecvt(fd,max,ms):s`
+and `tlsrecvt(handle,max,ms):s` wait at most `ms` for data
+(negative = block like `tcprecv`); on timeout they return `""`
+with `tcperr()`/`tlserr()` = `"timeout"`. TLS timeout is
+socket-level: plaintext already buffered inside OpenSSL is not
+visible to poll/select, so a timeout can fire while a buffered
+record waits (call again to drain). Router (`stdlib/kweb.ksh`):
+`%%KChunkSource{next():s}` (chunk, `""` = end; state in an
+array/map field or global because method `self` is a copy),
+`krstream(code,ctype,src)`, `krssestream(src)`, `krsse(data)`;
+the server sends chunked frames as chunks arrive and stops on
+disconnect. `krbytesresp(code,ctype,bytes:ai)` sends a NUL-safe
+binary body. KAfter middleware is skipped for stream/binary
+responses. `kr_readtimeout` (ms, 0 = off) bounds every router
+read (slowloris guard).
+
+v8.0: bigint at scale. `stdlib/kbig.ksh` division is Knuth
+Algorithm D over base-1e9 limbs (single-limb fast path) and
+multiplication is Karatsuba above 32 limbs; semantics unchanged
+(truncated division, remainder takes the dividend's sign,
+division by zero throws). Measured: 27,000-digit division
+60 ms, 27,000-digit square 199 ms on the development machine.
+
+v8.1: lexer multi-error. Lexical errors are collected per
+line (cap 20, deduped) and reported together in text and
+`--json-errors` form, first error unchanged. Parse errors are
+still reported one at a time.
+
+v8.2: parse multi-error. The parser recovers at statement
+boundaries (top level and inside blocks), reporting one error
+per bad statement (cap 20, deduped) in text and
+`--json-errors` form. Recovery never invents AST: failed
+statements are dropped, and compilation still fails if any
+error was collected.
+
+v8.3: owned-buffer registry. Malloc buffers behind arrays
+and string builders are sequence-registered; `memreset` frees
+those registered after the mark and compacts the registry.
+Buffers registered before the mark survive. Contract: a
+buffer first allocated after the mark must not be used after
+reset (grow pre-mark arrays before marking if they must
+survive). `memstat()` reports `owned_buffers`/`owned_bytes`.
+
+v8.4: LSP multi-diagnostics. Both language servers publish
+every lex/parse/analyzer error as diagnostics with code and
+hint.
+
+v8.32: pure-KSHANA stdlib ktrie (prefix trie).
+v8.31: pure-KSHANA stdlib kexpr (expression evaluator).
+v8.30: pure-KSHANA stdlib kgraph (graph algorithms).
+v8.29: pure-KSHANA stdlib kvec (vector math).
+v8.28: pure-KSHANA stdlib kmatrix (matrices).
+v8.27: pure-KSHANA stdlib kqueue (deque/ring).
+v8.26: pure-KSHANA stdlib kcase (case conversion).
+v8.25: pure-KSHANA stdlib krand (seeded PRNG).
+v8.24: pure-KSHANA stdlib kpath (path helpers).
+v8.23: pure-KSHANA stdlib kprog (progress/sparkline).
+v8.22: pure-KSHANA stdlib kcolor (ANSI colors).
+v8.21: pure-KSHANA stdlib kvalid (validators).
+v8.20: pure-KSHANA stdlib kcrc (checksums).
+v8.19: pure-KSHANA stdlib kbase (base32/base58).
+v8.18: pure-KSHANA stdlib ktmpl (HTML template).
+v8.17: pure-KSHANA stdlib kfmt (number formatting).
+v8.16: pure-KSHANA stdlib ktable (tables).
+v8.15: pure-KSHANA stdlib kglob (glob matching).
+v8.14: pure-KSHANA stdlib kdiff (line diff).
+v8.13: pure-KSHANA stdlib ksemver (semantic versions).
+v8.12: pure-KSHANA stdlib kurl (URL handling).
+v8.11: pure-KSHANA stdlib ktime (durations/backoff).
+v8.10: pure-KSHANA stdlib kenv (.env config).
+v8.9: pure-KSHANA stdlib kstats (statistics).
+v8.8: pure-KSHANA stdlib kds (set/heap/LRU).
+v8.7: pure-KSHANA stdlib kcli (CLI parsing) + klog (leveled
+logging).
+v8.6: kbpowmod Montgomery reduction (gcd(m,1e9)=1), division
+fallback otherwise; results identical.
+v8.5: playground subset expansion (crypto/unicode/assert/
+JSON handles/memstat stubs in the JS Run interpreter;
+canonical 28_crypto matches native output byte-identically).
 
 ## 8. v5.1 additions — agent standard library
 

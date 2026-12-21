@@ -10,6 +10,251 @@ before that), so early entries summarize what those documents record
 rather than quoting per-commit history. Dates are given only where the
 project record states them.
 
+## [8.32.0] - 2026-12-21
+
+Pure-KSHANA stdlib ktrie: prefix trie autocomplete.
+Docs/Termux/Intelli plugin synced (plugin v1.41.0).
+
+## [8.31.0] - 2026-12-21
+
+Pure-KSHANA stdlib kexpr: safe arithmetic evaluator.
+Docs/Termux/Intelli plugin synced (plugin v1.40.0).
+
+## [8.30.0] - 2026-12-21
+
+Pure-KSHANA stdlib kgraph: BFS/DFS/path/topo/dijkstra.
+Docs/Termux/Intelli plugin synced (plugin v1.39.0).
+
+## [8.29.0] - 2026-12-21
+
+Pure-KSHANA stdlib kvec: vector math + softmax.
+Docs/Termux/Intelli plugin synced (plugin v1.38.0).
+
+## [8.28.0] - 2026-12-21
+
+Pure-KSHANA stdlib kmatrix: add/sub/mul/transpose/det/inv.
+Docs/Termux/Intelli plugin synced (plugin v1.37.0).
+
+## [8.27.0] - 2026-12-21
+
+Pure-KSHANA stdlib kqueue: deque + ring buffer.
+Docs/Termux/Intelli plugin synced (plugin v1.36.0).
+
+## [8.26.0] - 2026-12-21
+
+Pure-KSHANA stdlib kcase: snake/kebab/camel/Pascal/
+SCREAMING/title conversion.
+Docs/Termux/Intelli plugin synced (plugin v1.35.0).
+
+## [8.25.0] - 2026-12-21
+
+Pure-KSHANA stdlib krand: seeded PRNG, shuffle/sample.
+Docs/Termux/Intelli plugin synced (plugin v1.34.0).
+
+## [8.24.0] - 2026-12-21
+
+Pure-KSHANA stdlib kpath: norm/join/rel/stem/abs.
+Docs/Termux/Intelli plugin synced (plugin v1.33.0).
+
+## [8.23.0] - 2026-12-20
+
+Pure-KSHANA stdlib kprog: progress bar, ETA, spinner,
+sparkline.
+Docs/Termux/Intelli plugin synced (plugin v1.32.0).
+
+## [8.22.0] - 2026-12-20
+
+Pure-KSHANA stdlib kcolor: ANSI colors, NO_COLOR/tty
+detection, strip.
+Docs/Termux/Intelli plugin synced (plugin v1.31.0).
+
+## [8.21.0] - 2026-12-20
+
+Pure-KSHANA stdlib kvalid: email/url/ipv4/uuid/phone-in/slug.
+Docs/Termux/Intelli plugin synced (plugin v1.30.0).
+
+## [8.20.0] - 2026-12-20
+
+Pure-KSHANA stdlib kcrc: CRC32/Adler32 checksums, kxor.
+Docs/Termux/Intelli plugin synced (plugin v1.29.0).
+
+## [8.19.0] - 2026-12-20
+
+Pure-KSHANA stdlib kbase: base32 + base58 codecs.
+Docs/Termux/Intelli plugin synced (plugin v1.28.0).
+
+## [8.18.0] - 2026-12-20
+
+Pure-KSHANA stdlib ktmpl: HTML escape/unescape,
+{{template}} rendering (escaped by default).
+Docs/Termux/Intelli plugin synced (plugin v1.27.0).
+
+## [8.17.0] - 2026-12-20
+
+Pure-KSHANA stdlib kfmt: human bytes, commas, percent,
+fixed decimals.
+Docs/Termux/Intelli plugin synced (plugin v1.26.0).
+
+## [8.16.0] - 2026-12-20
+
+Pure-KSHANA stdlib ktable: ASCII + Markdown tables.
+Docs/Termux/Intelli plugin synced (plugin v1.25.0).
+
+## [8.15.0] - 2026-12-20
+
+Pure-KSHANA stdlib kglob: *, **, ?, character classes.
+Docs/Termux/Intelli plugin synced (plugin v1.24.0).
+
+## [8.14.0] - 2026-12-20
+
+Pure-KSHANA stdlib kdiff: LCS line diff + stats.
+Docs/Termux/Intelli plugin synced (plugin v1.23.0).
+
+## [8.13.0] - 2026-12-20
+
+Pure-KSHANA stdlib ksemver: parse/compare/range-satisfy.
+Docs/Termux/Intelli plugin synced (plugin v1.22.0).
+
+## [8.12.0] - 2026-12-20
+
+Pure-KSHANA stdlib kurl: percent encode/decode, URL parse,
+query map, URL build.
+Docs/Termux/Intelli plugin synced (plugin v1.21.0).
+
+## [8.11.0] - 2026-12-20
+
+Pure-KSHANA stdlib ktime: duration parse/format, relative
+time, exponential backoff with deterministic jitter.
+Docs/Termux/Intelli plugin synced (plugin v1.20.0).
+
+## [8.10.0] - 2026-12-20
+
+Pure-KSHANA stdlib kenv: .env parsing, typed config,
+env fallback, kerequire checks.
+Docs/Termux/Intelli plugin synced (plugin v1.19.0).
+
+## [8.9.0] - 2026-12-20
+
+Pure-KSHANA stdlib kstats: mean/median/mode/variance/sd/
+percentile/correlation/linear regression/z-score.
+Docs/Termux/Intelli plugin synced (plugin v1.18.0).
+
+## [8.8.0] - 2026-12-20
+
+Pure-KSHANA stdlib kds: KSet, KHeap (min-heap), KLRU cache.
+Docs/Termux/Intelli plugin synced (plugin v1.17.0).
+
+## [8.7.0] - 2026-12-20
+
+Pure-KSHANA stdlib: kcli (CLI parsing) + klog (leveled
+logging, stderr + optional file, KSHANA_LOG env).
+Docs/Termux/Intelli plugin synced (plugin v1.16.0).
+
+## [8.6.0] - 2026-12-20
+
+kbpowmod Montgomery reduction for gcd(m,1e9)=1 moduli;
+division fallback otherwise. Fuzz-verified vs pow().
+Docs/Termux/Intelli plugin synced (plugin v1.15.0).
+
+## [8.5.0] - 2026-12-20
+
+Playground subset: sha1/sha256/md5, unicode builtins,
+assert/assertm, jparse/jgeth/jfree, memstat family stubs;
+28_crypto now matches native byte-identically (49/49 node
+tests). Docs/Termux/Intelli plugin synced (plugin v1.14.0).
+
+## [8.4.0] - 2026-12-20
+
+LSP multi-diagnostics: self-hosted server publishes all
+lex/parse errors (parity with Python server + analyzer).
+Docs/Termux/Intelli plugin synced (plugin v1.13.0).
+
+## [8.3.0] - 2026-12-20
+
+Owned-buffer registry: array backing buffers and string-builder
+buffers are sequence-registered; `memreset` frees those
+registered after the mark (pre-mark buffers survive), registry
+compacts, `memstat()` gains `owned_buffers`/`owned_bytes`.
+Docs/Termux/Intelli plugin synced (plugin v1.12.0).
+
+## [8.2.0] - 2026-12-20
+
+Parse multi-error recovery in both compilers: statement-boundary
+sync (top level + blocks), one error per statement, cap 20,
+text + `--json-errors`. Docs/Termux/Intelli plugin synced
+(plugin v1.11.0).
+
+## [8.1.0] - 2026-12-20
+
+Lexer multi-error collection in both compilers: per-line
+recovery, cap 20, dedupe, text + `--json-errors` list, first
+error unchanged. Docs/Termux/Intelli plugin synced (plugin
+v1.10.0).
+
+## [8.0.0] - 2026-12-20
+
+Bigint at scale: `stdlib/kbig.ksh` division rewritten as Knuth
+Algorithm D over base-1e9 limbs (was decimal long division),
+multiplication Karatsuba above 32 limbs. Measured: 900/450-digit
+div 70 ms -> 0.15 ms; 5,400/2,700-digit div 2.6 ms (old code
+OOM); 27,000-digit div 60 ms, square 199 ms. Fuzz vs Python
+bigint 67 seeded cases both compilers. No API change. Docs/
+Termux/Intelli plugin synced (plugin v1.9.0).
+
+## [7.9.0] - 2026-12-20
+
+Router streaming/binary/timeout. New builtins
+`tcprecvt(fd,max,ms)` / `tlsrecvt(handle,max,ms)` (timeout =
+`""` + err `"timeout"`; poll/select/stub per platform).
+`stdlib/kweb.ksh`: `%%KChunkSource{next():s}` streaming via
+`krstream`/`krssestream`/`krsse` (chunked frames pulled live,
+disconnect stops, KAfter skipped for stream/binary),
+`krbytesresp(code,ctype,bytes:ai)` NUL-safe binary body, and
+`kr_readtimeout` slowloris guard on all router reads. Docs/
+Termux/Intelli plugin synced (plugin v1.8.0).
+
+## [7.8.0] - 2026-12-20
+
+WASM compiler + playground. Runtime `__wasi__` guards (both
+compilers): subprocess/socket/signal/dlopen builtins degrade to
+error-as-value on WASI, own regex engine, try/catch cannot catch
+(structured R110 exit). `scripts/build_wasm.py` builds
+`playground/kshana.wasm` (wasm32-wasi, zig cc, 615,872 bytes at
+-Os; build artifact, not committed). Playground Check/Fmt/Emit C
+buttons run the real compiler via `playground/kshana-wasm.js`
+minimal WASI shim with in-memory files; Run remains the JS subset
+interpreter. Verified under node through the shim (version,
+check ok/error, fmt, emit-c). Docs/Termux/Intelli plugin synced
+(plugin v1.7.0).
+
+## [7.7.0] - 2026-12-20
+
+Windows regex + arena reuse. `rxm/rxf/rxr` work on Windows via an
+embedded Thompson-NFA (Pike VM) regex engine used where POSIX
+`regex.h` is absent: leftmost-longest, REG_NEWLINE semantics,
+bracket/POSIX classes, `{m,n}`, alternation, groups, GNU
+`\s \S \w \W \b \B \< \>`; no backreferences. Verified
+against glibc `regcomp` (92/93 standalone cases, corpus program
+byte-identical output with `-DKSHANA_OWN_REGEX`, both compilers)
+and cross-compiled to a Windows PE with zig (compile-verified;
+real-Windows run still pending). Arena: `memreset` caches freed
+standard 1 MiB chunks (max 8) for reuse and compacts the debug
+registry. `kbpow` negative exponent throws. Docs/Termux/Intelli
+plugin synced (plugin v1.6.0).
+
+## [7.6.0] - 2026-12-20
+
+Websocket negotiation + zlib + round-trip fixes. New builtins
+`zdef/zinf` (raw DEFLATE via dlopen libz, error-as-value) and
+`zdefl/zinfl` (sync-flush/partial forms). `stdlib/kws.ksh`
+negotiates subprotocols (`kw_protocols`, `kwconnectp`,
+`kw_negproto()`) and permessage-deflate (RFC 7692, RSV1,
+no-context-takeover), verified against a raw Python zlib client.
+ORM reads hex-encode values so tab/newline round-trip; self-hosted
+LSP percent-encodes workspace URIs. Docs stale-claim sweep.
+Both compilers, fixpoint intact.
+Full notes: `docs/releases/v7.6.0.md`.
+
 ## [7.5.0] - 2026-12-20
 
 Wss + Windows sockets + migration + testing stdlib.

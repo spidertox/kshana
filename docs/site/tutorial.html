@@ -479,4 +479,155 @@ kpseed(42)
 <p><code>KSHANA_SNAP_UPDATE=1</code> rewrites snapshots deliberately. Demo:</p>
 <p><code>examples/v75.ksh</code>. Windows: sockets are real Winsock2 now (TLS and</p>
 <p>SQLite load their DLLs at runtime); cross-compiled with zig and</p>
-<p>compile-verified, real-Windows run still pending.</p></body></html>
+<p>compile-verified, real-Windows run still pending.</p>
+<h2>v7.6: compression, websocket negotiation, ORM round-trip</h2>
+<pre><code class="language-kshana">b:ai:=[]
+@i:0..999{b&lt;&lt;65+i%26}
+c:=zdef(b)              # raw DEFLATE, dlopen libz, []+fe() on error
+!|c|,|zinf(c)|          # small, 1000</code></pre>
+<p>Websocket servers can now accept subprotocols and</p>
+<p>permessage-deflate; clients offer both:</p>
+<pre><code class="language-kshana">&amp;&quot;stdlib/kws.ksh&quot;
+kw_protocols:=[&quot;chat&quot;,&quot;super&quot;]   # server allow-list
+kw_deflate:=true                 # accept permessage-deflate
+# ... kwservefd(srv,1,handler) in a thread ...
+fd:=kwconnectp(&quot;127.0.0.1&quot;,port,&quot;/&quot;,&quot;super, chat&quot;,true)
+!kw_negproto(),kw_negdeflate()   # super true</code></pre>
+<p>ORM values containing tab/newline round-trip exactly now</p>
+<p>(hex-encoded in SQL); NULL still reads back as <code>&quot;&quot;</code>.</p>
+<p>Demo: <code>examples/v76.ksh</code>.</p>
+<h2>v7.7: regex on Windows, arena chunk reuse</h2>
+<p><code>rxm/rxf/rxr</code> work on Windows now — the runtime embeds its own</p>
+<p>regex engine where POSIX <code>regex.h</code> is absent, with the same</p>
+<p>leftmost-longest results:</p>
+<pre><code class="language-kshana">!rxf(&quot;foobar&quot;,&quot;foo|foobar&quot;)        # foobar (longest, like POSIX)
+!rxm(&quot;a word b&quot;,&quot;\\bword\\b&quot;)      # true
+!rxr(&quot;a1b22c333&quot;,&quot;[0-9]+&quot;,&quot;#&quot;)     # a#b#c#</code></pre>
+<p>No backreferences in the own engine. <code>memreset</code> caches freed</p>
+<p>1 MiB arena chunks for reuse, so mark/reset loops in long-running</p>
+<p>programs stop churning malloc/free. Demo: <code>examples/v77.ksh</code>.</p>
+<h2>v7.8: real compiler in the browser (WASM)</h2>
+<p>The playground&#x27;s Check / Fmt / Emit C buttons now run the real</p>
+<p>compiler compiled to WebAssembly (<code>wasm32-wasi</code>), so errors,</p>
+<p>canonical checks and C output are exact — not the JS subset</p>
+<p>interpreter behind the Run button. Build it with</p>
+<p><code>python3 scripts/build_wasm.py</code> (needs zig) and serve the</p>
+<p><code>playground/</code> folder over http. WASI limits: no subprocesses</p>
+<p>(no native run/build), sockets, dlopen or try/catch catching.</p>
+<p>Demo: <code>examples/v78.ksh</code>.</p>
+<h2>v7.9: streaming, binary responses, read timeout</h2>
+<pre><code class="language-kshana">&amp;&quot;stdlib/kweb.ksh&quot;
+%Events{n:ai}
+$Events.next():s{self.n[0]+=1;?self.n[0]&gt;3{^&quot;&quot;}^krsse(&quot;tick &quot;+ts(self.n[0]))}
+%StreamH{d:i}
+$StreamH.handle(req:ms):s{^krssestream(Events{[0]})}
+krget(&quot;/events&quot;,StreamH{0})
+kr_readtimeout:=5000</code></pre>
+<p>Chunk-source state lives in an array field (method <code>self</code> is a</p>
+<p>copy). <code>krbytesresp(code,ctype,bytes:ai)</code> sends NUL-safe binary;</p>
+<p><code>tcprecvt(fd,max,ms)</code> / <code>tlsrecvt(h,max,ms)</code> receive with a</p>
+<p>timeout (<code>&quot;&quot;</code> + err <code>&quot;timeout&quot;</code>). Demo: <code>examples/v79.ksh</code>.</p>
+<h2>v8.0: bigint at scale</h2>
+<p><code>kbig.ksh</code> division is now Knuth Algorithm D over base-1e9</p>
+<p>limbs and multiplication is Karatsuba above 32 limbs — same</p>
+<p>API, far faster: 27,000-digit division in ~60 ms. Demo:</p>
+<p><code>examples/v80.ksh</code>.</p>
+<h2>v8.1: lexer multi-error</h2>
+<p>Every bad line is reported in one pass (cap 20), text and</p>
+<p><code>--json-errors</code> alike. Demo: <code>examples/v81.ksh</code>.</p>
+<h2>v8.2: parse multi-error</h2>
+<p>Bad statements are reported together (one per statement, cap</p>
+<p>20), top level and inside blocks. Demo: <code>examples/v82.ksh</code>.</p>
+<h2>v8.3: memreset frees owned buffers</h2>
+<p>Array/string-builder buffers made after a <code>memmark()</code> are</p>
+<p>freed by <code>memreset()</code>; pre-mark buffers survive. <code>memstat()</code></p>
+<p>shows <code>owned_buffers</code>/<code>owned_bytes</code>. Demo: <code>examples/v83.ksh</code>.</p>
+<h2>v8.4: LSP multi-diagnostics</h2>
+<p>The language server publishes every lex/parse/analyzer error</p>
+<p>at once. Demo: <code>examples/v84.ksh</code>.</p>
+<h2>v8.5: playground crypto/unicode/assert</h2>
+<p>Browser Run now includes sha1/sha256/md5, unicode builtins,</p>
+<p>assert and JSON handles. Demo: <code>examples/v85.ksh</code>.</p>
+<h2>v8.6: Montgomery kbpowmod</h2>
+<p><code>kbpowmod</code> uses Montgomery reduction when gcd(m,1e9)=1.</p>
+<p>Demo: <code>examples/v86.ksh</code>.</p>
+<h2>v8.7: kcli + klog</h2>
+<p><code>&amp;&quot;stdlib/kcli.ksh&quot;</code> parses CLI args; <code>&amp;&quot;stdlib/klog.ksh&quot;</code></p>
+<p>logs with levels to stderr. Demo: <code>examples/v87.ksh</code></p>
+<p>(run with <code>-- --name krishna --fast</code>).</p>
+<h2>v8.8: kds data structures</h2>
+<p><code>&amp;&quot;stdlib/kds.ksh&quot;</code> gives KSet, KHeap (min-heap) and KLRU</p>
+<p>cache. Demo: <code>examples/v88.ksh</code>.</p>
+<h2>v8.9: kstats statistics</h2>
+<p><code>&amp;&quot;stdlib/kstats.ksh&quot;</code> gives mean/median/variance/sd/</p>
+<p>percentile/correlation/linear regression. Demo:</p>
+<p><code>examples/v89.ksh</code>.</p>
+<h2>v8.10: kenv .env config</h2>
+<p><code>&amp;&quot;stdlib/kenv.ksh&quot;</code> parses .env files with typed getters.</p>
+<p>Demo: <code>examples/v810.ksh</code>.</p>
+<h2>v8.11: ktime durations</h2>
+<p><code>&amp;&quot;stdlib/ktime.ksh&quot;</code> parses/formats durations and gives</p>
+<p>retry backoff. Demo: <code>examples/v811.ksh</code>.</p>
+<h2>v8.12: kurl URL handling</h2>
+<p><code>&amp;&quot;stdlib/kurl.ksh&quot;</code> parses/builds URLs and encodes query</p>
+<p>params. Demo: <code>examples/v812.ksh</code>.</p>
+<h2>v8.13: ksemver</h2>
+<p><code>&amp;&quot;stdlib/ksemver.ksh&quot;</code> parses/compares versions and</p>
+<p>checks ranges like <code>^1.2</code>. Demo: <code>examples/v813.ksh</code>.</p>
+<h2>v8.14: kdiff line diff</h2>
+<p><code>&amp;&quot;stdlib/kdiff.ksh&quot;</code> diffs line arrays/text. Demo:</p>
+<p><code>examples/v814.ksh</code>.</p>
+<h2>v8.15: kglob matching</h2>
+<p><code>&amp;&quot;stdlib/kglob.ksh&quot;</code> matches <code>*</code>, <code>**</code>, <code>?</code>, <code>[a-z]</code></p>
+<p>patterns. Demo: <code>examples/v815.ksh</code>.</p>
+<h2>v8.16: ktable tables</h2>
+<p><code>&amp;&quot;stdlib/ktable.ksh&quot;</code> renders ASCII/Markdown tables.</p>
+<p>Demo: <code>examples/v816.ksh</code>.</p>
+<h2>v8.17: kfmt number formatting</h2>
+<p><code>&amp;&quot;stdlib/kfmt.ksh&quot;</code> formats bytes/commas/percent.</p>
+<p>Demo: <code>examples/v817.ksh</code>.</p>
+<h2>v8.18: ktmpl HTML template</h2>
+<p><code>&amp;&quot;stdlib/ktmpl.ksh&quot;</code> renders <code>{{name}}</code> escaped,</p>
+<p><code>{{{name}}}</code> raw. Demo: <code>examples/v818.ksh</code>.</p>
+<h2>v8.19: kbase codecs</h2>
+<p><code>&amp;&quot;stdlib/kbase.ksh&quot;</code> gives base32/base58 encode/decode.</p>
+<p>Demo: <code>examples/v819.ksh</code>.</p>
+<h2>v8.20: kcrc checksums</h2>
+<p><code>&amp;&quot;stdlib/kcrc.ksh&quot;</code> gives CRC32/Adler32. Demo:</p>
+<p><code>examples/v820.ksh</code>.</p>
+<h2>v8.21: kvalid validators</h2>
+<p><code>&amp;&quot;stdlib/kvalid.ksh&quot;</code> validates email/url/ipv4/uuid/</p>
+<p>Indian mobile/slug. Demo: <code>examples/v821.ksh</code>.</p>
+<h2>v8.22: kcolor ANSI colors</h2>
+<p><code>&amp;&quot;stdlib/kcolor.ksh&quot;</code> colors terminal output, honoring</p>
+<p>NO_COLOR. Demo: <code>examples/v822.ksh</code>.</p>
+<h2>v8.23: kprog progress</h2>
+<p><code>&amp;&quot;stdlib/kprog.ksh&quot;</code> renders progress bars/ETA/sparkline.</p>
+<p>Demo: <code>examples/v823.ksh</code>.</p>
+<h2>v8.24: kpath helpers</h2>
+<p><code>&amp;&quot;stdlib/kpath.ksh&quot;</code> normalizes/joins paths lexically.</p>
+<p>Demo: <code>examples/v824.ksh</code>.</p>
+<h2>v8.25: krand seeded PRNG</h2>
+<p><code>&amp;&quot;stdlib/krand.ksh&quot;</code> gives reproducible random numbers.</p>
+<p>Demo: <code>examples/v825.ksh</code>.</p>
+<h2>v8.26: kcase conversion</h2>
+<p><code>&amp;&quot;stdlib/kcase.ksh&quot;</code> converts snake/camel/Pascal/etc.</p>
+<p>Demo: <code>examples/v826.ksh</code>.</p>
+<h2>v8.27: kqueue deque/ring</h2>
+<p><code>&amp;&quot;stdlib/kqueue.ksh&quot;</code> gives deque + ring buffer.</p>
+<p>Demo: <code>examples/v827.ksh</code>.</p>
+<h2>v8.28: kmatrix matrices</h2>
+<p><code>&amp;&quot;stdlib/kmatrix.ksh&quot;</code> gives matrix add/mul/det/inv.</p>
+<p>Demo: <code>examples/v828.ksh</code>.</p>
+<h2>v8.29: kvec vector math</h2>
+<p><code>&amp;&quot;stdlib/kvec.ksh&quot;</code> gives dot/cosine/softmax etc.</p>
+<p>Demo: <code>examples/v829.ksh</code>.</p>
+<h2>v8.30: kgraph algorithms</h2>
+<p><code>&amp;&quot;stdlib/kgraph.ksh&quot;</code> gives BFS/DFS/path/topo/dijkstra.</p>
+<p>Demo: <code>examples/v830.ksh</code>.</p>
+<h2>v8.31: kexpr evaluator</h2>
+<p><code>&amp;&quot;stdlib/kexpr.ksh&quot;</code> evaluates arithmetic safely.</p>
+<p>Demo: <code>examples/v831.ksh</code>.</p>
+<h2>v8.32: ktrie autocomplete</h2>
+<p><code>&amp;&quot;stdlib/ktrie.ksh&quot;</code> gives prefix completion.</p>
+<p>Demo: <code>examples/v832.ksh</code>.</p></body></html>

@@ -20,9 +20,9 @@ const MATCH = ["01_fibonacci","03_primes","04_strings","05_if_else",
   "10_foreach_sort","11_strings","13_builtins","15_structs","16_match",
   "18_higher_order","20_selfhost","21_json","22_regex","26_regressions",
   "27_math_string","29_methods_try","32_stdlib_edges","33_nested_arrays",
-  "34_maps","36_embedding_interfaces","37_result_trace"];
+  "34_maps","36_embedding_interfaces","37_result_trace","28_crypto"];
 const UNSUPPORTED = ["12_input","14_data_demo","17_stdlib","19_modules",
-  "24_process_http","25_paths","28_crypto","30_concurrency","31_file_misc",
+  "24_process_http","25_paths","30_concurrency","31_file_misc",
   "35_locks_channels","38_stdlib_kshana"];
 // 02_loop_sum (100M iterations) hits the playground step cap by design;
 // 23_time_random depends on wall clock / seeded RNG sequence.
@@ -65,6 +65,10 @@ const CASES = [
   ["generics-subset", "$id<T>(x:T):T{^x}\n$first<T>(a:aT):T{^a[0]}\n%Box<T>{v:T}\n$Box<T>.get():T{^self.v}\nb:Box<i>:=Box{42};!id(7),id(\"s\"),first([9,8]),b.get()",
    "7 s 9 42\n"],
   ["exit-code", "!\"hi\";^^3", "hi\n", 3],
+  ["crypto-unicode", "!sha1(\"abc\"),ulen(\"नमस्ते\"),uat(\"नमस्ते\",0),ucode(\"नमस्ते\",0),uslice(\"नमस्ते\",0,2)",
+   "a9993e364706816aba3e25717850c26c9cd0d89d 6 न 2344 नम\n"],
+  ["assert-jparse", "assert(1<2);h:=jparse(\"{\\\"a\\\":42}\");!jgeth(h,\"a\"),jfree(h)",
+   "42 true\n"],
 ];
 for (const [name, src, exp, code] of CASES) check("case " + name, () => {
   const r = runKshana(src);

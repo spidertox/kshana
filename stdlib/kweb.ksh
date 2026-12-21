@@ -1,8 +1,8 @@
-# kweb.ksh — HTTP router framework on the socket server (v7.3.0).
+# kweb.ksh - HTTP router framework on the socket server (v7.3.0).
 # Import:  &"stdlib/kweb.ksh"          (path relative to your file)
 # Handlers are structs implementing KHandler (no lambdas in KSHANA,
 # interfaces are the callback mechanism). Middleware: KBefore runs
-# before routing's handler — return "" to continue, or a full HTTP
+# before routing's handler - return "" to continue, or a full HTTP
 # response (krresp/krtext/...) to short-circuit. KAfter sees and may
 # replace the response. Registration order = execution order.
 #
@@ -44,12 +44,29 @@
 # q:<query-param> (URL-decoded), plus path params by name.
 # Responses: krresp(code,ctype,body) krtext(body) krhtml(body)
 #            krjson(body) krnotfound() krredirect(url)
-# Limits: text bodies (no NUL), header block <= 64 KiB, no HTTP/2,
-# no streaming response API (krchunked encodes a complete body).
+# Streaming (v7.9): %%KChunkSource{next():s} - return chunks, "" = end.
+#   krstream(code,ctype,src) / krssestream(src) (text/event-stream;
+#   format events with krsse(data)). The server pulls chunks and
+#   sends chunked frames as they arrive; a client disconnect stops
+#   the pull. NOTE: method self is a copy, so chunk-source state
+#   must live in an array/map field (shared) or a global, not a
+#   plain int field. KAfter middleware is skipped for stream/binary
+#   responses (it cannot wrap a body that does not exist yet).
+# Binary (v7.9): krbytesresp(code,ctype,bytes:ai) - NUL-safe body
+#   sent via tcpsendb/tlssendb. Request bodies stay text.
+# Read timeout (v7.9): kr_readtimeout (ms, 0 = off, default off)
+#   bounds every socket read (headers/body) via tcprecvt/tlsrecvt;
+#   a slowloris client is dropped when it fires. Set it before
+#   serving: kr_readtimeout:=5000 (top-level assignment).
+# Limits: text request bodies (no NUL), header block <= 64 KiB,
+# no HTTP/2.
 
 %%KHandler{handle(req:ms):s}
 %%KBefore{before(req:ms):s}
 %%KAfter{wrap(req:ms,resp:s):s}
+%%KChunkSource{next():s}
+%KrDoneSource{dummy:i}
+$KrDoneSource.next():s{^""}
 
 kr_methods:as:=[]
 kr_patterns:as:=[]
@@ -58,6 +75,14 @@ kr_befores:aKBefore:=[]
 kr_afters:aKAfter:=[]
 kr_queue:i:=-1
 kr_maxbody:i:=1048576
+kr_readtimeout:i:=0
+# stream/binary response registries: handler returns a marker
+# response carrying X-Kshana-Stream/-Bytes: <id>; the server
+# resolves and clears the entry when sending. Lock-guarded so
+# pool workers can register concurrently.
+kr_stream_src:aKChunkSource:=[]
+kr_bytes_body:aai:=[]
+kr_reg_lock:i:=lnew()
 
 $krroute(method:s,pattern:s,h:KHandler):i{
 *kr_methods
@@ -91,6 +116,8 @@ kr_patterns:as:=[]
 kr_handlers:aKHandler:=[]
 kr_befores:aKBefore:=[]
 kr_afters:aKAfter:=[]
+kr_stream_src:aKChunkSource:=[]
+kr_bytes_body:aai:=[]
 tlsset("kr_conn","close")
 kr_maxbody:i:=1048576
 }
@@ -137,6 +164,31 @@ i+=n
 }
 out+="0\r\n\r\n"
 ^out
+}
+$krstream(code:i,ctype:s,src:KChunkSource):s{
+*kr_stream_src
+*kr_reg_lock
+lock(kr_reg_lock)
+kr_stream_src<<src
+id:=|kr_stream_src|-1
+unlock(kr_reg_lock)
+^"HTTP/1.1 "+ts(code)+" "+krstatus(code)+"\r\nContent-Type: "+krcleanhdr(ctype)+"\r\nTransfer-Encoding: chunked\r\nConnection: "+krconn()+"\r\nX-Kshana-Stream: "+ts(id)+"\r\n\r\n"
+}
+$krssestream(src:KChunkSource):s{^krstream(200,"text/event-stream",src)}
+# one SSE event: multi-line data becomes multiple data: lines
+$krsse(data:s):s{
+out:=""
+@line:sp(data,"\n"){out+="data: "+line+"\n"}
+^out+"\n"
+}
+$krbytesresp(code:i,ctype:s,bytes:ai):s{
+*kr_bytes_body
+*kr_reg_lock
+lock(kr_reg_lock)
+kr_bytes_body<<bytes
+id:=|kr_bytes_body|-1
+unlock(kr_reg_lock)
+^"HTTP/1.1 "+ts(code)+" "+krstatus(code)+"\r\nContent-Type: "+krcleanhdr(ctype)+"\r\nContent-Length: "+ts(|bytes|)+"\r\nConnection: "+krconn()+"\r\nX-Kshana-Bytes: "+ts(id)+"\r\n\r\n"
 }
 $krhexnum(n:i):s{
 ? n==0{^"0"}
@@ -254,7 +306,9 @@ resp:=krnotfound()
 }
 }
 }
+?!has(resp,"X-Kshana-Stream:")&&!has(resp,"X-Kshana-Bytes:"){
 @aw:kr_afters{resp:=aw.wrap(req,resp)}
+}
 ^resp
 }
 # decode a chunked body from raw; returns [status, body, rest] where
@@ -304,8 +358,81 @@ pos:=pos+size+2
 ^["bad","",""]
 }
 # --- socket server (plain + TLS, keep-alive, pool) ------------------
-$krrecv(cli:i,tls:b):s{?tls{^tlsrecv(cli,8192)}^tcprecv(cli,8192)}
+$krrecv(cli:i,tls:b):s{
+*kr_readtimeout
+?kr_readtimeout>0{
+?tls{^tlsrecvt(cli,8192,kr_readtimeout)}
+^tcprecvt(cli,8192,kr_readtimeout)
+}
+?tls{^tlsrecv(cli,8192)}
+^tcprecv(cli,8192)
+}
 $krsend(cli:i,tls:b,data:s):i{?tls{^tlssend(cli,data)}^tcpsend(cli,data)}
+$krsendb(cli:i,tls:b,bytes:ai):i{?tls{^tlssendb(cli,bytes)}^tcpsendb(cli,bytes)}
+# resolve a marker response (stream/binary) or send plain resp.
+# Marker header line is stripped before sending; registry entry
+# is cleared after use. Returns bytes/chunks sent count-ish (>=0).
+$krsendresp(cli:i,tls:b,resp:s):i{
+*kr_stream_src
+*kr_bytes_body
+*kr_reg_lock
+sid:=krmarker(resp,"X-Kshana-Stream:")
+bid:=krmarker(resp,"X-Kshana-Bytes:")
+?sid<0&&bid<0{^krsend(cli,tls,resp)}
+head:=krstripmarker(resp)
+sent:=krsend(cli,tls,head)
+?sent<0{^sent}
+?sid>=0{
+src:=kr_stream_src[sid]
+~true{
+chunk:=""
+??{chunk:=src.next()}:{chunk:=""}
+?|chunk|==0{!!}
+frame:=krhexnum(|chunk|)+"\r\n"+chunk+"\r\n"
+?krsend(cli,tls,frame)<0{!!}
+sent+=|frame|
+}
+krsend(cli,tls,"0\r\n\r\n")
+lock(kr_reg_lock)
+kr_stream_src[sid]:=KrDoneSource{0}
+unlock(kr_reg_lock)
+^sent
+}
+bytes:=kr_bytes_body[bid]
+lock(kr_reg_lock)
+empty:ai:=[]
+kr_bytes_body[bid]:=empty
+unlock(kr_reg_lock)
+r:=krsendb(cli,tls,bytes)
+^r
+}
+# marker id from response head, -1 when absent
+$krmarker(resp:s,name:s):i{
+i:=0
+~i+|name|<=|resp|{
+?resp[i:i+|name|]==name{
+j:=i+|name|
+~j<|resp|&&resp[j]==" "{j+=1}
+v:=0
+seen:=false
+~j<|resp|&&dig(resp[j]){v:=v*10+ti(resp[j]);j+=1;seen:=true}
+?seen{^v}
+^-1
+}
+i+=1
+}
+^-1
+}
+$krstripmarker(resp:s):s{
+out:=""
+@line:sp(resp,"\r\n"){
+?|line|>0&&!pre(line,"X-Kshana-Stream:")&&!pre(line,"X-Kshana-Bytes:"){
+?|out|>0{out+="\r\n"}
+out+=line
+}
+}
+^out+"\r\n\r\n"
+}
 $krcloseconn(cli:i,tls:b):b{?tls{^tlsclose(cli)}^tcpclose(cli)}
 # serve requests on one connection; returns requests served.
 # budget<0 = unlimited (still capped at 100/connection).
@@ -433,7 +560,7 @@ qm:=0
 ~qm<|target|&&target[qm]!="?"{qm+=1}
 ?qm<|target|{path:=target[:qm];query:=target[qm+1:]}
 resp:=krhandle(method,path,query,headers,body)
-krsend(cli,tls,resp)
+krsendresp(cli,tls,resp)
 served+=1
 ?!keep{!!}
 }

@@ -132,6 +132,357 @@ Legacy keyword syntax (Hinglish, English, and Unicode aliases) still
 compiles for backward compatibility, but it is non-canonical; `kshana fmt`
 rewrites any alias form into the canonical symbol form.
 
+## What's new in v8.32.0
+
+`stdlib/ktrie.ksh` — prefix trie in pure KSHANA for
+autocomplete: add/has/hasprefix/complete (sorted)/size,
+node-pool representation. Full notes:
+`docs/releases/v8.32.0.md`.
+
+## What's new in v8.31.0
+
+`stdlib/kexpr.ksh` — safe arithmetic expression evaluator
+in pure KSHANA: recursive descent, variables, functions,
+right-assoc `**`, catchable errors, no eval. Full notes:
+`docs/releases/v8.31.0.md`.
+
+## What's new in v8.30.0
+
+`stdlib/kgraph.ksh` — graph algorithms in pure KSHANA:
+BFS, DFS, shortest unweighted path, topological sort
+(cycle → empty), Dijkstra over `"a>b"` weighted edges,
+reachable set. Full notes: `docs/releases/v8.30.0.md`.
+
+## What's new in v8.29.0
+
+`stdlib/kvec.ksh` — float vector math in pure KSHANA:
+add/sub/scale, dot, norm, unit, distance, cosine
+similarity, 3D cross, lerp, stable softmax. Full notes:
+`docs/releases/v8.29.0.md`.
+
+## What's new in v8.28.0
+
+`stdlib/kmatrix.ksh` — small dense matrices in pure
+KSHANA: add/sub/mul, matrix-vector, transpose,
+determinant and inverse via Gaussian elimination with
+partial pivoting. Full notes: `docs/releases/v8.28.0.md`.
+
+## What's new in v8.27.0
+
+`stdlib/kqueue.ksh` — string deque (amortized O(1) ends
+with compaction) and fixed-capacity ring buffer in pure
+KSHANA, verified against Python `collections.deque`.
+Full notes: `docs/releases/v8.27.0.md`.
+
+## What's new in v8.26.0
+
+`stdlib/kcase.ksh` — identifier case conversion in pure
+KSHANA: snake/kebab/camel/Pascal/SCREAMING/title with
+acronym-aware word splitting (`HTTPServer` → http+server).
+Full notes: `docs/releases/v8.26.0.md`.
+
+## What's new in v8.25.0
+
+`stdlib/krand.ksh` — seeded PRNG in pure KSHANA:
+deterministic per seed across compilers/platforms,
+`krint`/`krfloat`/`krchoice`/`krshuffle`/`krsample`.
+Not cryptographic. Full notes: `docs/releases/v8.25.0.md`.
+
+## What's new in v8.24.0
+
+`stdlib/kpath.ksh` — POSIX path helpers in pure KSHANA:
+normalize, join, relative path, stem, is-absolute.
+Verified against Python `posixpath`. Full notes:
+`docs/releases/v8.24.0.md`.
+
+## What's new in v8.23.0
+
+`stdlib/kprog.ksh` — progress bars, ETA, spinner frames
+and unicode sparklines in pure KSHANA. Full notes:
+`docs/releases/v8.23.0.md`.
+
+## What's new in v8.22.0
+
+`stdlib/kcolor.ksh` — ANSI terminal colors in pure
+KSHANA: named styles (`red bold`, `bgblue white`),
+`NO_COLOR` and non-tty detection, `kstrip` to remove
+escapes, `kcolforce` override. Full notes:
+`docs/releases/v8.22.0.md`.
+
+## What's new in v8.21.0
+
+`stdlib/kvalid.ksh` — pragmatic input validators in pure
+KSHANA: email, URL, IPv4, UUID, Indian mobile, slug.
+Limits are documented per function (not full RFC). Full
+notes: `docs/releases/v8.21.0.md`.
+
+## What's new in v8.20.0
+
+`stdlib/kcrc.ksh` — CRC32 and Adler-32 checksums in pure
+KSHANA (arithmetic XOR emulation, table built at import),
+plus a `kxor` helper. Verified against Python `zlib`.
+Full notes: `docs/releases/v8.20.0.md`.
+
+## What's new in v8.19.0
+
+`stdlib/kbase.ksh` — base32 (RFC 4648) and base58
+(Bitcoin alphabet) codecs in pure KSHANA, byte-wise and
+UTF-8 safe, with validity checks. Verified against
+Python `base64` and known base58 vectors. Full notes:
+`docs/releases/v8.19.0.md`.
+
+## What's new in v8.18.0
+
+`stdlib/ktmpl.ksh` — HTML escaping and `{{template}}`
+rendering in pure KSHANA: `{{name}}` escaped by default,
+`{{{name}}}` raw, `{{! comment}}` removed, missing keys
+empty. Verified against Python `html.escape`. Full
+notes: `docs/releases/v8.18.0.md`.
+
+## What's new in v8.17.0
+
+`stdlib/kfmt.ksh` — number formatting in pure KSHANA:
+human bytes (`kfbytes`/`kfparsebytes`, binary vs decimal
+units distinguished), thousands commas, percent, and
+fixed-decimal rounding. Full notes:
+`docs/releases/v8.17.0.md`.
+
+## What's new in v8.16.0
+
+`stdlib/ktable.ksh` — ASCII and Markdown table rendering
+in pure KSHANA (`ktrender`, `ktmd`), column widths by
+codepoint length, short rows padded. Full notes:
+`docs/releases/v8.16.0.md`.
+
+## What's new in v8.15.0
+
+`stdlib/kglob.ksh` — glob matching in pure KSHANA: `*`
+(no slash crossing), `**` (crosses slashes), `?`, and
+`[a-z]`/`[!a-z]` classes, plus `kgfilter`/`kgany`.
+Single-segment cases verified against Python `fnmatch`.
+Full notes: `docs/releases/v8.15.0.md`.
+
+## What's new in v8.14.0
+
+`stdlib/kdiff.ksh` — LCS line diff in pure KSHANA:
+`kdlines`/`kdtext` with `  `/`- `/`+ ` prefixes, `kdstat`
+counts, `kdsame`. Reconstruction (same+added = target) is
+property-tested against Python `difflib` counts. Full
+notes: `docs/releases/v8.14.0.md`.
+
+## What's new in v8.13.0
+
+`stdlib/ksemver.ksh` — semantic versions in pure KSHANA:
+parse/validate, precedence compare (prerelease rules,
+build metadata ignored), and range satisfaction (exact,
+caret, tilde, comparator sets, wildcards). The semver.org
+precedence chain is test-verified. Full notes:
+`docs/releases/v8.13.0.md`.
+
+## What's new in v8.12.0
+
+`stdlib/kurl.ksh` — URL handling in pure KSHANA:
+percent-encode/decode, `kuparse` (scheme/host/port/path/
+query/fragment), `kuquery` query-string map, `kubuild`
+with sorted encoded params. Verified against Python
+`urllib`. Full notes: `docs/releases/v8.12.0.md`.
+
+## What's new in v8.11.0
+
+`stdlib/ktime.ksh` — durations and retry backoff in pure
+KSHANA: `ktdur("1h30m")` to milliseconds, `ktfmt` back
+(round-trip verified), `ktago` relative time, and
+`ktbackoff` exponential backoff with deterministic jitter.
+Full notes: `docs/releases/v8.11.0.md`.
+
+## What's new in v8.10.0
+
+`stdlib/kenv.ksh` — `.env` parsing and typed config in
+pure KSHANA: comments, `export` prefix, quoted values with
+escapes, inline comments, override order, env fallback,
+typed `keint`/`kebool`, and `kerequire` startup checks.
+Full notes: `docs/releases/v8.10.0.md`.
+
+## What's new in v8.9.0
+
+`stdlib/kstats.ksh` — statistics in pure KSHANA: mean,
+median, mode, population/sample variance, standard
+deviation, percentile (linear interpolation), Pearson
+correlation, least-squares linear regression, z-score.
+Empty input and zero variance throw catchable errors.
+Full notes: `docs/releases/v8.9.0.md`.
+
+## What's new in v8.8.0
+
+`stdlib/kds.ksh` — data structures in pure KSHANA: string
+set with union/inter/diff, int min-heap (add/pop/peek),
+and an LRU string cache with eviction. State lives in
+array/map fields so methods mutate the caller's structure.
+Full notes: `docs/releases/v8.8.0.md`.
+
+## What's new in v8.7.0
+
+Two more pure-KSHANA stdlib modules (runtime-in-KSHANA):
+`stdlib/kcli.ksh` — CLI parsing (`--name value`,
+`--name=value`, `--flag`, short clusters `-abc`, `-o=value`,
+`--` separator, positionals, unknown-option detection,
+usage text) and `stdlib/klog.ksh` — leveled logging to
+stderr with optional file mirror and `KSHANA_LOG` env
+override. Full notes: `docs/releases/v8.7.0.md`.
+
+## What's new in v8.6.0
+
+Montgomery `kbpowmod`. When `gcd(m, 1e9) = 1` (modulus not
+divisible by 2 or 5), `stdlib/kbig.ksh` uses Montgomery
+reduction (REDC over base-1e9 limbs) instead of a full
+Knuth-D division per multiply; other moduli keep the
+division path with identical results. Measured: 300-digit
+modulus, exponent 100000 in 0.47s; 30-case fuzz vs Python
+`pow()` exact on both compilers. Full notes:
+`docs/releases/v8.6.0.md`.
+
+## What's new in v8.5.0
+
+Playground subset expansion. The browser Run interpreter now
+includes pure-JS `sha1`/`sha256`/`md5` (exact native output),
+unicode builtins (`ulen/uat/ucode/uchr/uslice/uvalid`),
+`assert`/`assertm`, JSON handles (`jparse/jgeth/jfree`), and
+`memmark/memreset/memstat/memcheck` stubs; canonical
+`28_crypto` moved from unsupported to byte-identical match
+(49/49 playground node tests). Full notes:
+`docs/releases/v8.5.0.md`.
+
+## What's new in v8.4.0
+
+LSP multi-diagnostics. The self-hosted language server now
+publishes every lex/parse error as diagnostics (the Python
+server already did via multi-error), matching analyzer
+multi-diagnostics — a bad file underlines all its errors in
+the editor at once, with codes and hints. Full notes:
+`docs/releases/v8.4.0.md`.
+
+## What's new in v8.3.0
+
+Arena reset reclaims owned buffers. Array backing buffers and
+string-builder buffers (malloc/realloc, previously leaked until
+exit) are now registered (while a mark is active) with a sequence
+number; `memreset`
+frees those registered after the mark and compacts the
+registry, and `memstat()` reports `owned_buffers`/
+`owned_bytes`. Buffers registered before the mark are never
+freed by reset. Contract, same as arena pointers: a buffer
+first allocated after the mark must not be used after reset —
+grow pre-mark arrays before marking if they must survive.
+Verified: 30 mark/reset rounds building 5,000-element arrays
+and 6,400-char strings leave no registered buffers alive. Full notes: `docs/releases/v8.3.0.md`.
+
+## What's new in v8.2.0
+
+Parse multi-error. The parser now recovers at statement
+boundaries (top level and inside blocks) and reports every bad
+statement in one pass — one error per statement, cap 20,
+deduped, text and `--json-errors` alike, identical first
+errors from both compilers. With lexer (v8.1) and analyzer
+(v7) multi-error, a single `kshana check` now surfaces lexical,
+parse and semantic problems together instead of one retry per
+error. Full notes: `docs/releases/v8.2.0.md`.
+
+## What's new in v8.1.0
+
+Lexer multi-error. The lexer now recovers per line and reports
+every bad line in one pass (cap 20, deduped), in both compilers,
+text and `--json-errors` alike — joining the analyzer's v7
+multi-error. First error, codes and hints are unchanged; a
+single bad line produces exactly the old output. Parse errors
+are still single (statement recovery is next). Full notes:
+`docs/releases/v8.1.0.md`.
+
+## What's new in v8.0.0
+
+Bigint at scale. `stdlib/kbig.ksh` division is now Knuth
+Algorithm D over base-1e9 limbs (normalization, quotient-digit
+correction, add-back; single-limb fast path) instead of decimal
+long division, and multiplication is Karatsuba above 32 limbs
+(schoolbook below). Measured on the development machine:
+900-digit / 450-digit division 70 ms -> 0.15 ms; 5,400-digit /
+2,700-digit division 2.6 ms (the old code ran out of memory
+there); 27,000-digit division 60 ms and 27,000-digit square
+199 ms, identity `a == q*b + r` verified. Fuzzed against
+Python bigint (67 seeded cases incl. signs/edges, both
+compilers). No API change. Full notes: `docs/releases/v8.0.0.md`.
+
+## What's new in v7.9.0
+
+Router streaming, binary responses, slowloris guard. New
+builtins `tcprecvt(fd,max,ms):s` / `tlsrecvt(handle,max,ms):s`
+receive with a timeout (`""` + `tcperr()`/`tlserr()` =
+`"timeout"`; poll on POSIX, select on Windows, stub on WASI;
+TLS timeout is socket-level, OpenSSL-buffered plaintext is not
+visible to poll). `stdlib/kweb.ksh` gains streaming responses:
+`%%KChunkSource{next():s}` + `krstream(code,ctype,src)` /
+`krssestream(src)` + `krsse(data)` — the server pulls chunks
+and sends chunked frames as they arrive, disconnect stops the
+pull, KAfter is skipped for stream/binary (chunk-source state
+must live in an array/map field or global, since method `self`
+is a copy). Binary responses via `krbytesresp(code,ctype,
+bytes:ai)` (NUL-safe, `tcpsendb`/`tlssendb`). `kr_readtimeout`
+(ms, default off) bounds every router socket read, dropping
+slowloris clients. Both compilers, fixpoint intact.
+Full notes: `docs/releases/v7.9.0.md`.
+
+## What's new in v7.8.0
+
+The real compiler in the browser. `release/kshana.c` now builds
+for `wasm32-wasi` (zig cc, `scripts/build_wasm.py`, ~616 KB at
+`-Os`): the runtime gained `__wasi__` guards — no subprocesses,
+sockets, signals or dlopen in WASI preview1, so those builtins
+degrade to error-as-value, regex uses the own NFA engine, and
+try/catch cannot catch there (`thr()` exits with structured
+R110; the compiler itself does not use try). The playground's
+new Check / Fmt / Emit C buttons run that WASM compiler through
+a minimal in-memory WASI shim (`playground/kshana-wasm.js`), so
+type checking, canonical verification, structured errors and C
+emission in the browser are exact; Run still uses the JS subset
+interpreter (native `run`/`build` need a C compiler subprocess).
+Verified under node through the shim: `--version`, check ok,
+check structured error, fmt, emit-c. `kshana.wasm` is a build
+artifact, not committed. Both compilers, fixpoint intact.
+Full notes: `docs/releases/v7.8.0.md`.
+
+## What's new in v7.7.0
+
+Windows regex + arena reuse. `rxm/rxf/rxr` now work on Windows:
+where POSIX `regex.h` is absent the runtime embeds KSHANA's own
+Thompson-NFA (Pike VM) regex engine — leftmost-longest like POSIX,
+REG_NEWLINE semantics, classes/POSIX classes, `{m,n}`, alternation,
+groups, and the GNU extensions `\s \S \w \W \b \B \< \>`
+that glibc accepts (no backreferences). Forced on Linux via
+`-DKSHANA_OWN_REGEX` it matches `regcomp` output on the test corpus
+(92/93 standalone cases; the one difference is `\1`). The arena
+caches freed standard 1 MiB chunks (max 8) across `memreset`, so
+mark/reset loops reuse pages instead of malloc/free churn, and the
+debug registry compacts on reset. `kbpow` with a negative exponent
+throws instead of silently returning `"0"`. Both compilers,
+fixpoint intact. Full notes: `docs/releases/v7.7.0.md`.
+
+## What's new in v7.6.0
+
+Websocket negotiation + zlib + round-trip fixes. New builtins
+`zdef/zinf(bytes:ai):ai` (raw DEFLATE via dlopen libz,
+error-as-value) and `zdefl/zinfl(bytes,flag)` (sync-flush /
+partial-inflate forms for RFC 7692). `stdlib/kws.ksh` now
+negotiates subprotocols (`kw_protocols` server allow-list,
+`kwconnectp` client offer, `kw_negproto()`) and
+permessage-deflate (`kw_deflate` server opt-in, RSV1 frames,
+no-context-takeover; verified against a raw Python zlib client).
+ORM reads hex-encode values in SQL, so tab/newline in TEXT values
+round-trip exactly (NULL still reads as `""`). The self-hosted
+LSP percent-encodes workspace URIs (space/`#`/Hindi paths match
+the client's encoded URI). Stale limitation claims in README,
+CHEATSHEET, SPEC, DESIGN-AI and TUTORIAL refreshed. Both
+compilers, fixpoint intact.
+Full notes: `docs/releases/v7.6.0.md`.
+
 ## What's new in v7.5.0
 
 Wss + Windows sockets + migration + testing stdlib. Websocket gains
@@ -485,20 +836,20 @@ both compilers).
   `KSHANA_BREAK=12,fib` at runtime. New builtin `rdb(n):s` reads
   exactly n stdin bytes (the LSP framing primitive).
 - **Platforms**: Windows portability guards in the generated C
-  (regex stub, `mkdir`/`realpath`/`localtime`/`sysconf`/`HOME`/`TEMP`
+  (own regex engine since v7.7, `mkdir`/`realpath`/`localtime`/`sysconf`/`HOME`/`TEMP`
   fallbacks, `.exe` output naming), `_XOPEN_SOURCE`/`_DARWIN_C_SOURCE`
   so clang no longer errors on implicit `realpath`, and POSIX
   `getline` replaced with a portable reader. Honest status below.
 
-### Platform matrix (v6.5.0, honest; unchanged from v6.4.0)
+### Platform matrix (v7.7.0, honest)
 
 | Platform | Status | Evidence |
 |---|---|---|
 | Linux x86_64, gcc | **tested** | full test suites + fixpoint |
 | Linux, clang 23 | **tested** (simulates the macOS compiler family, not macOS) | whole compiler C builds with `-Werror=implicit-function-declaration`; LSP/debugger smoke |
-| Termux/Android, clang | supported by design, not retested in v6.3 | `$TMPDIR` temp files, cc/gcc/clang detection |
-| macOS, clang (arm64/x86_64) | **untested** — no Mac available | audit: every POSIX API used exists on Darwin (`regex.h`, `dirent.h`, `realpath`, `localtime_r`, `nanosleep`, `sysconf`, `popen`); flags (`-fno-optimize-sibling-calls`, `-fwrapv`) are clang-supported; frame-pointer chain layout matches on x86_64/arm64 |
-| Windows, mingw-w64 gcc/clang | **untested** — no mingw toolchain here (cross-compile attempt fails on missing headers) | guards above; `.exe` naming simulated via `OS=Windows_NT` on Linux; regex builtins return an error value (no `regex.h` in mingw); needs winpthreads for pthread/`clock_gettime`/`nanosleep` |
+| Termux/Android, clang | supported by design; install simulated, real device pending | `$TMPDIR` temp files, cc/gcc/clang detection; `install.sh --prefix $PREFIX` simulated with clang + fake PREFIX (fib smoke ok); Termux package prepared in `termux/` |
+| macOS, clang (arm64/x86_64) | **compile-verified, not run** — no Mac available | zig cc cross-compiles x86_64 + arm64 Mach-O from `release/kshana.c` (v7.3+); POSIX APIs used exist on Darwin; real-Mac run pending |
+| Windows, mingw-w64 gcc/clang | **compile-verified, not run** — no Windows machine here | zig cc cross-compiles x86_64 PE (compiler + programs); real Winsock2 sockets (v7.5), TLS/SQLite/zlib via LoadLibrary, own regex engine (v7.7); needs winpthreads; real-Windows run pending |
 | Windows, MSVC / native cmd | **unsupported** | generated C uses GNU statement expressions; the CLI shells out with POSIX quoting, so use MSYS2/Git Bash |
 
 ## What's new in v6.2.0
@@ -808,19 +1159,22 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 ```
 
 Every test program is compiled to a native binary and verified against its
-expected output. Latest run (v7.5.0): **8/8 legacy, 48/48 canonical,
-56/56 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
-50/50 v6.3 LSP/debugger/platform (both compilers), 70/70 v6.4
-fuzz-regression/security/memory (both compilers), 44/44 v6.6,
-41/41 v6.7, 42/42 v6.8, 44/44 v6.9, 18/18 v7.0, 12/12 v7.1,
-12/12 v7.2, 26/26 v7.3, 76/76 v7.4, 40/40 v7.5 wss/ws-pool/
-windows-sockets/migrate/kprop/ksnap/bench-gate (both compilers,
-real TLS socket runs + zig Windows cross-compile), lexer 128/128,
-expr 23/23, AST 128/128, fixpoint identical
-(Python/stage1/stage2 emit byte-identical C, 26,554 lines),
-184/184 under the self-compiler with emit-c byte-identical
-123/123, playground 47/47 under node, fuzz smoke 3,000 zero bugs,
-bench regression gate ok, version check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through
+expected output. Latest run (v8.32.0): **8/8 legacy, 85/85 canonical,
+93/93 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
+48/50 v6.3 LSP/debugger/platform + 2 mingw skips (both compilers),
+70/70 v6.4 fuzz-regression/security/memory (both compilers),
+44/44 v6.6, 41/41 v6.7, 42/42 v6.8, 44/44 v6.9, 18/18 v7.0,
+12/12 v7.1, 12/12 v7.2, 26/26 v7.3, 76/76 v7.4, 40/40 v7.5,
+18/18 v7.6, 8/8 v7.7 own-regex/arena-cache, 8/8 v7.8 WASM
+compiler, 8/8 v7.9 recvt/kweb-stream/binary/slowloris, 6/6
+v8.0 bigint fuzz, 10/10 v8.1 lexer multi-error, 14/14 v8.2 parse multi-error, 4/4 v8.3 owned-buffer registry, 8/8 v8.4 LSP
+multi-diagnostics (both compilers), 5/5 v8.5 playground,
+6/6 each v8.6-v8.24 and v8.26-v8.32 stdlib suites, 7/7 v8.25,
+fixpoint identical
+(Python/stage1/stage2 emit byte-identical C, 28,388 lines),
+322/322 under the self-compiler with emit-c byte-identical
+224/224, playground 49/49 under node,
+version check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through
 the Python compiler, 2,400 through the self-hosted compiler under
 ASan/UBSan, zero crashes/hangs; v6.6.0 smoke re-run 3,000 + 200x3,
 zero bugs. fib(35) is ~73ms on the development machine with the
@@ -865,24 +1219,31 @@ Stated plainly:
   (`%Dog{+Animal}`) plus interfaces (`%%Shape`, `%Rect:Shape`), both
   since v6.2. Interface signature match is exact types (annotate
   methods); there is no interface-to-interface conversion between
-  different interfaces, and no generics beyond the recursive
-  `a<elem>`/`m<value>`/`r<elem>` type spelling.
-- Maps have string keys only; `sort` is primitive arrays only.
-- Memory is arena-allocated and freed at process exit — no per-object
-  free during the run, so long-running servers would grow.
-- String indexing and case mapping are byte/ASCII-based, not
-  Unicode-codepoint-based.
+  different interfaces. Generics (`$id<T>`, `%Box<T>`, since
+  v6.7/v6.8) infer type arguments syntactically plus expected-type
+  context; uninstantiated templates are not type-checked.
+- Maps have string or int keys; `sort`/`sorted`/`sortcmp` cover
+  primitive arrays (sortcmp takes a comparator).
+- Memory is arena-allocated, freed at exit or scoped with
+  `memmark`/`memreset` (v7.3); array backing buffers are
+  malloc/realloc and are not reclaimed by reset, and there is no
+  GC — long-running servers should reset per request where safe.
+- Core string indexing/case mapping are byte/ASCII-based; the
+  `u*` builtins (ulen/uat/uslice/...) are codepoint-based.
 - Integer overflow wraps (defined, `-fwrapv`); division/modulo by zero is
   a structured R103 error, catchable with `??{ }:{ }`.
-- Threads: spawn is `(int)->int` only and channels carry ints. Lock/
+- Threads: spawn is `(int)->int` (futures add string results) and
+  channels carry ints or strings. Lock/
   channel handles are plain ints (max 256 each); multi-lock ordering
   deadlock can still block. Racing on shared mutable state without a
   lock/channel is undefined.
 - The package manager resolves semver tags/branch pins with a lockfile
   and a local registry index file, but there is no hosted registry
-  service yet; the self-hosted binary's manifest rewrite preserves
+  service yet (publish/graph to a local/HTTP/git registry index
+  landed in v7.2); the self-hosted binary's manifest rewrite preserves
   name/version/entry/dependencies (unknown manifest fields are dropped).
-  The REPL reruns the session per entry, so earlier side effects repeat.
+  The REPL replays the session per entry under `hush()` dry-run, so
+  earlier side effects do not repeat.
 - Stack traces name the function and its definition line (not the call
   line); runtime/helper frames are skipped. Tail calls are not
   optimized (sibling-call optimization is off) so traces stay exact —
@@ -919,7 +1280,7 @@ SELF-HOSTING.md           self-hosting stages, gaps, verification
 bootstrap/                Python seed compiler + first prototype (history only)
 docs/                     tutorial, symbols, cheatsheet, grammar (GBNF/schema), real examples
 playground/               browser playground (JS subset interpreter, single HTML file)
-stdlib/                   runtime-in-KSHANA modules (kjson.ksh, kstr.ksh)
+stdlib/                   runtime-in-KSHANA modules (kjson, kweb router, kws websocket, korm, kbig, kcsv/kxml/kconf, kprop/ksnap, ...)
 scripts/check_version.py  version-string consistency check
 CHANGELOG.md              release history (v3.0.0 -> current)
 vscode-kshana/            VS Code extension (highlighting + snippets + LSP client)

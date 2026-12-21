@@ -28,7 +28,7 @@
 <body>
 <header>
   <h1>KSHANA <span>playground</span></h1>
-  <div class="sub">Symbol language for AI coding agents — v7.5.0 subset, runs entirely in your browser. Ctrl+Enter to run.</div>
+  <div class="sub">Symbol language for AI coding agents — v8.32.0. Run uses a JS subset interpreter; Check/Fmt/Emit C use the real compiler compiled to WebAssembly. Ctrl+Enter to run.</div>
 </header>
 <main>
   <section>
@@ -45,6 +45,9 @@
         <option value="strings">strings — split / join / slug-ish</option>
       </select>
       <button id="run" type="button">▶ Run</button>
+      <button id="check" type="button">Check (real compiler)</button>
+      <button id="fmt" type="button">Fmt</button>
+      <button id="emitc" type="button">Emit C</button>
     </div>
     <textarea id="code" spellcheck="false" aria-label="KSHANA code"></textarea>
   </section>
@@ -53,13 +56,16 @@
     <pre id="out"></pre>
   </section>
   <div class="scope">
-    <b>Honest scope:</b> this page is a JavaScript <b>interpreter for a large subset</b> of
-    KSHANA v6.6.0 — it is <b>not</b> the full compiler and does not produce native binaries.
-    The real compiler could not be compiled to WebAssembly here: clang has a
-    <code>wasm32</code> target but there is no WASI sysroot / Emscripten in the build
-    environment, and the compiler C needs libc, pthreads and <code>popen</code>
-    (<code>clang --target=wasm32 -nostdlib -fsyntax-only release/kshana.c</code> fails at
-    <code>#include &lt;stdio.h&gt;</code>). See <code>playground/README.md</code>.
+    <b>Honest scope:</b> <b>Run</b> is a JavaScript <b>interpreter for a large subset</b> of
+    KSHANA — not the full compiler, no native binaries. <b>Check / Fmt / Emit C</b> run the
+    <b>real compiler</b> (<code>release/kshana.c</code> compiled to <code>wasm32-wasi</code>,
+    ~616 KB, <code>scripts/build_wasm.py</code>) through a minimal WASI shim
+    (<code>kshana-wasm.js</code>, in-memory files), so type checking, the canonical
+    verifier, structured errors and C emission are exact. If <code>kshana.wasm</code> is
+    missing next to this page, build it with <code>python3 scripts/build_wasm.py</code>
+    (needs zig). WASI limits: no subprocesses (so no <code>run</code>/<code>build</code>),
+    sockets, dlopen (TLS/SQLite/zlib) or try/catch catching — those degrade to
+    error-as-value; regex uses the own NFA engine.
     Supported: variables, <code>$func</code>, methods, structs <code>%Name{...}</code> with
     embedding <code>+Base</code>, interfaces <code>%%Name{...}</code> (dispatch by concrete
     type; implements-clause not verified here), Result <code>ok/bad/orelse/map/then/must</code>,
@@ -90,7 +96,7 @@
 const KSHANA_UNSUPPORTED = new Set(["rd","rdi","rdf","eof","rdb","sys","pid","cwd","env",
   "hget","hpost","hcode","hgeth","hposth","hhead","sh","shc","ls","mkd","rm","cp","mv",
   "isd","fr","fw","fa","fx","spn","join","nproc","slp","lnew","lock","unlock","ltry",
-  "chnew","chsend","chrecv","chsendt","chrecvt","chclose","sha256","md5","tty","out"]);
+  "chnew","chsend","chrecv","chsendt","chrecvt","chclose","tty","out"]);
 
 function kshanaLex(src){
   const toks=[]; let i=0, line=1, col=1;
@@ -428,6 +434,7 @@ function runKshana(src){
   const globals=new Map([["pi",new KFloat(Math.PI)],["tau",new KFloat(Math.PI*2)],["eu",new KFloat(Math.E)]]);
   const funcs=new Map(), structs=new Map(), methods=new Map(), ifaces=new Map();
   let lastEx="", lastTrace="", rngState=88172645463325252n, feMsg="";
+  const jsonHandles=[];
   const callStack=[];
   const kThrow=(msg)=>{const t=new KThrow(msg);t.stack=["main:1",...callStack].join(" > ");return t;};
   for(const s of program){
@@ -503,6 +510,86 @@ function runKshana(src){
       else return undefined;}
     return cur;}
   function jsonParse(s){try{return {ok:true,v:JSON.parse(s)};}catch(e){return {ok:false};}}
+
+  // v8.5: pure-JS SHA-1/SHA-256/MD5 (UTF-8 bytes, hex out) so the
+  // playground subset matches the native builtins exactly.
+  function utf8Bytes(s){return new TextEncoder().encode(String(s));}
+  function hexOf(words){return words.map(w=>(w>>>0).toString(16).padStart(8,"0")).join("");}
+  function sha256hex(s){
+    const K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+    let H=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+    const msg=[...utf8Bytes(s)];const bitLen=msg.length*8;
+    msg.push(0x80);while(msg.length%64!==56)msg.push(0);
+    for(let i=7;i>=0;i--)msg.push(Math.floor(bitLen/Math.pow(2,i*8))&0xff);
+    const rotr=(x,n)=>(x>>>n)|(x<<(32-n));
+    for(let off=0;off<msg.length;off+=64){
+      const w=new Array(64);
+      for(let i=0;i<16;i++)w[i]=(msg[off+i*4]<<24)|(msg[off+i*4+1]<<16)|(msg[off+i*4+2]<<8)|msg[off+i*4+3];
+      for(let i=16;i<64;i++){const s0=rotr(w[i-15],7)^rotr(w[i-15],18)^(w[i-15]>>>3);
+        const s1=rotr(w[i-2],17)^rotr(w[i-2],19)^(w[i-2]>>>10);
+        w[i]=(w[i-16]+s0+w[i-7]+s1)|0;}
+      let [a,b,c,d,e,f,g,h]=H;
+      for(let i=0;i<64;i++){
+        const S1=rotr(e,6)^rotr(e,11)^rotr(e,25);
+        const ch=(e&f)^(~e&g);
+        const t1=(h+S1+ch+K[i]+w[i])|0;
+        const S0=rotr(a,2)^rotr(a,13)^rotr(a,22);
+        const maj=(a&b)^(a&c)^(b&c);
+        const t2=(S0+maj)|0;
+        h=g;g=f;f=e;e=(d+t1)|0;d=c;c=b;b=a;a=(t1+t2)|0;
+      }
+      H=H.map((x,i)=>(x+[a,b,c,d,e,f,g,h][i])|0);
+    }
+    return hexOf(H);
+  }
+  function sha1hex(s){
+    let H=[0x67452301,0xefcdab89,0x98badcfe,0x10325476,0xc3d2e1f0];
+    const msg=[...utf8Bytes(s)];const bitLen=msg.length*8;
+    msg.push(0x80);while(msg.length%64!==56)msg.push(0);
+    for(let i=7;i>=0;i--)msg.push(Math.floor(bitLen/Math.pow(2,i*8))&0xff);
+    const rotl=(x,n)=>(x<<n)|(x>>>(32-n));
+    for(let off=0;off<msg.length;off+=64){
+      const w=new Array(80);
+      for(let i=0;i<16;i++)w[i]=(msg[off+i*4]<<24)|(msg[off+i*4+1]<<16)|(msg[off+i*4+2]<<8)|msg[off+i*4+3];
+      for(let i=16;i<80;i++)w[i]=rotl(w[i-3]^w[i-8]^w[i-14]^w[i-16],1);
+      let [a,b,c,d,e]=H;
+      for(let i=0;i<80;i++){
+        let f,k;
+        if(i<20){f=(b&c)|(~b&d);k=0x5a827999;}
+        else if(i<40){f=b^c^d;k=0x6ed9eba1;}
+        else if(i<60){f=(b&c)|(b&d)|(c&d);k=0x8f1bbcdc;}
+        else{f=b^c^d;k=0xca62c1d6;}
+        const tmp=(rotl(a,5)+f+e+k+w[i])|0;
+        e=d;d=c;c=rotl(b,30);b=a;a=tmp;
+      }
+      H=H.map((x,i)=>(x+[a,b,c,d,e][i])|0);
+    }
+    return hexOf(H);
+  }
+  function md5hex(s){
+    const S=[7,12,17,22,7,12,17,22,7,12,17,22,7,12,17,22,5,9,14,20,5,9,14,20,5,9,14,20,5,9,14,20,4,11,16,23,4,11,16,23,4,11,16,23,4,11,16,23,6,10,15,21,6,10,15,21,6,10,15,21,6,10,15,21];
+    const K=[];for(let i=0;i<64;i++)K.push(Math.floor(Math.abs(Math.sin(i+1))*4294967296));
+    let H=[0x67452301,0xefcdab89,0x98badcfe,0x10325476];
+    const msg=[...utf8Bytes(s)];const bitLen=msg.length*8;
+    msg.push(0x80);while(msg.length%64!==56)msg.push(0);
+    for(let i=0;i<8;i++)msg.push(Math.floor(bitLen/Math.pow(2,i*8))&0xff);
+    const rotl=(x,n)=>(x<<n)|(x>>>(32-n));
+    for(let off=0;off<msg.length;off+=64){
+      const M=[];for(let i=0;i<16;i++)M.push(msg[off+i*4]|(msg[off+i*4+1]<<8)|(msg[off+i*4+2]<<16)|(msg[off+i*4+3]<<24));
+      let [a,b,c,d]=H;
+      for(let i=0;i<64;i++){
+        let f,g;
+        if(i<16){f=(b&c)|(~b&d);g=i;}
+        else if(i<32){f=(d&b)|(~d&c);g=(5*i+1)%16;}
+        else if(i<48){f=b^c^d;g=(3*i+5)%16;}
+        else{f=c^(b|~d);g=(7*i)%16;}
+        const tmp=d;d=c;c=b;
+        b=(b+rotl((a+f+K[i]+M[g])|0,S[i]))|0;a=tmp;
+      }
+      H=H.map((x,i)=>(x+[a,b,c,d][i])|0);
+    }
+    return H.map(w=>[0,8,16,24].map(sh=>((w>>>sh)&0xff).toString(16).padStart(2,"0")).join("")).join("");
+  }
   const builtins={
     abs:a=>kWrap(Math.abs(+a[0]),kIsFloat(a[0])),
     min:a=>+a[1]<+a[0]?a[1]:a[0], max:a=>+a[1]>+a[0]?a[1]:a[0],
@@ -579,9 +666,11 @@ function runKshana(src){
     rndi:a=>{const lo=Math.trunc(+a[0]),hi=Math.trunc(+a[1]);
       return lo+Math.floor(+builtins.rnd([])*(hi-lo+1));},
     b64e:a=>btoa(unescape(encodeURIComponent(String(a[0])))),
-    b64d:a=>{try{let s=String(a[0]);while(s.length%4)s+="=";return decodeURIComponent(escape(atob(s)));}catch(e){feMsg="bad base64";return "";}},
+    b64d:a=>{try{let s=String(a[0]);while(s.length%4)s+="=";return decodeURIComponent(escape(atob(s)));}catch(e){feMsg="invalid base64";return "";}},
     hex:a=>[...String(a[0])].map(c=>c.charCodeAt(0).toString(16).padStart(2,"0")).join(""),
-    unhex:a=>{const s=String(a[0]);let r="";
+    unhex:a=>{const s=String(a[0]);
+      if(s.length%2||/[^0-9a-fA-F]/.test(s)){feMsg="invalid hex";return "";}
+      feMsg="";let r="";
       for(let i=0;i+1<s.length;i+=2)r+=String.fromCharCode(parseInt(s.slice(i,i+2),16));
       return r;},
     uuid:()=>"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,c=>{
@@ -614,6 +703,39 @@ function runKshana(src){
       const p=jsonParse(raw);
       o[k]=(p.ok&&typeof p.v!=="string")?p.v:raw;});
       return JSON.stringify(o);},
+    sha256:a=>sha256hex(a[0]),
+    sha1:a=>sha1hex(a[0]),
+    md5:a=>md5hex(a[0]),
+    assert:(a,node)=>{if(!kshanaTruthy(a[0]))throw new Error(node.line+":"+node.col+": assertion failed");return true;},
+    assertm:(a,node)=>{if(!kshanaTruthy(a[0]))throw new Error(node.line+":"+node.col+": assertion failed: "+S(a[1]));return true;},
+    ulen:a=>[...String(a[0])].length,
+    uat:a=>{const cs=[...String(a[0])];let i=Math.trunc(+a[1]);if(i<0)i+=cs.length;
+      return i>=0&&i<cs.length?cs[i]:"";},
+    ucode:a=>{const cs=[...String(a[0])];let i=Math.trunc(+a[1]);if(i<0)i+=cs.length;
+      return i>=0&&i<cs.length?cs[i].codePointAt(0):-1;},
+    uchr:a=>{const n=Math.trunc(+a[0]);
+      return n>=0&&n<=0x10ffff?String.fromCodePoint(n):"";},
+    uslice:a=>{const cs=[...String(a[0])];
+      let lo=Math.trunc(+a[1]),hi=a[2]===undefined?cs.length:Math.trunc(+a[2]);
+      if(lo<0)lo+=cs.length;if(hi<0)hi+=cs.length;
+      lo=Math.max(0,Math.min(cs.length,lo));hi=Math.max(lo,Math.min(cs.length,hi));
+      return cs.slice(lo,hi).join("");},
+    uvalid:a=>{try{new TextDecoder("utf-8",{fatal:true}).decode(utf8Bytes(a[0]));return true;}catch(e){return false;}},
+    jparse:a=>{const p=jsonParse(String(a[0]));
+      if(!p.ok){feMsg="invalid JSON";return -1;}
+      jsonHandles.push(p.v);feMsg="";return jsonHandles.length-1;},
+    jgeth:a=>{const v=jsonHandles[Math.trunc(+a[0])];
+      if(v===undefined){feMsg="invalid JSON handle";return "";}
+      const r=jsonPath(v,String(a[1]));
+      if(r===undefined){feMsg="missing path: "+a[1];return "";}
+      feMsg="";return typeof r==="string"?r:JSON.stringify(r);},
+    jfree:a=>{const i=Math.trunc(+a[0]);
+      if(i<0||i>=jsonHandles.length||jsonHandles[i]===undefined)return false;
+      jsonHandles[i]=undefined;return true;},
+    memmark:()=>1,
+    memreset:()=>0,
+    memstat:()=>'{"allocs":0,"live_bytes":0,"chunks":0,"peak_chunks":0,"resets":0,"freed_bytes":0,"owned_buffers":0,"owned_bytes":0}',
+    memcheck:()=>'{"debug":0,"checked":0,"violations":0,"poisoned_bytes":0,"poisoned_allocs":0,"registered":0}',
     rxm:a=>{try{return new RegExp(String(a[1])).test(String(a[0]));}
       catch(e){feMsg="bad regex";return false;}},
     rxf:a=>{try{const m=String(a[0]).match(new RegExp(String(a[1])));
@@ -867,6 +989,7 @@ function runKshana(src){
 if(typeof module!=="undefined"&&module.exports)module.exports={runKshana};
 </script>
 
+<script src="kshana-wasm.js"></script>
 <script>
 const EXAMPLES={
   fib:"$fib(n){?n<2{^n}^fib(n-1)+fib(n-2)}!fib(20)",
@@ -890,6 +1013,24 @@ function run(){
 document.getElementById("examples").addEventListener("change",setExample);
 document.getElementById("run").addEventListener("click",run);
 codeEl.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key==="Enter")run();});
+let wasmBytes=null;
+async function compilerCmd(cmd){
+  outEl.className="";outEl.textContent="running real compiler (WASM)...\n";
+  try{
+    if(!wasmBytes){
+      const r=await fetch("kshana.wasm");
+      if(!r.ok)throw new Error("kshana.wasm not found next to this page — build it: python3 scripts/build_wasm.py (needs zig), then serve this folder over http");
+      wasmBytes=await r.arrayBuffer();
+    }
+    const r=await runKshanaWasm(wasmBytes,[cmd,"main.ksh"],{"main.ksh":codeEl.value});
+    outEl.textContent=(r.stdout||"")+(r.stderr||"")+(r.code?"[exit "+r.code+"]\n":"");
+    outEl.className=r.code?"err":"";
+    if(cmd==="fmt"&&r.code===0)codeEl.value=r.stdout;
+  }catch(e){outEl.textContent="error: "+e.message+"\n";outEl.className="err";}
+}
+document.getElementById("check").addEventListener("click",()=>compilerCmd("check"));
+document.getElementById("fmt").addEventListener("click",()=>compilerCmd("fmt"));
+document.getElementById("emitc").addEventListener("click",()=>compilerCmd("emit-c"));
 setExample();
 </script>
 </body>

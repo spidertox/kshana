@@ -1,4 +1,4 @@
-# kws.ksh — WebSocket (RFC 6455) server + client, ws + wss (v7.5.0).
+# kws.ksh — WebSocket (RFC 6455) server + client, ws + wss (v7.6.0).
 # Import:  &"stdlib/kws.ksh"          (path relative to your file)
 # Frames are byte arrays (ai 0-255) end to end via tcpsendb/tcprecvb
 # (plain) or tlssendb/tlsrecvb (TLS), so NUL bytes in headers/
@@ -50,12 +50,26 @@
 #          10 pong. Validates RSV=0, control frames fin+<=125,
 #          minimal length encoding, mask presence when required,
 #          payload <= kw_maxmsg (default 1 MiB).
-# Limits: no permessage-deflate/extensions, no subprotocol
-# negotiation (echoes none), text payloads are not UTF-8 validated.
+#   kw_protocols:as               server: allowed subprotocols
+#                                 (first client-offered match wins)
+#   kw_deflate:b                  server: accept permessage-deflate
+#                                 (RFC 7692, no-context-takeover)
+#   kw_negproto():s               negotiated subprotocol (this conn)
+#   kw_negdeflate():b             deflate negotiated (this conn)
+#   kwconnectp(host,port,path,protocols,deflate):i
+#                                 ws client offering subprotocols
+#                                 (comma list) + deflate; wss forms
+#                                 kwconnectsp / kwconnectspi
+# Limits: permessage-deflate needs libz at runtime (zdef/zinf);
+# without it negotiation still succeeds but frames go uncompressed
+# only when the peer also sends plain — a compressed peer frame
+# then fails the connection. Text payloads not UTF-8 validated.
 
 %%KWHandler{onmsg(msg:s):s}
 
 kw_maxmsg:i:=1048576
+kw_protocols:as:=[]
+kw_deflate:b:=false
 kw_queue:i:=-1
 kw_handlers:aKWHandler:=[]
 
@@ -107,19 +121,56 @@ colon:=0
 }
 ^""
 }
-# handshake response for a request head, "" if not a valid upgrade
+# negotiated state lives in thread-local slots (pool-safe)
+$kw_negproto():s{^tlsget("kwproto")}
+$kw_negdeflate():b{^tlsget("kwdefl")=="1"}
+$kw_pickproto(offered:s):s{
+*kw_protocols
+@o:sp(offered,","){
+name:=tr(o)
+?name!=""&&idx(kw_protocols,name)>=0{^name}
+}
+^""
+}
+# handshake response for a request head, "" if not a valid upgrade.
+# Negotiates subprotocol (kw_protocols) + permessage-deflate
+# (kw_deflate) and records both in thread-local slots.
 $kwhandshake(head:s):s{
+*kw_deflate
 key:=kwheader(head,"sec-websocket-key")
 ?key==""{^""}
 ?!has(lo(kwheader(head,"upgrade")),"websocket"){^""}
 ?kwheader(head,"sec-websocket-version")!="13"{^""}
-^"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "+kwaccept(key)+"\r\n\r\n"
+proto:=kw_pickproto(kwheader(head,"sec-websocket-protocol"))
+defl:=kw_deflate&&has(lo(kwheader(head,"sec-websocket-extensions")),"permessage-deflate")
+tlsset("kwproto",proto)
+?defl{tlsset("kwdefl","1")}:{tlsset("kwdefl","0")}
+resp:="HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "+kwaccept(key)+"\r\n"
+?proto!=""{resp+="Sec-WebSocket-Protocol: "+proto+"\r\n"}
+?defl{resp+="Sec-WebSocket-Extensions: permessage-deflate; server_no_context_takeover; client_no_context_takeover\r\n"}
+^resp+"\r\n"
 }
-$kwframe(op:i,payload:ai):ai{^kwframemask(op,payload,[])}
-$kwframem(op:i,payload:ai,mask:ai):ai{^kwframemask(op,payload,mask)}
-$kwframemask(op:i,payload:ai,mask:ai):ai{
+# RFC 7692: compressed payload = raw DEFLATE minus 00 00 FF FF tail
+$kw_deflate_msg(b:ai):ai{
+c:=zdefl(b,true)
+?|c|<=4{^[]}
+^c[:|c|-4]
+}
+$kw_inflate_msg(b:ai):ai{
+full:ai:=[]
+@x:b{full<<x}
+full<<0;full<<0;full<<255;full<<255
+^zinfl(full,true)
+}
+$kwframe(op:i,payload:ai):ai{^kwframemask(op,payload,[],false)}
+$kwframem(op:i,payload:ai,mask:ai):ai{^kwframemask(op,payload,mask,false)}
+$kwframex(op:i,payload:ai,rsv1:b):ai{^kwframemask(op,payload,[],rsv1)}
+$kwframemx(op:i,payload:ai,mask:ai,rsv1:b):ai{^kwframemask(op,payload,mask,rsv1)}
+$kwframemask(op:i,payload:ai,mask:ai,rsv1:b):ai{
 out:ai:=[]
-out<<128+op%16
+b0:=128+op%16
+?rsv1{b0+=64}
+out<<b0
 masked:=0
 ?|mask|==4{masked:=128}
 n:=|payload|
@@ -148,10 +199,19 @@ bit*=2
 }
 ^r
 }
+# kwparsex -> [status, fin, op, payloadlen, consumed, rsv1, payload...]
+# rsv1=1 only accepted when allowdeflate (permessage-deflate on).
 $kwparse(raw:ai,requiremask:b):ai{
+p:=kwparsex(raw,requiremask,false)
+?p[0]!=1{^[p[0],p[1],p[2],p[3],p[4]]}
+out:ai:=[p[0],p[1],p[2],p[3],p[4]]
+@x:p[6:]{out<<x}
+^out
+}
+$kwparsex(raw:ai,requiremask:b,allowdeflate:b):ai{
 *kw_maxmsg
-bad:ai:=[-1,0,0,0,0]
-more:ai:=[0,0,0,0,0]
+bad:ai:=[-1,0,0,0,0,0]
+more:ai:=[0,0,0,0,0,0]
 ?|raw|<2{^more}
 b0:=raw[0]
 b1:=raw[1]
@@ -159,7 +219,10 @@ fin:=0
 ?b0>=128{fin:=1}
 rsv:=(b0/16)%8
 op:=b0%16
-?rsv!=0{^bad}
+rsv1:=0
+?rsv==4&&allowdeflate{rsv1:=1}
+?rsv!=0&&rsv1==0{^bad}
+?rsv1==1&&op>=8{^bad}
 ?!(op==0||op==1||op==2||op==8||op==9||op==10){^bad}
 masked:=b1>=128
 ?requiremask&&!masked{^bad}
@@ -187,7 +250,7 @@ mask:ai:=[0,0,0,0]
 pos+=4
 }
 ?|raw|<pos+plen{^more}
-out:ai:=[1,fin,op,plen,pos+plen]
+out:ai:=[1,fin,op,plen,pos+plen,rsv1]
 ?plen>0{@i:0..plen-1{
 v:=raw[pos+i]
 ?masked{v:=kwxor(v,mask[i%4])}
@@ -246,12 +309,14 @@ kwtclose(cli,tls)
 ^-1
 }
 kwtsends(cli,tls,resp)
+defl:=kw_negdeflate()
 raw:ai:=kwrestget("kwheadrest")
 handled:=0
 frag:ai:=[]
 fragop:=0
+fragdefl:=false
 ~true{
-p:=kwparse(raw,true)
+p:=kwparsex(raw,true,defl)
 ?p[0]==0{
 chunk:=kwtrecv(cli,tls,8192)
 ?|chunk|==0{!!}
@@ -264,7 +329,7 @@ kwtsend(cli,tls,kwframe(8,[3,234]))
 raw:=raw[p[4]:]
 fin:=p[1]
 op:=p[2]
-payload:=p[5:]
+payload:=p[6:]
 ?=op{
 9{kwtsend(cli,tls,kwframe(10,payload))}
 10{handled+=0}
@@ -276,17 +341,32 @@ kwtsend(cli,tls,kwframe(8,payload))
 ?fragop!=0{kwtsend(cli,tls,kwframe(8,[3,234]));!!}
 frag:=payload
 fragop:=op
+fragdefl:=p[5]==1
 }:{
 ?fragop==0{kwtsend(cli,tls,kwframe(8,[3,234]));!!}
 @x:payload{frag<<x}
 ?|frag|>kw_maxmsg{kwtsend(cli,tls,kwframe(8,[3,241]));!!}
 }
 ?fin==1{
-reply:=h.onmsg(kwstr(frag))
+msg:=frag
+?fragdefl{
+msg:=kw_inflate_msg(frag)
+?|msg|==0&&|frag|>0{kwtsend(cli,tls,kwframe(8,[3,234]));!!}
+}
+reply:=h.onmsg(kwstr(msg))
 handled+=1
 frag:ai:=[]
 fragop:=0
-?reply!=""{kwtsend(cli,tls,kwframe(1,kwbytes(reply)))}
+fragdefl:=false
+?reply!=""{
+rb:=kwbytes(reply)
+sent:=false
+?defl{
+cb:=kw_deflate_msg(rb)
+?|cb|>0{kwtsend(cli,tls,kwframex(1,cb,true));sent:=true}
+}
+?!sent{kwtsend(cli,tls,kwframe(1,rb))}
+}
 }
 }
 }
@@ -373,29 +453,48 @@ srv:=tlslisten(port,cert,key)
 ^kwservetlspoolfd(srv,maxconn,workers,h)
 }
 # --- client ---------------------------------------------------------
-$kwconnect2(host:s,port:i,path:s,tls:b,verify:b):i{
+$kwconnect2(host:s,port:i,path:s,tls:b,verify:b,protocols:s,deflate:b):i{
 fd:=-1
 ?tls{
 ?verify{fd:=tlsconnect(host,port)}:{fd:=tlsconnecti(host,port)}
 }:{fd:=tcpconnect(host,port)}
 ?fd<0{^-1}
 key:=b64e(uuid())
-req:="GET "+path+" HTTP/1.1\r\nHost: "+host+":"+ts(port)+"\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: "+key+"\r\nSec-WebSocket-Version: 13\r\n\r\n"
+req:="GET "+path+" HTTP/1.1\r\nHost: "+host+":"+ts(port)+"\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: "+key+"\r\nSec-WebSocket-Version: 13\r\n"
+?protocols!=""{req+="Sec-WebSocket-Protocol: "+protocols+"\r\n"}
+?deflate{req+="Sec-WebSocket-Extensions: permessage-deflate; client_no_context_takeover\r\n"}
+req+="\r\n"
 kwtsends(fd,tls,req)
 head:=kwreadhead(fd,tls)
 ?head==""||!has(head,"101")||kwheader(head,"sec-websocket-accept")!=kwaccept(key){
 kwtclose(fd,tls)
 ^-1
 }
+selproto:=kwheader(head,"sec-websocket-protocol")
+?selproto!=""{
+offered:=false
+@o:sp(protocols,","){?tr(o)==selproto{offered:=true}}
+?!offered{kwtclose(fd,tls);^-1}
+}
+seldefl:=deflate&&has(lo(kwheader(head,"sec-websocket-extensions")),"permessage-deflate")
+tlsset("kwproto",selproto)
+?seldefl{tlsset("kwdefl","1")}:{tlsset("kwdefl","0")}
 kwrestset("kwcrest",kwrestget("kwheadrest"))
 ^fd
 }
-$kwconnect(host:s,port:i,path:s):i{^kwconnect2(host,port,path,false,true)}
-$kwconnects(host:s,port:i,path:s):i{^kwconnect2(host,port,path,true,true)}
-$kwconnectsi(host:s,port:i,path:s):i{^kwconnect2(host,port,path,true,false)}
+$kwconnect(host:s,port:i,path:s):i{^kwconnect2(host,port,path,false,true,"",false)}
+$kwconnects(host:s,port:i,path:s):i{^kwconnect2(host,port,path,true,true,"",false)}
+$kwconnectsi(host:s,port:i,path:s):i{^kwconnect2(host,port,path,true,false,"",false)}
+$kwconnectp(host:s,port:i,path:s,protocols:s,deflate:b):i{^kwconnect2(host,port,path,false,true,protocols,deflate)}
+$kwconnectsp(host:s,port:i,path:s,protocols:s,deflate:b):i{^kwconnect2(host,port,path,true,true,protocols,deflate)}
+$kwconnectspi(host:s,port:i,path:s,protocols:s,deflate:b):i{^kwconnect2(host,port,path,true,false,protocols,deflate)}
 $kwcsend2(fd:i,tls:b,msg:s):i{
 seed(now()*1000000+pid())
 mask:ai:=[rndi(0,255),rndi(0,255),rndi(0,255),rndi(0,255)]
+?kw_negdeflate(){
+cb:=kw_deflate_msg(kwbytes(msg))
+?|cb|>0{^kwtsend(fd,tls,kwframemx(1,cb,mask,true))}
+}
 ^kwtsend(fd,tls,kwframem(1,kwbytes(msg),mask))
 }
 $kwcsend(fd:i,msg:s):i{^kwcsend2(fd,false,msg)}
@@ -403,8 +502,9 @@ $kwcsends(fd:i,msg:s):i{^kwcsend2(fd,true,msg)}
 $kwcrecv2(fd:i,tls:b):s{
 raw:ai:=kwrestget("kwcrest")
 frag:ai:=[]
+fragdefl:=false
 ~true{
-p:=kwparse(raw,false)
+p:=kwparsex(raw,false,kw_negdeflate())
 ?p[0]==0{
 chunk:=kwtrecv(fd,tls,8192)
 ?|chunk|==0{kwrestset("kwcrest",raw);^""}
@@ -416,12 +516,17 @@ raw:=raw[p[4]:]
 ?=p[2]{
 9{
 seed(now()*1000000+pid())
-kwtsend(fd,tls,kwframem(10,p[5:],[rndi(0,255),rndi(0,255),rndi(0,255),rndi(0,255)]))
+kwtsend(fd,tls,kwframem(10,p[6:],[rndi(0,255),rndi(0,255),rndi(0,255),rndi(0,255)]))
 }
 8{kwrestset("kwcrest",raw);^""}
 :{
-@x:p[5:]{frag<<x}
-?p[1]==1{kwrestset("kwcrest",raw);^kwstr(frag)}
+?p[2]!=0{fragdefl:=p[5]==1}
+@x:p[6:]{frag<<x}
+?p[1]==1{
+kwrestset("kwcrest",raw)
+?fragdefl{^kwstr(kw_inflate_msg(frag))}
+^kwstr(frag)
+}
 }
 }
 }

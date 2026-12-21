@@ -1,6 +1,6 @@
 # KSHANA Cheatsheet (one page)
 
-Canonical syntax, v7.5.0 — for AI agents generating KSHANA.
+Canonical syntax, v8.32.0 — for AI agents generating KSHANA.
 Symbols in depth: [SYMBOLS.md](SYMBOLS.md) · Learn it: [TUTORIAL.md](TUTORIAL.md) ·
 Full spec: `SPEC.md` in the repo (github.com/spidertox/kshana).
 
@@ -135,7 +135,7 @@ tasks:aTask:=[Task{"a",true}]   # array of structs
 | Process | `args():as` `err(s)` stderr · `sys(cmd):i` stream · `sh(cmd):s` capture stdout · `shc(cmd):i` exit code · `pid():i` `cwd():s` `env(name):s` |
 | Char | `ord(s[,i]):i` `chr(c):s` `alp dig aln spc (s):b` |
 | JSON | `js(s):b` valid? · `jget(j,path):s` `jnum(j,path):f` `jarr(j,path):as` `jkeys(j[,path]):as` dotted path `"a.b.0.c"` · `jesc(s):s` `jobj(keys,vals):s` |
-| HTTP | `hget(url):s` `hpost(url,body):s` JSON POST · `hcode(url):i` — via `curl`, 30s, no custom headers/auth |
+| HTTP | `hget(url):s` `hpost(url,body):s` JSON POST · `hcode(url):i` — via `curl`, 30s (headers/auth: `hgeth/hposth/hreq` below) |
 | Time/rand | `now():i` `today():s` `date(fmt):s` strftime · `clock():f` monotonic · `seed(n)` `rnd():f` [0,1) `rndi(lo,hi):i` inclusive |
 | Regex | `rxm(s,pat):b` `rxf(s,pat):s` first match · `rxr(s,pat,repl):s` `&` = whole match (POSIX ERE, no `\1`) |
 | Paths | `ls(dir):as` `mkd(path):b` mkdir -p · `rm(path):b` file/empty dir · `cp mv (src,dst):b` `isd(path):b` `base dir ext (path):s` |
@@ -146,7 +146,7 @@ tasks:aTask:=[Task{"a",true}]   # array of structs
 | Try/catch | `??{ }:{ }` statement · `thr(msg)` throw · `ex():s` caught message |
 | Result | `ok(v)` `bad("msg")` (needs expected type) · `r.ok/.val/.err` · `r.orelse(d)` `r.map(f)` `r.then(f)` `r.must()` (R108) |
 | Trace | `trace():s` last error stack `"main:1 > outer:3 > inner:1"` — always on, also in error JSON |
-| Sockets | `tcplisten(port):i` (0=ephemeral) `tcpport(fd):i` `tcpaccept(srv):i` `tcpacceptt(srv,ms):i` `tcpconnect(host,port):i` `tcpsend(fd,s):i` `tcprecv(fd,max):s` `tcpclose(fd):b` `tcperr():s` — fd or -1, error-as-value; example `examples/webserver.ksh` |
+| Sockets | `tcplisten(port):i` (0=ephemeral) `tcpport(fd):i` `tcpaccept(srv):i` `tcpacceptt(srv,ms):i` `tcpconnect(host,port):i` `tcpsend(fd,s):i` `tcprecv(fd,max):s` `tcprecvt(fd,max,ms):s` `tlsrecvt(h,max,ms):s` (timeout: `""`+err=`"timeout"`) `tcpclose(fd):b` `tcperr():s` — fd or -1, error-as-value; example `examples/webserver.ksh` |
 | Futures | `fut(f,arg):ui` `await(f):i` (consumes) `awaitt(f,ms):ai` `[1,v]`/`[0,0]` `futdone(f):b` `futall(fs:aui):ai` `futrace(fs:aui):i` — over `spn` threads |
 | String futures | `futs(f,arg):us` `awaits(f):s` (consumes) `awaitts(f,ms):as` `["1",v]`/`["0",""]` `futdone(f):b` (ui/us) `futsall(fs:aus):as` `futsrace(fs:aus):s` — parallel HTTP: `examples/async_http.ksh` |
 | HTTP | `hget(url):s` `hpost(url,body):s` `hgeth/hposth(url[,body],headers:as):s` `hhead(url):s` `hreq(method,url,body,headers:as):s` — curl, `""`+`fe()` on error |
@@ -158,7 +158,8 @@ tasks:aTask:=[Task{"a",true}]   # array of structs
 | UTF-8 | `ulen(s):i` codepoints (not bytes) `uat(s,i):s` `ucode(s,i):i` (-1 OOB) `uchr(cp):s` `uslice(s,lo,hi):s` `uvalid(s):b` — Hindi text counts correctly |
 | Dry-run | `hush(b):b` suppress `!`/`out`/`err` + side-effect builtins no-op; returns previous (REPL replay uses it) |
 | Crypto | `sha1(s):s` hex digest (legacy, websocket accept) · `sha256/md5` |
-| Raw bytes | `tcpsendb(fd,bytes:ai):i` `tcprecvb(fd,max):ai` — 0-255 byte arrays, NUL-safe (websocket frames) |
+| Raw bytes | `tcpsendb(fd,bytes:ai):i` `tcprecvb(fd,max):ai` `tlssendb/tlsrecvb` — 0-255 byte arrays, NUL-safe (websocket frames) |
+| Compress | `zdef(bytes:ai):ai` `zinf(bytes:ai):ai` raw DEFLATE (dlopen libz, `[]`+`fe()` on error) · `zdefl(bytes,sync:b)` sync-flush · `zinfl(bytes,partial:b)` partial inflate (websocket permessage-deflate) |
 | Memory | `memmark():i` arena mark · `memreset(mark):i` free chunks after mark, freed bytes/-1 (no live pointers from after the mark, no concurrent allocators) · `memstat():s` JSON stats; `KSHANA_MEM_REPORT=1` prints leak report JSON to stderr at exit · `memcheck():s` arena debug JSON; `KSHANA_MEM_DEBUG=1` = header magic + tail canary + registry, `memreset` poisons freed bytes 0xDD |
 | Thread-local | `tlsset(key,value):b` `tlsget(key):s` — 32 string slots per thread, `""` if unset |
 
@@ -167,7 +168,7 @@ returns `""`/`0`/`false`/`[]` and `fe()` holds the message. Branch on it:
 `?fr(p)==""&&fe()!=""{err(fe());^^1}`. HTTP 4xx/5xx still return the body
 with `fe()==""` — check `hcode()` if status matters (second request).
 
-## Stdlib modules in KSHANA (v6.5, importable)
+## Stdlib modules in KSHANA (importable; kjson/kstr/kkv/kdate/kdec/kbig/kcsv/kxml/kconf/kweb/kws/korm/kprop/ksnap)
 
 ```kshana
 &"stdlib/kjson.ksh"   # path relative to your file
@@ -231,7 +232,7 @@ Warnings: `W201` unused var · `W202` unused function · `W203` missing return �
 `W204` unreachable · `W205` shadows global · `W206` duplicate match case ·
 `W207` constant condition · `W208` self-assignment · `W209` no-op `+=0`/`*=1` · `W210` deprecated spelling (legacy Hinglish/`sach`/`jhooth`; `kshana migrate --write` auto-fix).
 
-## Honest limitations (v7.5.0)
+## Honest limitations (v8.32.0)
 
 No classes/class inheritance (embedding + interfaces instead) or
 lambdas. Sockets are TCP (POSIX + Winsock2 on Windows since v7.5,
@@ -259,8 +260,10 @@ concurrently (shared handler state needs your locks), keep-alive
 capped at 100 requests/connection, no HTTP/2 or streaming response
 API; websocket (`stdlib/kws.ksh`, RFC 6455) is ws+wss with a thread pool
 (v7.5; one pool per process, handler state thread-safety is yours),
-no permessage-deflate/subprotocol negotiation,
-handler payloads are strings (binary NUL truncates at handler); ORM tab/newline in values cannot round-trip. Coverage is
+subprotocol + permessage-deflate negotiation since v7.6
+(needs libz at runtime), handler payloads are strings (binary
+NUL truncates at handler); ORM tab/newline round-trip via hex
+encoding (NULL reads as ""). Coverage is
 statement-line, not branch; profiling is inclusive time (recursion
 accumulates, `exit()` may omit main total). Interface signature match
 is exact types; no conversion between different interfaces. Maps have
@@ -291,7 +294,8 @@ rename skips strings/comments and rejects builtin/keyword names). Debugger
 commands share stdin with the program; `p` shows scalars fully,
 arrays/maps as `<ai len=N>`, structs/interfaces/Results as `<Type>`.
 macOS/Windows are untested (audit + guards only; see README matrix);
-Windows regex builtins error, MSVC unsupported. Nesting depth is capped
+Windows regex runs KSHANA's own NFA engine (no backreferences;
+POSIX regcomp elsewhere), MSVC unsupported. Nesting depth is capped
 at 1000 (E105); int literals max 9223372036854775807, float literals
 must be finite (E105); source must be UTF-8 without NUL (E100). HTTP
 builtins speak http/https only. No sandbox: `sh`/`fr`/`fw` are

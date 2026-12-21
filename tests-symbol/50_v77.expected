@@ -1,0 +1,9 @@
+true 123 [hello] world [hello]
+foobar true
+true a#b#c#
+true true true
+false true
+false true
+true true
+18446744073709551616
+caught kbpow: negative exponent

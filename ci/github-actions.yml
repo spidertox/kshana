@@ -48,6 +48,80 @@ jobs:
         run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v64_tests.py
       - name: v7.5 suite (wss/pool/migrate/kprop/ksnap/windows-emit)
         run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v75_tests.py
+      - name: v7.6 suite (zlib/ws-negotiation/orm/lsp-uri)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v76_tests.py
+      - name: v7.7 suite (own regex/arena cache/kbpow)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v77_tests.py
+      - name: v7.8 suite (wasm compiler/playground shim)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v78_tests.py
+      - name: v7.9 suite (recvt/kweb stream/binary/slowloris)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v79_tests.py
+      - name: v8.0 suite (bigint limb div/Karatsuba fuzz)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v80_tests.py
+      - name: v8.1 suite (lexer multi-error)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v81_tests.py
+      - name: v8.2 suite (parse multi-error recovery)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v82_tests.py
+      - name: v8.3 suite (owned-buffer registry)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v83_tests.py
+      - name: v8.4 suite (LSP multi-diagnostics)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v84_tests.py
+      - name: v8.5 suite (playground subset expansion)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v85_tests.py
+      - name: v8.6 suite (Montgomery kbpowmod)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v86_tests.py
+      - name: v8.7 suite (kcli + klog stdlib)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v87_tests.py
+      - name: v8.8 suite (kds data structures)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v88_tests.py
+      - name: v8.9 suite (kstats statistics)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v89_tests.py
+      - name: v8.10 suite (kenv .env config)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v810_tests.py
+      - name: v8.11 suite (ktime durations)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v811_tests.py
+      - name: v8.12 suite (kurl URL handling)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v812_tests.py
+      - name: v8.13 suite (ksemver)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v813_tests.py
+      - name: v8.14 suite (kdiff line diff)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v814_tests.py
+      - name: v8.15 suite (kglob matching)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v815_tests.py
+      - name: v8.16 suite (ktable rendering)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v816_tests.py
+      - name: v8.17 suite (kfmt number formatting)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v817_tests.py
+      - name: v8.18 suite (ktmpl HTML template)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v818_tests.py
+      - name: v8.19 suite (kbase codecs)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v819_tests.py
+      - name: v8.20 suite (kcrc checksums)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v820_tests.py
+      - name: v8.21 suite (kvalid validators)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v821_tests.py
+      - name: v8.22 suite (kcolor ANSI)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v822_tests.py
+      - name: v8.23 suite (kprog progress)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v823_tests.py
+      - name: v8.24 suite (kpath helpers)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v824_tests.py
+      - name: v8.25 suite (krand seeded PRNG)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v825_tests.py
+      - name: v8.26 suite (kcase conversion)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v826_tests.py
+      - name: v8.27 suite (kqueue deque/ring)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v827_tests.py
+      - name: v8.28 suite (kmatrix matrices)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v828_tests.py
+      - name: v8.29 suite (kvec vector math)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v829_tests.py
+      - name: v8.30 suite (kgraph algorithms)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v830_tests.py
+      - name: v8.31 suite (kexpr evaluator)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v831_tests.py
+      - name: v8.32 suite (ktrie prefix trie)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v832_tests.py
       - name: Benchmark regression gate (thresholds in bench/baseline.json)
         run: python3 bench/regression.py --runs 3
       - name: Self-hosted compiler suites + emit-c parity

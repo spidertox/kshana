@@ -9,7 +9,7 @@ table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
 nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
 h1,h2,h3{color:#16213e}
 </style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>KSHANA Cheatsheet (one page)</h1>
-<p>Canonical syntax, v7.5.0 — for AI agents generating KSHANA.</p>
+<p>Canonical syntax, v8.32.0 — for AI agents generating KSHANA.</p>
 <p>Symbols in depth: <a href="symbols.html">SYMBOLS.md</a> · Learn it: <a href="tutorial.html">TUTORIAL.md</a> ·</p>
 <p>Full spec: <code>SPEC.md</code> in the repo (github.com/spidertox/kshana).</p>
 <pre><code class="language-kshana">$fib(n){?n&lt;2{^n}^fib(n-1)+fib(n-2)}t:=0;@i:1..10{t+=fib(i)}!t</code></pre>
@@ -109,7 +109,7 @@ tasks:aTask:=[Task{&quot;a&quot;,true}]   # array of structs
 <tr><th>Process</th><th><code>args():as</code> <code>err(s)</code> stderr · <code>sys(cmd):i</code> stream · <code>sh(cmd):s</code> capture stdout · <code>shc(cmd):i</code> exit code · <code>pid():i</code> <code>cwd():s</code> <code>env(name):s</code></th></tr>
 <tr><th>Char</th><th><code>ord(s[,i]):i</code> <code>chr(c):s</code> <code>alp dig aln spc (s):b</code></th></tr>
 <tr><th>JSON</th><th><code>js(s):b</code> valid? · <code>jget(j,path):s</code> <code>jnum(j,path):f</code> <code>jarr(j,path):as</code> <code>jkeys(j[,path]):as</code> dotted path <code>&quot;a.b.0.c&quot;</code> · <code>jesc(s):s</code> <code>jobj(keys,vals):s</code></th></tr>
-<tr><th>HTTP</th><th><code>hget(url):s</code> <code>hpost(url,body):s</code> JSON POST · <code>hcode(url):i</code> — via <code>curl</code>, 30s, no custom headers/auth</th></tr>
+<tr><th>HTTP</th><th><code>hget(url):s</code> <code>hpost(url,body):s</code> JSON POST · <code>hcode(url):i</code> — via <code>curl</code>, 30s (headers/auth: <code>hgeth/hposth/hreq</code> below)</th></tr>
 <tr><th>Time/rand</th><th><code>now():i</code> <code>today():s</code> <code>date(fmt):s</code> strftime · <code>clock():f</code> monotonic · <code>seed(n)</code> <code>rnd():f</code> [0,1) <code>rndi(lo,hi):i</code> inclusive</th></tr>
 <tr><th>Regex</th><th><code>rxm(s,pat):b</code> <code>rxf(s,pat):s</code> first match · <code>rxr(s,pat,repl):s</code> <code>&amp;</code> = whole match (POSIX ERE, no <code>\1</code>)</th></tr>
 <tr><th>Paths</th><th><code>ls(dir):as</code> <code>mkd(path):b</code> mkdir -p · <code>rm(path):b</code> file/empty dir · <code>cp mv (src,dst):b</code> <code>isd(path):b</code> <code>base dir ext (path):s</code></th></tr>
@@ -120,7 +120,7 @@ tasks:aTask:=[Task{&quot;a&quot;,true}]   # array of structs
 <tr><th>Try/catch</th><th><code>??{ }:{ }</code> statement · <code>thr(msg)</code> throw · <code>ex():s</code> caught message</th></tr>
 <tr><th>Result</th><th><code>ok(v)</code> <code>bad(&quot;msg&quot;)</code> (needs expected type) · <code>r.ok/.val/.err</code> · <code>r.orelse(d)</code> <code>r.map(f)</code> <code>r.then(f)</code> <code>r.must()</code> (R108)</th></tr>
 <tr><th>Trace</th><th><code>trace():s</code> last error stack <code>&quot;main:1 &gt; outer:3 &gt; inner:1&quot;</code> — always on, also in error JSON</th></tr>
-<tr><th>Sockets</th><th><code>tcplisten(port):i</code> (0=ephemeral) <code>tcpport(fd):i</code> <code>tcpaccept(srv):i</code> <code>tcpacceptt(srv,ms):i</code> <code>tcpconnect(host,port):i</code> <code>tcpsend(fd,s):i</code> <code>tcprecv(fd,max):s</code> <code>tcpclose(fd):b</code> <code>tcperr():s</code> — fd or -1, error-as-value; example <code>examples/webserver.ksh</code></th></tr>
+<tr><th>Sockets</th><th><code>tcplisten(port):i</code> (0=ephemeral) <code>tcpport(fd):i</code> <code>tcpaccept(srv):i</code> <code>tcpacceptt(srv,ms):i</code> <code>tcpconnect(host,port):i</code> <code>tcpsend(fd,s):i</code> <code>tcprecv(fd,max):s</code> <code>tcprecvt(fd,max,ms):s</code> <code>tlsrecvt(h,max,ms):s</code> (timeout: <code>&quot;&quot;</code>+err=<code>&quot;timeout&quot;</code>) <code>tcpclose(fd):b</code> <code>tcperr():s</code> — fd or -1, error-as-value; example <code>examples/webserver.ksh</code></th></tr>
 <tr><th>Futures</th><th><code>fut(f,arg):ui</code> <code>await(f):i</code> (consumes) <code>awaitt(f,ms):ai</code> <code>[1,v]</code>/<code>[0,0]</code> <code>futdone(f):b</code> <code>futall(fs:aui):ai</code> <code>futrace(fs:aui):i</code> — over <code>spn</code> threads</th></tr>
 <tr><th>String futures</th><th><code>futs(f,arg):us</code> <code>awaits(f):s</code> (consumes) <code>awaitts(f,ms):as</code> <code>[&quot;1&quot;,v]</code>/<code>[&quot;0&quot;,&quot;&quot;]</code> <code>futdone(f):b</code> (ui/us) <code>futsall(fs:aus):as</code> <code>futsrace(fs:aus):s</code> — parallel HTTP: <code>examples/async_http.ksh</code></th></tr>
 <tr><th>HTTP</th><th><code>hget(url):s</code> <code>hpost(url,body):s</code> <code>hgeth/hposth(url[,body],headers:as):s</code> <code>hhead(url):s</code> <code>hreq(method,url,body,headers:as):s</code> — curl, <code>&quot;&quot;</code>+<code>fe()</code> on error</th></tr>
@@ -132,7 +132,8 @@ tasks:aTask:=[Task{&quot;a&quot;,true}]   # array of structs
 <tr><th>UTF-8</th><th><code>ulen(s):i</code> codepoints (not bytes) <code>uat(s,i):s</code> <code>ucode(s,i):i</code> (-1 OOB) <code>uchr(cp):s</code> <code>uslice(s,lo,hi):s</code> <code>uvalid(s):b</code> — Hindi text counts correctly</th></tr>
 <tr><th>Dry-run</th><th><code>hush(b):b</code> suppress <code>!</code>/<code>out</code>/<code>err</code> + side-effect builtins no-op; returns previous (REPL replay uses it)</th></tr>
 <tr><th>Crypto</th><th><code>sha1(s):s</code> hex digest (legacy, websocket accept) · <code>sha256/md5</code></th></tr>
-<tr><th>Raw bytes</th><th><code>tcpsendb(fd,bytes:ai):i</code> <code>tcprecvb(fd,max):ai</code> — 0-255 byte arrays, NUL-safe (websocket frames)</th></tr>
+<tr><th>Raw bytes</th><th><code>tcpsendb(fd,bytes:ai):i</code> <code>tcprecvb(fd,max):ai</code> <code>tlssendb/tlsrecvb</code> — 0-255 byte arrays, NUL-safe (websocket frames)</th></tr>
+<tr><th>Compress</th><th><code>zdef(bytes:ai):ai</code> <code>zinf(bytes:ai):ai</code> raw DEFLATE (dlopen libz, <code>[]</code>+<code>fe()</code> on error) · <code>zdefl(bytes,sync:b)</code> sync-flush · <code>zinfl(bytes,partial:b)</code> partial inflate (websocket permessage-deflate)</th></tr>
 <tr><th>Memory</th><th><code>memmark():i</code> arena mark · <code>memreset(mark):i</code> free chunks after mark, freed bytes/-1 (no live pointers from after the mark, no concurrent allocators) · <code>memstat():s</code> JSON stats; <code>KSHANA_MEM_REPORT=1</code> prints leak report JSON to stderr at exit · <code>memcheck():s</code> arena debug JSON; <code>KSHANA_MEM_DEBUG=1</code> = header magic + tail canary + registry, <code>memreset</code> poisons freed bytes 0xDD</th></tr>
 <tr><th>Thread-local</th><th><code>tlsset(key,value):b</code> <code>tlsget(key):s</code> — 32 string slots per thread, <code>&quot;&quot;</code> if unset</th></tr>
 </table>
@@ -140,7 +141,7 @@ tasks:aTask:=[Task{&quot;a&quot;,true}]   # array of structs
 <p>returns <code>&quot;&quot;</code>/<code>0</code>/<code>false</code>/<code>[]</code> and <code>fe()</code> holds the message. Branch on it:</p>
 <p><code>?fr(p)==&quot;&quot;&amp;&amp;fe()!=&quot;&quot;{err(fe());^^1}</code>. HTTP 4xx/5xx still return the body</p>
 <p>with <code>fe()==&quot;&quot;</code> — check <code>hcode()</code> if status matters (second request).</p>
-<h2>Stdlib modules in KSHANA (v6.5, importable)</h2>
+<h2>Stdlib modules in KSHANA (importable; kjson/kstr/kkv/kdate/kdec/kbig/kcsv/kxml/kconf/kweb/kws/korm/kprop/ksnap)</h2>
 <pre><code class="language-kshana">&amp;&quot;stdlib/kjson.ksh&quot;   # path relative to your file
 &amp;&quot;stdlib/kstr.ksh&quot;
 n:=kjparse(&quot;{\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&quot;)
@@ -197,7 +198,7 @@ n:=kjparse(&quot;{\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&q
 <p>Warnings: <code>W201</code> unused var · <code>W202</code> unused function · <code>W203</code> missing return ·</p>
 <p><code>W204</code> unreachable · <code>W205</code> shadows global · <code>W206</code> duplicate match case ·</p>
 <p><code>W207</code> constant condition · <code>W208</code> self-assignment · <code>W209</code> no-op <code>+=0</code>/<code>*=1</code> · <code>W210</code> deprecated spelling (legacy Hinglish/<code>sach</code>/<code>jhooth</code>; <code>kshana migrate --write</code> auto-fix).</p>
-<h2>Honest limitations (v7.5.0)</h2>
+<h2>Honest limitations (v8.32.0)</h2>
 <p>No classes/class inheritance (embedding + interfaces instead) or</p>
 <p>lambdas. Sockets are TCP (POSIX + Winsock2 on Windows since v7.5,</p>
 <p>compile-verified via zig, not yet run on real Windows), bool prints <code>true</code>/<code>false</code> (<code>sach</code>/<code>jhooth</code> input still accepted);</p>
@@ -224,8 +225,10 @@ n:=kjparse(&quot;{\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&q
 <p>capped at 100 requests/connection, no HTTP/2 or streaming response</p>
 <p>API; websocket (<code>stdlib/kws.ksh</code>, RFC 6455) is ws+wss with a thread pool</p>
 <p>(v7.5; one pool per process, handler state thread-safety is yours),</p>
-<p>no permessage-deflate/subprotocol negotiation,</p>
-<p>handler payloads are strings (binary NUL truncates at handler); ORM tab/newline in values cannot round-trip. Coverage is</p>
+<p>subprotocol + permessage-deflate negotiation since v7.6</p>
+<p>(needs libz at runtime), handler payloads are strings (binary</p>
+<p>NUL truncates at handler); ORM tab/newline round-trip via hex</p>
+<p>encoding (NULL reads as &quot;&quot;). Coverage is</p>
 <p>statement-line, not branch; profiling is inclusive time (recursion</p>
 <p>accumulates, <code>exit()</code> may omit main total). Interface signature match</p>
 <p>is exact types; no conversion between different interfaces. Maps have</p>
@@ -256,7 +259,8 @@ n:=kjparse(&quot;{\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&q
 <p>commands share stdin with the program; <code>p</code> shows scalars fully,</p>
 <p>arrays/maps as <code>&lt;ai len=N&gt;</code>, structs/interfaces/Results as <code>&lt;Type&gt;</code>.</p>
 <p>macOS/Windows are untested (audit + guards only; see README matrix);</p>
-<p>Windows regex builtins error, MSVC unsupported. Nesting depth is capped</p>
+<p>Windows regex runs KSHANA&#x27;s own NFA engine (no backreferences;</p>
+<p>POSIX regcomp elsewhere), MSVC unsupported. Nesting depth is capped</p>
 <p>at 1000 (E105); int literals max 9223372036854775807, float literals</p>
 <p>must be finite (E105); source must be UTF-8 without NUL (E100). HTTP</p>
 <p>builtins speak http/https only. No sandbox: <code>sh</code>/<code>fr</code>/<code>fw</code> are</p>

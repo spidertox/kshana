@@ -128,6 +128,283 @@ out:=jobj([&quot;status&quot;,&quot;date&quot;],[&quot;ok&quot;,today()]);!hpost
 <p>Legacy keyword syntax (Hinglish, English, and Unicode aliases) still</p>
 <p>compiles for backward compatibility, but it is non-canonical; <code>kshana fmt</code></p>
 <p>rewrites any alias form into the canonical symbol form.</p>
+<h2>What&#x27;s new in v8.32.0</h2>
+<p><code>stdlib/ktrie.ksh</code> — prefix trie in pure KSHANA for</p>
+<p>autocomplete: add/has/hasprefix/complete (sorted)/size,</p>
+<p>node-pool representation. Full notes:</p>
+<p><code>docs/releases/v8.32.0.md</code>.</p>
+<h2>What&#x27;s new in v8.31.0</h2>
+<p><code>stdlib/kexpr.ksh</code> — safe arithmetic expression evaluator</p>
+<p>in pure KSHANA: recursive descent, variables, functions,</p>
+<p>right-assoc <code>**</code>, catchable errors, no eval. Full notes:</p>
+<p><code>docs/releases/v8.31.0.md</code>.</p>
+<h2>What&#x27;s new in v8.30.0</h2>
+<p><code>stdlib/kgraph.ksh</code> — graph algorithms in pure KSHANA:</p>
+<p>BFS, DFS, shortest unweighted path, topological sort</p>
+<p>(cycle → empty), Dijkstra over <code>&quot;a&gt;b&quot;</code> weighted edges,</p>
+<p>reachable set. Full notes: <code>docs/releases/v8.30.0.md</code>.</p>
+<h2>What&#x27;s new in v8.29.0</h2>
+<p><code>stdlib/kvec.ksh</code> — float vector math in pure KSHANA:</p>
+<p>add/sub/scale, dot, norm, unit, distance, cosine</p>
+<p>similarity, 3D cross, lerp, stable softmax. Full notes:</p>
+<p><code>docs/releases/v8.29.0.md</code>.</p>
+<h2>What&#x27;s new in v8.28.0</h2>
+<p><code>stdlib/kmatrix.ksh</code> — small dense matrices in pure</p>
+<p>KSHANA: add/sub/mul, matrix-vector, transpose,</p>
+<p>determinant and inverse via Gaussian elimination with</p>
+<p>partial pivoting. Full notes: <code>docs/releases/v8.28.0.md</code>.</p>
+<h2>What&#x27;s new in v8.27.0</h2>
+<p><code>stdlib/kqueue.ksh</code> — string deque (amortized O(1) ends</p>
+<p>with compaction) and fixed-capacity ring buffer in pure</p>
+<p>KSHANA, verified against Python <code>collections.deque</code>.</p>
+<p>Full notes: <code>docs/releases/v8.27.0.md</code>.</p>
+<h2>What&#x27;s new in v8.26.0</h2>
+<p><code>stdlib/kcase.ksh</code> — identifier case conversion in pure</p>
+<p>KSHANA: snake/kebab/camel/Pascal/SCREAMING/title with</p>
+<p>acronym-aware word splitting (<code>HTTPServer</code> → http+server).</p>
+<p>Full notes: <code>docs/releases/v8.26.0.md</code>.</p>
+<h2>What&#x27;s new in v8.25.0</h2>
+<p><code>stdlib/krand.ksh</code> — seeded PRNG in pure KSHANA:</p>
+<p>deterministic per seed across compilers/platforms,</p>
+<p><code>krint</code>/<code>krfloat</code>/<code>krchoice</code>/<code>krshuffle</code>/<code>krsample</code>.</p>
+<p>Not cryptographic. Full notes: <code>docs/releases/v8.25.0.md</code>.</p>
+<h2>What&#x27;s new in v8.24.0</h2>
+<p><code>stdlib/kpath.ksh</code> — POSIX path helpers in pure KSHANA:</p>
+<p>normalize, join, relative path, stem, is-absolute.</p>
+<p>Verified against Python <code>posixpath</code>. Full notes:</p>
+<p><code>docs/releases/v8.24.0.md</code>.</p>
+<h2>What&#x27;s new in v8.23.0</h2>
+<p><code>stdlib/kprog.ksh</code> — progress bars, ETA, spinner frames</p>
+<p>and unicode sparklines in pure KSHANA. Full notes:</p>
+<p><code>docs/releases/v8.23.0.md</code>.</p>
+<h2>What&#x27;s new in v8.22.0</h2>
+<p><code>stdlib/kcolor.ksh</code> — ANSI terminal colors in pure</p>
+<p>KSHANA: named styles (<code>red bold</code>, <code>bgblue white</code>),</p>
+<p><code>NO_COLOR</code> and non-tty detection, <code>kstrip</code> to remove</p>
+<p>escapes, <code>kcolforce</code> override. Full notes:</p>
+<p><code>docs/releases/v8.22.0.md</code>.</p>
+<h2>What&#x27;s new in v8.21.0</h2>
+<p><code>stdlib/kvalid.ksh</code> — pragmatic input validators in pure</p>
+<p>KSHANA: email, URL, IPv4, UUID, Indian mobile, slug.</p>
+<p>Limits are documented per function (not full RFC). Full</p>
+<p>notes: <code>docs/releases/v8.21.0.md</code>.</p>
+<h2>What&#x27;s new in v8.20.0</h2>
+<p><code>stdlib/kcrc.ksh</code> — CRC32 and Adler-32 checksums in pure</p>
+<p>KSHANA (arithmetic XOR emulation, table built at import),</p>
+<p>plus a <code>kxor</code> helper. Verified against Python <code>zlib</code>.</p>
+<p>Full notes: <code>docs/releases/v8.20.0.md</code>.</p>
+<h2>What&#x27;s new in v8.19.0</h2>
+<p><code>stdlib/kbase.ksh</code> — base32 (RFC 4648) and base58</p>
+<p>(Bitcoin alphabet) codecs in pure KSHANA, byte-wise and</p>
+<p>UTF-8 safe, with validity checks. Verified against</p>
+<p>Python <code>base64</code> and known base58 vectors. Full notes:</p>
+<p><code>docs/releases/v8.19.0.md</code>.</p>
+<h2>What&#x27;s new in v8.18.0</h2>
+<p><code>stdlib/ktmpl.ksh</code> — HTML escaping and <code>{{template}}</code></p>
+<p>rendering in pure KSHANA: <code>{{name}}</code> escaped by default,</p>
+<p><code>{{{name}}}</code> raw, <code>{{! comment}}</code> removed, missing keys</p>
+<p>empty. Verified against Python <code>html.escape</code>. Full</p>
+<p>notes: <code>docs/releases/v8.18.0.md</code>.</p>
+<h2>What&#x27;s new in v8.17.0</h2>
+<p><code>stdlib/kfmt.ksh</code> — number formatting in pure KSHANA:</p>
+<p>human bytes (<code>kfbytes</code>/<code>kfparsebytes</code>, binary vs decimal</p>
+<p>units distinguished), thousands commas, percent, and</p>
+<p>fixed-decimal rounding. Full notes:</p>
+<p><code>docs/releases/v8.17.0.md</code>.</p>
+<h2>What&#x27;s new in v8.16.0</h2>
+<p><code>stdlib/ktable.ksh</code> — ASCII and Markdown table rendering</p>
+<p>in pure KSHANA (<code>ktrender</code>, <code>ktmd</code>), column widths by</p>
+<p>codepoint length, short rows padded. Full notes:</p>
+<p><code>docs/releases/v8.16.0.md</code>.</p>
+<h2>What&#x27;s new in v8.15.0</h2>
+<p><code>stdlib/kglob.ksh</code> — glob matching in pure KSHANA: <code>*</code></p>
+<p>(no slash crossing), <code>**</code> (crosses slashes), <code>?</code>, and</p>
+<p><code>[a-z]</code>/<code>[!a-z]</code> classes, plus <code>kgfilter</code>/<code>kgany</code>.</p>
+<p>Single-segment cases verified against Python <code>fnmatch</code>.</p>
+<p>Full notes: <code>docs/releases/v8.15.0.md</code>.</p>
+<h2>What&#x27;s new in v8.14.0</h2>
+<p><code>stdlib/kdiff.ksh</code> — LCS line diff in pure KSHANA:</p>
+<p><code>kdlines</code>/<code>kdtext</code> with <code>  </code>/<code>- </code>/<code>+ </code> prefixes, <code>kdstat</code></p>
+<p>counts, <code>kdsame</code>. Reconstruction (same+added = target) is</p>
+<p>property-tested against Python <code>difflib</code> counts. Full</p>
+<p>notes: <code>docs/releases/v8.14.0.md</code>.</p>
+<h2>What&#x27;s new in v8.13.0</h2>
+<p><code>stdlib/ksemver.ksh</code> — semantic versions in pure KSHANA:</p>
+<p>parse/validate, precedence compare (prerelease rules,</p>
+<p>build metadata ignored), and range satisfaction (exact,</p>
+<p>caret, tilde, comparator sets, wildcards). The semver.org</p>
+<p>precedence chain is test-verified. Full notes:</p>
+<p><code>docs/releases/v8.13.0.md</code>.</p>
+<h2>What&#x27;s new in v8.12.0</h2>
+<p><code>stdlib/kurl.ksh</code> — URL handling in pure KSHANA:</p>
+<p>percent-encode/decode, <code>kuparse</code> (scheme/host/port/path/</p>
+<p>query/fragment), <code>kuquery</code> query-string map, <code>kubuild</code></p>
+<p>with sorted encoded params. Verified against Python</p>
+<p><code>urllib</code>. Full notes: <code>docs/releases/v8.12.0.md</code>.</p>
+<h2>What&#x27;s new in v8.11.0</h2>
+<p><code>stdlib/ktime.ksh</code> — durations and retry backoff in pure</p>
+<p>KSHANA: <code>ktdur(&quot;1h30m&quot;)</code> to milliseconds, <code>ktfmt</code> back</p>
+<p>(round-trip verified), <code>ktago</code> relative time, and</p>
+<p><code>ktbackoff</code> exponential backoff with deterministic jitter.</p>
+<p>Full notes: <code>docs/releases/v8.11.0.md</code>.</p>
+<h2>What&#x27;s new in v8.10.0</h2>
+<p><code>stdlib/kenv.ksh</code> — <code>.env</code> parsing and typed config in</p>
+<p>pure KSHANA: comments, <code>export</code> prefix, quoted values with</p>
+<p>escapes, inline comments, override order, env fallback,</p>
+<p>typed <code>keint</code>/<code>kebool</code>, and <code>kerequire</code> startup checks.</p>
+<p>Full notes: <code>docs/releases/v8.10.0.md</code>.</p>
+<h2>What&#x27;s new in v8.9.0</h2>
+<p><code>stdlib/kstats.ksh</code> — statistics in pure KSHANA: mean,</p>
+<p>median, mode, population/sample variance, standard</p>
+<p>deviation, percentile (linear interpolation), Pearson</p>
+<p>correlation, least-squares linear regression, z-score.</p>
+<p>Empty input and zero variance throw catchable errors.</p>
+<p>Full notes: <code>docs/releases/v8.9.0.md</code>.</p>
+<h2>What&#x27;s new in v8.8.0</h2>
+<p><code>stdlib/kds.ksh</code> — data structures in pure KSHANA: string</p>
+<p>set with union/inter/diff, int min-heap (add/pop/peek),</p>
+<p>and an LRU string cache with eviction. State lives in</p>
+<p>array/map fields so methods mutate the caller&#x27;s structure.</p>
+<p>Full notes: <code>docs/releases/v8.8.0.md</code>.</p>
+<h2>What&#x27;s new in v8.7.0</h2>
+<p>Two more pure-KSHANA stdlib modules (runtime-in-KSHANA):</p>
+<p><code>stdlib/kcli.ksh</code> — CLI parsing (<code>--name value</code>,</p>
+<p><code>--name=value</code>, <code>--flag</code>, short clusters <code>-abc</code>, <code>-o=value</code>,</p>
+<p><code>--</code> separator, positionals, unknown-option detection,</p>
+<p>usage text) and <code>stdlib/klog.ksh</code> — leveled logging to</p>
+<p>stderr with optional file mirror and <code>KSHANA_LOG</code> env</p>
+<p>override. Full notes: <code>docs/releases/v8.7.0.md</code>.</p>
+<h2>What&#x27;s new in v8.6.0</h2>
+<p>Montgomery <code>kbpowmod</code>. When <code>gcd(m, 1e9) = 1</code> (modulus not</p>
+<p>divisible by 2 or 5), <code>stdlib/kbig.ksh</code> uses Montgomery</p>
+<p>reduction (REDC over base-1e9 limbs) instead of a full</p>
+<p>Knuth-D division per multiply; other moduli keep the</p>
+<p>division path with identical results. Measured: 300-digit</p>
+<p>modulus, exponent 100000 in 0.47s; 30-case fuzz vs Python</p>
+<p><code>pow()</code> exact on both compilers. Full notes:</p>
+<p><code>docs/releases/v8.6.0.md</code>.</p>
+<h2>What&#x27;s new in v8.5.0</h2>
+<p>Playground subset expansion. The browser Run interpreter now</p>
+<p>includes pure-JS <code>sha1</code>/<code>sha256</code>/<code>md5</code> (exact native output),</p>
+<p>unicode builtins (<code>ulen/uat/ucode/uchr/uslice/uvalid</code>),</p>
+<p><code>assert</code>/<code>assertm</code>, JSON handles (<code>jparse/jgeth/jfree</code>), and</p>
+<p><code>memmark/memreset/memstat/memcheck</code> stubs; canonical</p>
+<p><code>28_crypto</code> moved from unsupported to byte-identical match</p>
+<p>(49/49 playground node tests). Full notes:</p>
+<p><code>docs/releases/v8.5.0.md</code>.</p>
+<h2>What&#x27;s new in v8.4.0</h2>
+<p>LSP multi-diagnostics. The self-hosted language server now</p>
+<p>publishes every lex/parse error as diagnostics (the Python</p>
+<p>server already did via multi-error), matching analyzer</p>
+<p>multi-diagnostics — a bad file underlines all its errors in</p>
+<p>the editor at once, with codes and hints. Full notes:</p>
+<p><code>docs/releases/v8.4.0.md</code>.</p>
+<h2>What&#x27;s new in v8.3.0</h2>
+<p>Arena reset reclaims owned buffers. Array backing buffers and</p>
+<p>string-builder buffers (malloc/realloc, previously leaked until</p>
+<p>exit) are now registered (while a mark is active) with a sequence</p>
+<p>number; <code>memreset</code></p>
+<p>frees those registered after the mark and compacts the</p>
+<p>registry, and <code>memstat()</code> reports <code>owned_buffers</code>/</p>
+<p><code>owned_bytes</code>. Buffers registered before the mark are never</p>
+<p>freed by reset. Contract, same as arena pointers: a buffer</p>
+<p>first allocated after the mark must not be used after reset —</p>
+<p>grow pre-mark arrays before marking if they must survive.</p>
+<p>Verified: 30 mark/reset rounds building 5,000-element arrays</p>
+<p>and 6,400-char strings leave no registered buffers alive. Full notes: <code>docs/releases/v8.3.0.md</code>.</p>
+<h2>What&#x27;s new in v8.2.0</h2>
+<p>Parse multi-error. The parser now recovers at statement</p>
+<p>boundaries (top level and inside blocks) and reports every bad</p>
+<p>statement in one pass — one error per statement, cap 20,</p>
+<p>deduped, text and <code>--json-errors</code> alike, identical first</p>
+<p>errors from both compilers. With lexer (v8.1) and analyzer</p>
+<p>(v7) multi-error, a single <code>kshana check</code> now surfaces lexical,</p>
+<p>parse and semantic problems together instead of one retry per</p>
+<p>error. Full notes: <code>docs/releases/v8.2.0.md</code>.</p>
+<h2>What&#x27;s new in v8.1.0</h2>
+<p>Lexer multi-error. The lexer now recovers per line and reports</p>
+<p>every bad line in one pass (cap 20, deduped), in both compilers,</p>
+<p>text and <code>--json-errors</code> alike — joining the analyzer&#x27;s v7</p>
+<p>multi-error. First error, codes and hints are unchanged; a</p>
+<p>single bad line produces exactly the old output. Parse errors</p>
+<p>are still single (statement recovery is next). Full notes:</p>
+<p><code>docs/releases/v8.1.0.md</code>.</p>
+<h2>What&#x27;s new in v8.0.0</h2>
+<p>Bigint at scale. <code>stdlib/kbig.ksh</code> division is now Knuth</p>
+<p>Algorithm D over base-1e9 limbs (normalization, quotient-digit</p>
+<p>correction, add-back; single-limb fast path) instead of decimal</p>
+<p>long division, and multiplication is Karatsuba above 32 limbs</p>
+<p>(schoolbook below). Measured on the development machine:</p>
+<p>900-digit / 450-digit division 70 ms -&gt; 0.15 ms; 5,400-digit /</p>
+<p>2,700-digit division 2.6 ms (the old code ran out of memory</p>
+<p>there); 27,000-digit division 60 ms and 27,000-digit square</p>
+<p>199 ms, identity <code>a == q*b + r</code> verified. Fuzzed against</p>
+<p>Python bigint (67 seeded cases incl. signs/edges, both</p>
+<p>compilers). No API change. Full notes: <code>docs/releases/v8.0.0.md</code>.</p>
+<h2>What&#x27;s new in v7.9.0</h2>
+<p>Router streaming, binary responses, slowloris guard. New</p>
+<p>builtins <code>tcprecvt(fd,max,ms):s</code> / <code>tlsrecvt(handle,max,ms):s</code></p>
+<p>receive with a timeout (<code>&quot;&quot;</code> + <code>tcperr()</code>/<code>tlserr()</code> =</p>
+<p><code>&quot;timeout&quot;</code>; poll on POSIX, select on Windows, stub on WASI;</p>
+<p>TLS timeout is socket-level, OpenSSL-buffered plaintext is not</p>
+<p>visible to poll). <code>stdlib/kweb.ksh</code> gains streaming responses:</p>
+<p><code>%%KChunkSource{next():s}</code> + <code>krstream(code,ctype,src)</code> /</p>
+<p><code>krssestream(src)</code> + <code>krsse(data)</code> — the server pulls chunks</p>
+<p>and sends chunked frames as they arrive, disconnect stops the</p>
+<p>pull, KAfter is skipped for stream/binary (chunk-source state</p>
+<p>must live in an array/map field or global, since method <code>self</code></p>
+<p>is a copy). Binary responses via `krbytesresp(code,ctype,</p>
+<p>bytes:ai)<code> (NUL-safe, </code>tcpsendb<code>/</code>tlssendb<code>). </code>kr_readtimeout`</p>
+<p>(ms, default off) bounds every router socket read, dropping</p>
+<p>slowloris clients. Both compilers, fixpoint intact.</p>
+<p>Full notes: <code>docs/releases/v7.9.0.md</code>.</p>
+<h2>What&#x27;s new in v7.8.0</h2>
+<p>The real compiler in the browser. <code>release/kshana.c</code> now builds</p>
+<p>for <code>wasm32-wasi</code> (zig cc, <code>scripts/build_wasm.py</code>, ~616 KB at</p>
+<p><code>-Os</code>): the runtime gained <code>__wasi__</code> guards — no subprocesses,</p>
+<p>sockets, signals or dlopen in WASI preview1, so those builtins</p>
+<p>degrade to error-as-value, regex uses the own NFA engine, and</p>
+<p>try/catch cannot catch there (<code>thr()</code> exits with structured</p>
+<p>R110; the compiler itself does not use try). The playground&#x27;s</p>
+<p>new Check / Fmt / Emit C buttons run that WASM compiler through</p>
+<p>a minimal in-memory WASI shim (<code>playground/kshana-wasm.js</code>), so</p>
+<p>type checking, canonical verification, structured errors and C</p>
+<p>emission in the browser are exact; Run still uses the JS subset</p>
+<p>interpreter (native <code>run</code>/<code>build</code> need a C compiler subprocess).</p>
+<p>Verified under node through the shim: <code>--version</code>, check ok,</p>
+<p>check structured error, fmt, emit-c. <code>kshana.wasm</code> is a build</p>
+<p>artifact, not committed. Both compilers, fixpoint intact.</p>
+<p>Full notes: <code>docs/releases/v7.8.0.md</code>.</p>
+<h2>What&#x27;s new in v7.7.0</h2>
+<p>Windows regex + arena reuse. <code>rxm/rxf/rxr</code> now work on Windows:</p>
+<p>where POSIX <code>regex.h</code> is absent the runtime embeds KSHANA&#x27;s own</p>
+<p>Thompson-NFA (Pike VM) regex engine — leftmost-longest like POSIX,</p>
+<p>REG_NEWLINE semantics, classes/POSIX classes, <code>{m,n}</code>, alternation,</p>
+<p>groups, and the GNU extensions <code>\s \S \w \W \b \B \&lt; \&gt;</code></p>
+<p>that glibc accepts (no backreferences). Forced on Linux via</p>
+<p><code>-DKSHANA_OWN_REGEX</code> it matches <code>regcomp</code> output on the test corpus</p>
+<p>(92/93 standalone cases; the one difference is <code>\1</code>). The arena</p>
+<p>caches freed standard 1 MiB chunks (max 8) across <code>memreset</code>, so</p>
+<p>mark/reset loops reuse pages instead of malloc/free churn, and the</p>
+<p>debug registry compacts on reset. <code>kbpow</code> with a negative exponent</p>
+<p>throws instead of silently returning <code>&quot;0&quot;</code>. Both compilers,</p>
+<p>fixpoint intact. Full notes: <code>docs/releases/v7.7.0.md</code>.</p>
+<h2>What&#x27;s new in v7.6.0</h2>
+<p>Websocket negotiation + zlib + round-trip fixes. New builtins</p>
+<p><code>zdef/zinf(bytes:ai):ai</code> (raw DEFLATE via dlopen libz,</p>
+<p>error-as-value) and <code>zdefl/zinfl(bytes,flag)</code> (sync-flush /</p>
+<p>partial-inflate forms for RFC 7692). <code>stdlib/kws.ksh</code> now</p>
+<p>negotiates subprotocols (<code>kw_protocols</code> server allow-list,</p>
+<p><code>kwconnectp</code> client offer, <code>kw_negproto()</code>) and</p>
+<p>permessage-deflate (<code>kw_deflate</code> server opt-in, RSV1 frames,</p>
+<p>no-context-takeover; verified against a raw Python zlib client).</p>
+<p>ORM reads hex-encode values in SQL, so tab/newline in TEXT values</p>
+<p>round-trip exactly (NULL still reads as <code>&quot;&quot;</code>). The self-hosted</p>
+<p>LSP percent-encodes workspace URIs (space/<code>#</code>/Hindi paths match</p>
+<p>the client&#x27;s encoded URI). Stale limitation claims in README,</p>
+<p>CHEATSHEET, SPEC, DESIGN-AI and TUTORIAL refreshed. Both</p>
+<p>compilers, fixpoint intact.</p>
+<p>Full notes: <code>docs/releases/v7.6.0.md</code>.</p>
 <h2>What&#x27;s new in v7.5.0</h2>
 <p>Wss + Windows sockets + migration + testing stdlib. Websocket gains</p>
 <p>TLS: <code>kwservetls/kwservetlsfd</code> wss server, <code>kwconnects</code> (verify) /</p>
@@ -518,18 +795,18 @@ out:=jobj([&quot;status&quot;,&quot;date&quot;],[&quot;ok&quot;,today()]);!hpost
 <ul>
 <li><strong>Platforms</strong>: Windows portability guards in the generated C</li>
 </ul>
-<p>  (regex stub, <code>mkdir</code>/<code>realpath</code>/<code>localtime</code>/<code>sysconf</code>/<code>HOME</code>/<code>TEMP</code></p>
+<p>  (own regex engine since v7.7, <code>mkdir</code>/<code>realpath</code>/<code>localtime</code>/<code>sysconf</code>/<code>HOME</code>/<code>TEMP</code></p>
 <p>  fallbacks, <code>.exe</code> output naming), <code>_XOPEN_SOURCE</code>/<code>_DARWIN_C_SOURCE</code></p>
 <p>  so clang no longer errors on implicit <code>realpath</code>, and POSIX</p>
 <p>  <code>getline</code> replaced with a portable reader. Honest status below.</p>
-<h3>Platform matrix (v6.5.0, honest; unchanged from v6.4.0)</h3>
+<h3>Platform matrix (v7.7.0, honest)</h3>
 <table>
 <tr><th>Platform</th><th>Status</th><th>Evidence</th></tr>
 <tr><th>Linux x86_64, gcc</th><th><strong>tested</strong></th><th>full test suites + fixpoint</th></tr>
 <tr><th>Linux, clang 23</th><th><strong>tested</strong> (simulates the macOS compiler family, not macOS)</th><th>whole compiler C builds with <code>-Werror=implicit-function-declaration</code>; LSP/debugger smoke</th></tr>
-<tr><th>Termux/Android, clang</th><th>supported by design, not retested in v6.3</th><th><code>$TMPDIR</code> temp files, cc/gcc/clang detection</th></tr>
-<tr><th>macOS, clang (arm64/x86_64)</th><th><strong>untested</strong> — no Mac available</th><th>audit: every POSIX API used exists on Darwin (<code>regex.h</code>, <code>dirent.h</code>, <code>realpath</code>, <code>localtime_r</code>, <code>nanosleep</code>, <code>sysconf</code>, <code>popen</code>); flags (<code>-fno-optimize-sibling-calls</code>, <code>-fwrapv</code>) are clang-supported; frame-pointer chain layout matches on x86_64/arm64</th></tr>
-<tr><th>Windows, mingw-w64 gcc/clang</th><th><strong>untested</strong> — no mingw toolchain here (cross-compile attempt fails on missing headers)</th><th>guards above; <code>.exe</code> naming simulated via <code>OS=Windows_NT</code> on Linux; regex builtins return an error value (no <code>regex.h</code> in mingw); needs winpthreads for pthread/<code>clock_gettime</code>/<code>nanosleep</code></th></tr>
+<tr><th>Termux/Android, clang</th><th>supported by design; install simulated, real device pending</th><th><code>$TMPDIR</code> temp files, cc/gcc/clang detection; <code>install.sh --prefix $PREFIX</code> simulated with clang + fake PREFIX (fib smoke ok); Termux package prepared in <code>termux/</code></th></tr>
+<tr><th>macOS, clang (arm64/x86_64)</th><th><strong>compile-verified, not run</strong> — no Mac available</th><th>zig cc cross-compiles x86_64 + arm64 Mach-O from <code>release/kshana.c</code> (v7.3+); POSIX APIs used exist on Darwin; real-Mac run pending</th></tr>
+<tr><th>Windows, mingw-w64 gcc/clang</th><th><strong>compile-verified, not run</strong> — no Windows machine here</th><th>zig cc cross-compiles x86_64 PE (compiler + programs); real Winsock2 sockets (v7.5), TLS/SQLite/zlib via LoadLibrary, own regex engine (v7.7); needs winpthreads; real-Windows run pending</th></tr>
 <tr><th>Windows, MSVC / native cmd</th><th><strong>unsupported</strong></th><th>generated C uses GNU statement expressions; the CLI shells out with POSIX quoting, so use MSYS2/Git Bash</th></tr>
 </table>
 <h2>What&#x27;s new in v6.2.0</h2>
@@ -846,19 +1123,22 @@ self/bootstrap.sh                        # fixpoint: KSHANA compiler compiles it
 python3 self/run_self_tests.py /tmp/kshana-stage1  # all suites under the self-compiler
 python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle checks</code></pre>
 <p>Every test program is compiled to a native binary and verified against its</p>
-<p>expected output. Latest run (v7.5.0): **8/8 legacy, 48/48 canonical,</p>
-<p>56/56 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),</p>
-<p>50/50 v6.3 LSP/debugger/platform (both compilers), 70/70 v6.4</p>
-<p>fuzz-regression/security/memory (both compilers), 44/44 v6.6,</p>
-<p>41/41 v6.7, 42/42 v6.8, 44/44 v6.9, 18/18 v7.0, 12/12 v7.1,</p>
-<p>12/12 v7.2, 26/26 v7.3, 76/76 v7.4, 40/40 v7.5 wss/ws-pool/</p>
-<p>windows-sockets/migrate/kprop/ksnap/bench-gate (both compilers,</p>
-<p>real TLS socket runs + zig Windows cross-compile), lexer 128/128,</p>
-<p>expr 23/23, AST 128/128, fixpoint identical</p>
-<p>(Python/stage1/stage2 emit byte-identical C, 26,554 lines),</p>
-<p>184/184 under the self-compiler with emit-c byte-identical</p>
-<p>123/123, playground 47/47 under node, fuzz smoke 3,000 zero bugs,</p>
-<p>bench regression gate ok, version check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through</p>
+<p>expected output. Latest run (v8.32.0): **8/8 legacy, 85/85 canonical,</p>
+<p>93/93 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),</p>
+<p>48/50 v6.3 LSP/debugger/platform + 2 mingw skips (both compilers),</p>
+<p>70/70 v6.4 fuzz-regression/security/memory (both compilers),</p>
+<p>44/44 v6.6, 41/41 v6.7, 42/42 v6.8, 44/44 v6.9, 18/18 v7.0,</p>
+<p>12/12 v7.1, 12/12 v7.2, 26/26 v7.3, 76/76 v7.4, 40/40 v7.5,</p>
+<p>18/18 v7.6, 8/8 v7.7 own-regex/arena-cache, 8/8 v7.8 WASM</p>
+<p>compiler, 8/8 v7.9 recvt/kweb-stream/binary/slowloris, 6/6</p>
+<p>v8.0 bigint fuzz, 10/10 v8.1 lexer multi-error, 14/14 v8.2 parse multi-error, 4/4 v8.3 owned-buffer registry, 8/8 v8.4 LSP</p>
+<p>multi-diagnostics (both compilers), 5/5 v8.5 playground,</p>
+<p>6/6 each v8.6-v8.24 and v8.26-v8.32 stdlib suites, 7/7 v8.25,</p>
+<p>fixpoint identical</p>
+<p>(Python/stage1/stage2 emit byte-identical C, 28,388 lines),</p>
+<p>322/322 under the self-compiler with emit-c byte-identical</p>
+<p>224/224, playground 49/49 under node,</p>
+<p>version check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through</p>
 <p>the Python compiler, 2,400 through the self-hosted compiler under</p>
 <p>ASan/UBSan, zero crashes/hangs; v6.6.0 smoke re-run 3,000 + 200x3,</p>
 <p>zero bugs. fib(35) is ~73ms on the development machine with the</p>
@@ -899,24 +1179,31 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 <p>  (<code>%Dog{+Animal}</code>) plus interfaces (<code>%%Shape</code>, <code>%Rect:Shape</code>), both</p>
 <p>  since v6.2. Interface signature match is exact types (annotate</p>
 <p>  methods); there is no interface-to-interface conversion between</p>
-<p>  different interfaces, and no generics beyond the recursive</p>
-<p>  <code>a&lt;elem&gt;</code>/<code>m&lt;value&gt;</code>/<code>r&lt;elem&gt;</code> type spelling.</p>
+<p>  different interfaces. Generics (<code>$id&lt;T&gt;</code>, <code>%Box&lt;T&gt;</code>, since</p>
+<p>  v6.7/v6.8) infer type arguments syntactically plus expected-type</p>
+<p>  context; uninstantiated templates are not type-checked.</p>
 <ul>
-<li>Maps have string keys only; <code>sort</code> is primitive arrays only.</li>
-<li>Memory is arena-allocated and freed at process exit — no per-object</li>
+<li>Maps have string or int keys; <code>sort</code>/<code>sorted</code>/<code>sortcmp</code> cover</li>
 </ul>
-<p>  free during the run, so long-running servers would grow.</p>
+<p>  primitive arrays (sortcmp takes a comparator).</p>
 <ul>
-<li>String indexing and case mapping are byte/ASCII-based, not</li>
+<li>Memory is arena-allocated, freed at exit or scoped with</li>
 </ul>
-<p>  Unicode-codepoint-based.</p>
+<p>  <code>memmark</code>/<code>memreset</code> (v7.3); array backing buffers are</p>
+<p>  malloc/realloc and are not reclaimed by reset, and there is no</p>
+<p>  GC — long-running servers should reset per request where safe.</p>
+<ul>
+<li>Core string indexing/case mapping are byte/ASCII-based; the</li>
+</ul>
+<p>  <code>u*</code> builtins (ulen/uat/uslice/...) are codepoint-based.</p>
 <ul>
 <li>Integer overflow wraps (defined, <code>-fwrapv</code>); division/modulo by zero is</li>
 </ul>
 <p>  a structured R103 error, catchable with <code>??{ }:{ }</code>.</p>
 <ul>
-<li>Threads: spawn is <code>(int)-&gt;int</code> only and channels carry ints. Lock/</li>
+<li>Threads: spawn is <code>(int)-&gt;int</code> (futures add string results) and</li>
 </ul>
+<p>  channels carry ints or strings. Lock/</p>
 <p>  channel handles are plain ints (max 256 each); multi-lock ordering</p>
 <p>  deadlock can still block. Racing on shared mutable state without a</p>
 <p>  lock/channel is undefined.</p>
@@ -924,9 +1211,11 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 <li>The package manager resolves semver tags/branch pins with a lockfile</li>
 </ul>
 <p>  and a local registry index file, but there is no hosted registry</p>
-<p>  service yet; the self-hosted binary&#x27;s manifest rewrite preserves</p>
+<p>  service yet (publish/graph to a local/HTTP/git registry index</p>
+<p>  landed in v7.2); the self-hosted binary&#x27;s manifest rewrite preserves</p>
 <p>  name/version/entry/dependencies (unknown manifest fields are dropped).</p>
-<p>  The REPL reruns the session per entry, so earlier side effects repeat.</p>
+<p>  The REPL replays the session per entry under <code>hush()</code> dry-run, so</p>
+<p>  earlier side effects do not repeat.</p>
 <ul>
 <li>Stack traces name the function and its definition line (not the call</li>
 </ul>
@@ -962,7 +1251,7 @@ SELF-HOSTING.md           self-hosting stages, gaps, verification
 bootstrap/                Python seed compiler + first prototype (history only)
 docs/                     tutorial, symbols, cheatsheet, grammar (GBNF/schema), real examples
 playground/               browser playground (JS subset interpreter, single HTML file)
-stdlib/                   runtime-in-KSHANA modules (kjson.ksh, kstr.ksh)
+stdlib/                   runtime-in-KSHANA modules (kjson, kweb router, kws websocket, korm, kbig, kcsv/kxml/kconf, kprop/ksnap, ...)
 scripts/check_version.py  version-string consistency check
 CHANGELOG.md              release history (v3.0.0 -&gt; current)
 vscode-kshana/            VS Code extension (highlighting + snippets + LSP client)

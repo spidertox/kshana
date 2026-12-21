@@ -59,7 +59,7 @@ def main():
         ("docs/CHEATSHEET.md", r"Canonical syntax, v(\d+\.\d+\.\d+)", "cheatsheet"),
         ("docs/CHEATSHEET.md", r"Honest limitations \(v(\d+\.\d+\.\d+)\)",
          "cheatsheet limitations"),
-        ("playground/index.html", r"v(\d+\.\d+\.\d+) subset", "playground label"),
+        ("playground/index.html", r"v(\d+\.\d+\.\d+)\. Run uses", "playground label"),
         ("tests-symbol/run_v63_tests.py", r'serverInfo"\]\["version"\] == "(\d+\.\d+\.\d+)"',
          "LSP version asserted in v6.3 tests"),
         ("CHANGELOG.md", r"## \[(\d+\.\d+\.\d+)\]", "CHANGELOG top entry"),

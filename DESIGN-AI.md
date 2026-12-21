@@ -351,3 +351,281 @@ touches the file (`.bak` kept), and W210 makes the deprecated
 spellings visible in `check`/`--strict` first. Property testing is
 stdlib-only with its own seeded LCG (global `rnd()` untouched, so a
 reported seed reproduces the failure) and verified shrinking.
+
+## v8.32 additions (ktrie prefix trie)
+
+Node-pool arrays instead of recursive structs: mutation
+through array fields, iterative DFS for completion.
+
+## v8.31 additions (kexpr evaluator)
+
+User formulas never reach eval: a small recursive-descent
+parser with an explicit function whitelist is the safe path.
+
+## v8.30 additions (kgraph algorithms)
+
+Map-of-arrays graph representation agents can construct
+inline; Dijkstra verified against a heapq oracle.
+
+## v8.29 additions (kvec vector math)
+
+Softmax subtracts the max first (numerical stability);
+cosine/unit throw on zero vectors instead of NaN.
+
+## v8.28 additions (kmatrix matrices)
+
+Partial pivoting keeps det/inv stable for small dense
+matrices; A*A^-1=I is the property oracle.
+
+## v8.27 additions (kqueue deque/ring)
+
+Head-index deque with compaction keeps both ends amortized
+O(1) without a linked list; oracle is collections.deque.
+
+## v8.26 additions (kcase conversion)
+
+Acronym runs are the hard case in word splitting; the
+splitter handles them explicitly and tests pin it.
+
+## v8.25 additions (krand seeded PRNG)
+
+Reproducibility is the feature: same seed, same sequence,
+both compilers — verified by cross-compiler equality test.
+
+## v8.24 additions (kpath helpers)
+
+Lexical path math only — no filesystem access, so results
+are deterministic and posixpath-verifiable.
+
+## v8.23 additions (kprog progress)
+
+Long agent jobs report progress with the same bar/ETA
+format everywhere; exact-string tests pin the format.
+
+## v8.22 additions (kcolor ANSI)
+
+Color respects NO_COLOR and tty detection by default;
+force override exists for tests and CI logs that want it.
+
+## v8.21 additions (kvalid validators)
+
+Validators state their limits in the header; pragmatic
+form checks, not RFC-complete parsers.
+
+## v8.20 additions (kcrc checksums)
+
+No bitwise operators in the language, so XOR is arithmetic;
+correctness is pinned to zlib vectors, speed is secondary
+for a checksum helper.
+
+## v8.19 additions (kbase codecs)
+
+Arithmetic-only codecs (no bitwise operators needed);
+RFC test vectors are the oracle.
+
+## v8.18 additions (ktmpl HTML template)
+
+Escaped-by-default is the safe default for agent-generated
+HTML; raw insertion needs the explicit triple-brace form.
+
+## v8.17 additions (kfmt number formatting)
+
+Binary (KiB) vs decimal (KB) units are never conflated;
+parse/format round-trip is property-tested.
+
+## v8.16 additions (ktable rendering)
+
+Agent output formatting as stdlib: exact-render tests
+pin spacing so tables stay aligned across versions.
+
+## v8.15 additions (kglob matching)
+
+Path patterns agents already know from shells, with the
+slash rules stated in the header and fnmatch as oracle.
+
+## v8.14 additions (kdiff line diff)
+
+Diff output is agent-consumable: fixed two-char prefixes,
+and the reconstruction property is the test oracle.
+
+## v8.13 additions (ksemver)
+
+Package-manager constraints already existed in the CLI;
+ksemver exposes the same semantics to programs, verified
+against the semver.org precedence chain.
+
+## v8.12 additions (kurl URL handling)
+
+Encoding is byte-wise, so UTF-8 text percent-encodes
+correctly without a Unicode table; verified vs `urllib`.
+
+## v8.11 additions (ktime durations)
+
+Parse/format pairs ship with round-trip property tests;
+backoff jitter is deterministic so agent retries are
+reproducible in tests.
+
+## v8.10 additions (kenv .env config)
+
+Config parsing is agent-facing surface: typed getters with
+defaults and a require-check turn missing-config crashes
+into one clear startup error list.
+
+## v8.9 additions (kstats statistics)
+
+Numeric stdlib verified against an independent oracle
+(Python `statistics`) with tolerance, not eyeballed values.
+
+## v8.8 additions (kds data structures)
+
+Method `self` is a copy: scalar/array field reassignment
+does not stick, so structures mutate array/map fields in
+place (`pop`, index assignment, `<<`). This is documented
+in the module header because it is the one non-obvious
+rule stdlib authors must know.
+
+## v8.7 additions (kcli + klog stdlib)
+
+Runtime-in-KSHANA continues: features that do not need C
+ship as stdlib modules agents can read and adapt, with the
+same both-compilers test obligation as compiler features.
+
+## v8.6 additions (Montgomery kbpowmod)
+
+Algorithm upgrades stay behind the same API and are verified
+against an independent oracle (Python `pow()`), including the
+fallback path for moduli the fast path cannot take.
+
+## v8.5 additions (playground subset expansion)
+
+The subset interpreter is a second implementation, so every
+builtin added there is a parity obligation — verified by
+moving canonical programs from the unsupported list to the
+byte-identical match list, not by eyeballing. Crypto hashes
+are pure JS with known-answer tests from the canonical suite.
+
+## v8.4 additions (LSP multi-diagnostics)
+
+Multi-error only helps if every surface shows it. The CLI
+did (text + JSON); the self-hosted LSP still published one
+diagnostic. Parity between the two servers is the contract:
+same document, same diagnostics, whichever binary the editor
+launched.
+
+## v8.3 additions (owned-buffer registry)
+
+The arena's scoped reset had a hole: the two malloc-backed
+buffer kinds (array growth, string-builder append) leaked
+until exit, so a mark/reset loop still grew. The fix is a
+sequence-numbered registry — registration order is the only
+lifetime information available without a GC, and it matches
+the existing contract (nothing created after the mark may be
+used after reset). Pre-mark buffers are never freed, so the
+safe pattern (allocate long-lived state, mark, churn, reset)
+works exactly as agents would write it.
+
+## v8.2 additions (parse multi-error recovery)
+
+Statement-boundary recovery completes the multi-error story:
+lexer, parser and analyzer all report in one pass. The two
+hard parts were cascade suppression (the self-hosted parser
+does not throw, so one bad statement can record several
+errors — only the first per statement is kept) and sync
+semantics (recovery must not skip the next good statement:
+sync stops at the first token past the error line). Both
+compilers produce identical error lists on the test corpus,
+which is the real contract — an agent repairing code should
+not care which compiler binary it invoked.
+
+## v8.1 additions (lexer multi-error)
+
+Total token cost includes error-feedback retries, so every
+error the compiler can report in one pass is a retry saved.
+The analyzer has collected errors since v7; the lexer now
+does the same with per-line recovery — the simplest recovery
+that cannot cascade, since a bad line's tokens are dropped
+wholesale. Parse recovery (statement-boundary sync) is the
+remaining piece and is riskier: placeholder nodes must not
+poison the analyzer, and both compilers must agree on the
+first error exactly.
+
+## v8.0 additions (bigint limb division + Karatsuba)
+
+Pure-KSHANA stdlib performance is a design proof: if the
+language is fast enough that its own bigint can do Knuth
+Algorithm D and Karatsuba without native help, agents can
+trust it for real work. Decimal long division was the honest
+weak spot (quadratic with a huge constant, OOM at a few
+thousand digits); limb division fixed it by ~470x at 900
+digits. The algorithms are textbook, the verification is
+fuzzing against Python's bigint — an independent oracle —
+plus the `a == q*b + r` identity at 27,000 digits.
+
+## v7.9 additions (router streaming, binary, read timeout)
+
+The router's last structural gaps were response-shaped: a
+handler could only return a complete string. Streaming uses
+the same callback mechanism as everything else — an interface
+(`KChunkSource`) — plus a marker response the server resolves,
+because the handler signature (`handle(req):s`) is the public
+contract and changing it would break every existing handler.
+The marker is an internal header stripped before sending;
+registries are lock-guarded for pool workers and entries are
+cleared after use. Binary responses ride the same marker path
+to reach `tcpsendb`, since a KSHANA string cannot carry NUL.
+Read timeouts are a runtime builtin (`tcprecvt`/`tlsrecvt`),
+not a router trick, because every socket program needs the
+slowloris guard, not just HTTP servers.
+
+## v7.8 additions (WASM compiler in the playground)
+
+The playground stopped being only an interpreter: the real
+compiler now compiles to `wasm32-wasi` and the page drives
+`check`/`fmt`/`emit-c` through a ~200-line WASI shim with
+in-memory files. That matters for agents: the browser is where
+a human evaluates the language, and exact structured errors +
+canonical verification beat a subset's approximations. The
+port was mostly guards, not rewrites — WASI preview1 simply
+lacks subprocesses/sockets/signals/dlopen, and each missing
+capability already had an error-as-value shape to degrade into.
+The one real loss is try/catch (no setjmp runtime in zig-musl);
+it is documented on the page and in SPEC rather than silently
+misbehaving. `kshana.wasm` stays a build artifact: binaries do
+not belong in git, and `scripts/build_wasm.py` rebuilds it from
+`release/kshana.c` in one command.
+
+## v7.7 additions (Windows regex engine, arena chunk cache)
+
+The last Windows stub is gone: regex. mingw has no `regex.h`, so
+the runtime now embeds a Thompson-NFA (Pike VM) engine compiled
+only where POSIX regex is absent (or `KSHANA_OWN_REGEX` is
+defined, which is how it is tested on Linux against glibc).
+Leftmost-longest match semantics were chosen over PCRE-style
+leftmost-first so Windows and POSIX builds return the same match
+for the same pattern — an agent should not see platform-dependent
+`rxf` results. Backreferences are the one deliberate omission
+(they break the linear-time NFA guarantee; glibc accepts `\1`,
+the own engine treats it as a literal). Arena: freed standard
+chunks go to an 8-entry free-list instead of `free()`, because
+the mark/reset loop is exactly the long-running-server pattern
+and malloc/free churn per iteration was pure overhead; the debug
+registry compacts on reset so it cannot grow without bound.
+
+## v7.6 additions (zlib, websocket negotiation, round-trip fixes)
+
+Compression is a dlopen builtin pair like TLS/SQLite, not a link
+dependency: `zdef/zinf` raw DEFLATE, plus `zdefl/zinfl` flag forms
+because permessage-deflate is not plain DEFLATE — RFC 7692 needs
+Z_SYNC_FLUSH output with the `00 00 FF FF` tail stripped on send
+and re-appended before a partial inflate on receive (a Z_FINISH
+stream stripped the same way corrupts; found by test). Websocket
+negotiation state (subprotocol, deflate on/off) lives in the same
+thread-local slots as handshake leftovers, so pool workers stay
+isolated without changing handler signatures; server config is two
+module globals (`kw_protocols`, `kw_deflate`) set before serving.
+ORM round-trip is fixed in SQL, not in the runtime row format:
+hex-encoding values keeps `sqlquery`'s tab-joined contract (and
+every other consumer) unchanged at ~2x payload for ORM reads.
+LSP URI encoding is byte-wise percent-encoding in the self-hosted
+server, matching `Path.as_uri()` in the Python one, so open-doc
+override matching works on paths with spaces/`#`/non-ASCII.

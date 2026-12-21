@@ -20,6 +20,9 @@ pfailed:b:=false
 perrmsg:s:=""
 perrline:i:=0
 perrcol:i:=0
+perrmsgs:as:=[]
+perrlines:ai:=[]
+perrcols:ai:=[]
 pdepth:i:=0
 $mk(kind:s,val:s,aux:s,aux2:s,line:i,col:i):i{
 *nk,nv,naux,naux2,nl,nc,nkid,nnext,nlast,nkidcount
@@ -53,9 +56,51 @@ $ppeek(ahead:i):Tok{^ptoks[min(ppos+ahead,|ptoks|-1)]}
 $pkind():s{^pcur().kind}
 $padv():Tok{*ppos;t:=pcur();?ppos<|ptoks|-1{ppos+=1};^t}
 $perr(msg:s,t:Tok){
-*pfailed,perrmsg,perrline,perrcol
+*pfailed,perrmsg,perrline,perrcol,perrmsgs,perrlines,perrcols
 ?!pfailed{perrmsg:=msg;perrline:=t.line;perrcol:=t.col}
+dup:=false
+@k:0..|perrmsgs|-1{?perrlines[k]==t.line&&perrcols[k]==t.col&&perrmsgs[k]==msg{dup:=true}}
+?!dup&&|perrmsgs|<20{perrmsgs<<msg;perrlines<<t.line;perrcols<<t.col}
 pfailed:=true
+}
+# v8.2 parse recovery: after a statement error, sync to the next
+# statement boundary (NEWLINE/; at brace depth 0, or a closing
+# brace left for the enclosing block) and keep parsing so one
+# pass reports every bad statement (cap 20 in perr).
+$psync(errline:i){
+depth:=0
+~pkind()!="EOF"{
+k:=pkind()
+?depth==0&&pcur().line>errline{^}
+?depth==0&&(k=="NEWLINE"||k==";"||k=="DEDENT"){padv();^}
+?depth==0&&k=="}"{^}
+?k=="{"{depth+=1}
+?k=="}"{depth-=1}
+padv()
+}
+}
+$parsestmtok(top:b):i{
+*pfailed,pdepth,perrmsgs,perrlines,perrcols
+startpos:=ppos
+startdepth:=pdepth
+errbefore:=|perrmsgs|
+node:=parsestmt(top)
+?pfailed{
+# one error per statement: drop cascades from the same statement
+?|perrmsgs|>errbefore+1{
+perrmsgs:=perrmsgs[:errbefore+1]
+perrlines:=perrlines[:errbefore+1]
+perrcols:=perrcols[:errbefore+1]
+}
+pfailed:=false
+pdepth:=startdepth
+?ppos==startpos{padv()}
+errline:=perrline
+?|perrlines|>errbefore{errline:=perrlines[errbefore]}
+psync(errline)
+^-1
+}
+^node
 }
 $pdescribe(t:Tok):s{
 ?t.kind=="EOF"{^"file ka ant (end of file)"}
@@ -140,17 +185,17 @@ $parseblockinner():i{
 t:=pcur()
 ?pkind()=="{"{
 padv();b:=mk("Block","","","",t.line,t.col);pskipnl()
-~(pkind()!="}")&&(pkind()!="EOF")&&!pfailed{addkid(b,parsestmt(false));pskipnl()}
+~(pkind()!="}")&&(pkind()!="EOF"){addkid(b,parsestmtok(false));pskipnl()}
 pexpect("}","block ke ant mein '}'")
-?nkids(b)==0{perr("block khaali hai",pcur())}
+?nkids(b)==0&&|perrmsgs|==0{perr("block khaali hai",pcur())}
 ^b
 }
 ?pkind()=="NEWLINE"{
 padv();pexpect("INDENT","block ke liye indent (4 spaces)")
 b:=mk("Block","","","",t.line,t.col);pskipnl()
-~(pkind()!="DEDENT")&&(pkind()!="EOF")&&!pfailed{addkid(b,parsestmt(false));pskipnl()}
+~(pkind()!="DEDENT")&&(pkind()!="EOF"){addkid(b,parsestmtok(false));pskipnl()}
 pexpect("DEDENT","")
-?nkids(b)==0{perr("block khaali hai",pcur())}
+?nkids(b)==0&&|perrmsgs|==0{perr("block khaali hai",pcur())}
 ^b
 }
 b:=mk("Block","","","",t.line,t.col);addkid(b,parsestmt(false));^b
@@ -627,8 +672,9 @@ nk:=[];nv:=[];naux:=[];naux2:=[];nl:=[];nc:=[];nkid:=[];nnext:=[];nlast:=[];nkid
 ^parseprogkeep(src)
 }
 $parseprogkeep(src:s):i{
-*ptoks,ppos,pfailed,perrmsg,perrline,perrcol,lexquiet,pdepth
+*ptoks,ppos,pfailed,perrmsg,perrline,perrcol,lexquiet,pdepth,perrmsgs,perrlines,perrcols
 pfailed:=false;perrmsg:="";perrline:=0;perrcol:=0;pdepth:=0
+perrmsgs:=[];perrlines:=[];perrcols:=[]
 lexquiet:=true
 ptoks:=lexall(src)
 ?failed{
@@ -639,7 +685,8 @@ pfailed:=true;perrmsg:=failmsg;perrline:=failline;perrcol:=failcol
 ppos:=0
 root:=mk("Program","","","",1,1)
 pskipnl()
-~(pkind()!="EOF")&&!pfailed{addkid(root,parsestmt(true));pskipnl()}
+~(pkind()!="EOF"){addkid(root,parsestmtok(true));pskipnl()}
+?|perrmsgs|>0{pfailed:=true}
 ^root
 }
 $dumpast(n:i):s{

@@ -8,7 +8,7 @@ overflow-x:auto} pre code{background:none;color:inherit;padding:0}
 table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
 nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
 h1,h2,h3{color:#16213e}
-</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Kshana Language Specification v7.5</h1>
+</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Kshana Language Specification v8.32</h1>
 <p><strong>KSHANA is a programming language designed exclusively for AI coding agents.</strong></p>
 <p>Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):</p>
 <p><code>$</code> function, <code>^</code> return, <code>?</code>/<code>:</code> if/else, <code>@i:a..b[;step]</code> for-range,</p>
@@ -294,6 +294,123 @@ tasks:aTask:=[Task{&quot;a&quot;,true,30}]  # aName = array of struct</code></pr
 <p>testing (<code>ksnap/ksnapcheck/ksdiff</code>, <code>KSHANA_SNAP_UPDATE=1</code>).</p>
 <p>Benchmark regression gate: <code>bench/regression.py</code> + <code>bench/baseline.json</code></p>
 <p>thresholds (ratio + slack), wired into <code>ci/github-actions.yml</code>.</p>
+<p>v7.6: <code>zdef/zinf(bytes:ai):ai</code> raw DEFLATE via dlopen(libz)</p>
+<p>(zlib1.dll on Windows), error-as-value (<code>[]</code> + <code>fe()</code>);</p>
+<p><code>zdefl(bytes,sync:b)</code> with sync=true uses Z_SYNC_FLUSH and</p>
+<p><code>zinfl(bytes,partial:b)</code> with partial=true accepts a</p>
+<p>sync-flushed stream without stream-end — the pair RFC 7692</p>
+<p>permessage-deflate needs. Websocket (<code>stdlib/kws.ksh</code>)</p>
+<p>negotiates subprotocols: server allow-list global</p>
+<p><code>kw_protocols:as</code> (first client-offered match wins), client</p>
+<p><code>kwconnectp/kwconnectsp/kwconnectspi(host,port,path,protocols,deflate)</code>,</p>
+<p>negotiated value via <code>kw_negproto()</code>/<code>kw_negdeflate()</code></p>
+<p>(thread-local, pool-safe); a server-selected protocol the</p>
+<p>client did not offer fails the handshake. Permessage-deflate:</p>
+<p>server opt-in global <code>kw_deflate:b</code>, no-context-takeover both</p>
+<p>ways, RSV1 on compressed data frames (control frames never</p>
+<p>compressed); <code>kwparse</code> still rejects RSV1, <code>kwparsex(raw,mask,allowdeflate)</code></p>
+<p>returns <code>[status,fin,op,len,consumed,rsv1,payload...]</code>.</p>
+<p>ORM (<code>stdlib/korm.ksh</code>) reads hex-encode values in SQL</p>
+<p>(<code>&#x27;V&#x27;||hex(cast(c as blob))</code>, <code>&#x27;N&#x27;</code> for NULL) so tab/newline</p>
+<p>round-trip; NULL reads back as <code>&quot;&quot;</code>. Self-hosted LSP</p>
+<p>percent-encodes workspace file URIs.</p>
+<p>v7.7: regex on Windows. <code>rxm/rxf/rxr</code> use POSIX <code>regcomp</code></p>
+<p>(REG_EXTENDED|REG_NEWLINE) where available; on Windows (no</p>
+<p><code>regex.h</code>) the runtime embeds a Thompson-NFA (Pike VM) engine with</p>
+<p>the same leftmost-longest semantics: literals, <code>. ^ $</code>, bracket</p>
+<p>and POSIX classes, <code>* +? {m,n}</code>, alternation, groups, punctuation</p>
+<p>escapes plus <code>\n \t \r</code>, and GNU <code>\s \S \w \W \b \B \&lt; \&gt;</code>.</p>
+<p>No backreferences (<code>\1</code> is a literal <code>1</code> in the own engine,</p>
+<p>unlike glibc); pattern caps 16384 AST nodes / 32768 NFA</p>
+<p>instructions, overflow or invalid pattern is error-as-value</p>
+<p>(<code>fe()</code> = &quot;invalid regex pattern&quot;). Defining <code>KSHANA_OWN_REGEX</code></p>
+<p>forces the own engine on any platform. Arena: <code>memreset</code> caches</p>
+<p>up to 8 freed standard 1 MiB chunks for reuse; the debug registry</p>
+<p>compacts on reset. <code>kbpow(a,n)</code> throws on negative <code>n</code>.</p>
+<p>v7.8: WASI/browser build. The compiler builds for</p>
+<p><code>wasm32-wasi</code> (<code>scripts/build_wasm.py</code>); <code>check</code>/<code>fmt</code>/<code>emit-c</code>/</p>
+<p><code>lsp</code> work fully there (playground Check/Fmt/Emit C buttons run</p>
+<p>it through an in-memory WASI shim). WASI preview1 has no</p>
+<p>subprocesses, sockets, signals or dlopen: `sh/sys/hget/tls/sql/</p>
+<p>zdef` and socket builtins return error-as-value, regex uses the</p>
+<p>own NFA engine, and try/catch cannot catch (<code>thr()</code> exits with</p>
+<p>structured R110) because zig-musl has no setjmp runtime.</p>
+<p><code>run</code>/<code>build</code> need a C compiler subprocess and do not work in</p>
+<p>the WASM build; the playground Run button is a JS subset</p>
+<p>interpreter.</p>
+<p>v7.9: receive timeouts + router streaming. <code>tcprecvt(fd,max,ms):s</code></p>
+<p>and <code>tlsrecvt(handle,max,ms):s</code> wait at most <code>ms</code> for data</p>
+<p>(negative = block like <code>tcprecv</code>); on timeout they return <code>&quot;&quot;</code></p>
+<p>with <code>tcperr()</code>/<code>tlserr()</code> = <code>&quot;timeout&quot;</code>. TLS timeout is</p>
+<p>socket-level: plaintext already buffered inside OpenSSL is not</p>
+<p>visible to poll/select, so a timeout can fire while a buffered</p>
+<p>record waits (call again to drain). Router (<code>stdlib/kweb.ksh</code>):</p>
+<p><code>%%KChunkSource{next():s}</code> (chunk, <code>&quot;&quot;</code> = end; state in an</p>
+<p>array/map field or global because method <code>self</code> is a copy),</p>
+<p><code>krstream(code,ctype,src)</code>, <code>krssestream(src)</code>, <code>krsse(data)</code>;</p>
+<p>the server sends chunked frames as chunks arrive and stops on</p>
+<p>disconnect. <code>krbytesresp(code,ctype,bytes:ai)</code> sends a NUL-safe</p>
+<p>binary body. KAfter middleware is skipped for stream/binary</p>
+<p>responses. <code>kr_readtimeout</code> (ms, 0 = off) bounds every router</p>
+<p>read (slowloris guard).</p>
+<p>v8.0: bigint at scale. <code>stdlib/kbig.ksh</code> division is Knuth</p>
+<p>Algorithm D over base-1e9 limbs (single-limb fast path) and</p>
+<p>multiplication is Karatsuba above 32 limbs; semantics unchanged</p>
+<p>(truncated division, remainder takes the dividend&#x27;s sign,</p>
+<p>division by zero throws). Measured: 27,000-digit division</p>
+<p>60 ms, 27,000-digit square 199 ms on the development machine.</p>
+<p>v8.1: lexer multi-error. Lexical errors are collected per</p>
+<p>line (cap 20, deduped) and reported together in text and</p>
+<p><code>--json-errors</code> form, first error unchanged. Parse errors are</p>
+<p>still reported one at a time.</p>
+<p>v8.2: parse multi-error. The parser recovers at statement</p>
+<p>boundaries (top level and inside blocks), reporting one error</p>
+<p>per bad statement (cap 20, deduped) in text and</p>
+<p><code>--json-errors</code> form. Recovery never invents AST: failed</p>
+<p>statements are dropped, and compilation still fails if any</p>
+<p>error was collected.</p>
+<p>v8.3: owned-buffer registry. Malloc buffers behind arrays</p>
+<p>and string builders are sequence-registered; <code>memreset</code> frees</p>
+<p>those registered after the mark and compacts the registry.</p>
+<p>Buffers registered before the mark survive. Contract: a</p>
+<p>buffer first allocated after the mark must not be used after</p>
+<p>reset (grow pre-mark arrays before marking if they must</p>
+<p>survive). <code>memstat()</code> reports <code>owned_buffers</code>/<code>owned_bytes</code>.</p>
+<p>v8.4: LSP multi-diagnostics. Both language servers publish</p>
+<p>every lex/parse/analyzer error as diagnostics with code and</p>
+<p>hint.</p>
+<p>v8.32: pure-KSHANA stdlib ktrie (prefix trie).</p>
+<p>v8.31: pure-KSHANA stdlib kexpr (expression evaluator).</p>
+<p>v8.30: pure-KSHANA stdlib kgraph (graph algorithms).</p>
+<p>v8.29: pure-KSHANA stdlib kvec (vector math).</p>
+<p>v8.28: pure-KSHANA stdlib kmatrix (matrices).</p>
+<p>v8.27: pure-KSHANA stdlib kqueue (deque/ring).</p>
+<p>v8.26: pure-KSHANA stdlib kcase (case conversion).</p>
+<p>v8.25: pure-KSHANA stdlib krand (seeded PRNG).</p>
+<p>v8.24: pure-KSHANA stdlib kpath (path helpers).</p>
+<p>v8.23: pure-KSHANA stdlib kprog (progress/sparkline).</p>
+<p>v8.22: pure-KSHANA stdlib kcolor (ANSI colors).</p>
+<p>v8.21: pure-KSHANA stdlib kvalid (validators).</p>
+<p>v8.20: pure-KSHANA stdlib kcrc (checksums).</p>
+<p>v8.19: pure-KSHANA stdlib kbase (base32/base58).</p>
+<p>v8.18: pure-KSHANA stdlib ktmpl (HTML template).</p>
+<p>v8.17: pure-KSHANA stdlib kfmt (number formatting).</p>
+<p>v8.16: pure-KSHANA stdlib ktable (tables).</p>
+<p>v8.15: pure-KSHANA stdlib kglob (glob matching).</p>
+<p>v8.14: pure-KSHANA stdlib kdiff (line diff).</p>
+<p>v8.13: pure-KSHANA stdlib ksemver (semantic versions).</p>
+<p>v8.12: pure-KSHANA stdlib kurl (URL handling).</p>
+<p>v8.11: pure-KSHANA stdlib ktime (durations/backoff).</p>
+<p>v8.10: pure-KSHANA stdlib kenv (.env config).</p>
+<p>v8.9: pure-KSHANA stdlib kstats (statistics).</p>
+<p>v8.8: pure-KSHANA stdlib kds (set/heap/LRU).</p>
+<p>v8.7: pure-KSHANA stdlib kcli (CLI parsing) + klog (leveled</p>
+<p>logging).</p>
+<p>v8.6: kbpowmod Montgomery reduction (gcd(m,1e9)=1), division</p>
+<p>fallback otherwise; results identical.</p>
+<p>v8.5: playground subset expansion (crypto/unicode/assert/</p>
+<p>JSON handles/memstat stubs in the JS Run interpreter;</p>
+<p>canonical 28_crypto matches native output byte-identically).</p>
 <h2>8. v5.1 additions — agent standard library</h2>
 <p>All of these are error-as-value, like file I/O: on failure they return</p>
 <p><code>&quot;&quot;</code> / <code>0</code> / <code>false</code> / empty array and set the message returned by <code>fe()</code></p>

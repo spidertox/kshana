@@ -592,6 +592,357 @@ kpseed(42)
 # migrate/deprecation: legacy code still compiles, check warns W210,
 # `kshana migrate --write old.ksh` rewrites it to canonical form.
 </code></pre>
+<h2>v76.ksh</h2>
+<p>v76.ksh — v7.6 demo: zlib builtins, websocket subprotocol +</p>
+<pre><code># v76.ksh — v7.6 demo: zlib builtins, websocket subprotocol +
+# permessage-deflate negotiation, ORM tab/newline round-trip.
+# Run: kshana run examples/v76.ksh
+&amp;&quot;../stdlib/kws.ksh&quot;
+&amp;&quot;../stdlib/korm.ksh&quot;
+%Echo{tag:s}
+$Echo.onmsg(msg:s):s{^&quot;echo[&quot;+kw_negproto()+&quot;]: &quot;+msg}
+# zlib: raw DEFLATE round-trip (dlopen libz, error-as-value)
+b:ai:=[]
+@i:0..999{b&lt;&lt;65+i%26}
+c:=zdef(b)
+!&quot;zdef 1000 -&gt; &quot;+ts(|c|)+&quot; bytes, zinf back &quot;+ts(|zinf(c)|)
+# websocket server that accepts subprotocols + permessage-deflate
+kw_protocols:=[&quot;chat&quot;,&quot;super&quot;]
+kw_deflate:=true
+srv:=tcplisten(0)
+port:=tcpport(srv)
+$serve(x:i):i{^kwservefd(srv,1,Echo{&quot;e&quot;})}
+h:=spn(serve,0)
+fd:=kwconnectp(&quot;127.0.0.1&quot;,port,&quot;/&quot;,&quot;super, chat&quot;,true)
+!&quot;negotiated protocol=&quot;+kw_negproto()+&quot; deflate=&quot;+ts(kw_negdeflate())
+big:=&quot;&quot;
+@i:0..49{big+=&quot;namaste-duniya-&quot;}
+kwcsend(fd,big)
+r:=kwcrecv(fd)
+!&quot;compressed echo ok: &quot;+ts(r==&quot;echo[super]: &quot;+big)
+tcpclose(fd)
+!&quot;served &quot;+ts(join(h))
+# ORM values with tab/newline now round-trip exactly (hex in SQL)
+db:=sqlopen(&quot;:memory:&quot;)
+kormtable(db,&quot;notes&quot;,[&quot;title&quot;,&quot;body&quot;])
+id:=korminsert(db,&quot;notes&quot;,{&quot;title&quot;:&quot;a\tb&quot;,&quot;body&quot;:&quot;line1\nline2&quot;})
+row:=kormfind(db,&quot;notes&quot;,id)
+!&quot;orm round-trip: &quot;+ts(row[&quot;title&quot;]==&quot;a\tb&quot;&amp;&amp;row[&quot;body&quot;]==&quot;line1\nline2&quot;)
+</code></pre>
+<h2>v77.ksh</h2>
+<p>v77.ksh — v7.7 demo: regex works on Windows too (own Thompson-NFA</p>
+<pre><code># v77.ksh — v7.7 demo: regex works on Windows too (own Thompson-NFA
+# engine where POSIX regex.h is absent), arena chunk cache.
+# Run: kshana run examples/v77.ksh
+!&quot;match:&quot;,rxm(&quot;order 2026-12-20 shipped&quot;,&quot;[0-9]{4}-[0-9]{2}-[0-9]{2}&quot;)
+!&quot;find:&quot;,rxf(&quot;abc123def&quot;,&quot;[0-9]+&quot;)
+!&quot;replace:&quot;,rxr(&quot;hello world hello&quot;,&quot;hello&quot;,&quot;[&amp;]&quot;)
+!&quot;longest:&quot;,rxf(&quot;foobar&quot;,&quot;foo|foobar&quot;)
+!&quot;word:&quot;,rxm(&quot;a word b&quot;,&quot;\\bword\\b&quot;)
+# mark/reset loop: freed 1 MiB chunks are cached and reused (v7.7)
+base:=memstat()
+@i:0..29{
+m:=memmark()
+s:=&quot;&quot;
+@j:0..199{s+=&quot;0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&quot;}
+memreset(m)
+}
+!&quot;resets:&quot;,jnum(memstat(),&quot;resets&quot;),&quot;live growth &lt;64KiB:&quot;,jnum(memstat(),&quot;live_bytes&quot;)-jnum(base,&quot;live_bytes&quot;)&lt;65536
+</code></pre>
+<h2>v78.ksh</h2>
+<p>v78.ksh — v7.8 demo: the compiler also builds for WASI/browser</p>
+<pre><code># v78.ksh — v7.8 demo: the compiler also builds for WASI/browser
+# (playground Check/Fmt/Emit C run the real compiler as WASM).
+# This program itself is plain native KSHANA.
+# Run: kshana run examples/v78.ksh
+!&quot;regex longest:&quot;,rxf(&quot;foobar&quot;,&quot;foo|foobar&quot;)
+??{thr(&quot;boom&quot;)}:{!&quot;caught:&quot;,ex()}
+!&quot;version check via check/fmt/emit-c in the playground WASM build&quot;
+</code></pre>
+<h2>v79.ksh</h2>
+<p>v79.ksh — v7.9 demo: SSE streaming + binary response + read</p>
+<pre><code># v79.ksh — v7.9 demo: SSE streaming + binary response + read
+# timeout (slowloris guard) in the kweb router.
+# Run: kshana run examples/v79.ksh
+&amp;&quot;../stdlib/kweb.ksh&quot;
+%Events{n:ai}
+$Events.next():s{self.n[0]+=1;?self.n[0]&gt;3{^&quot;&quot;}^krsse(&quot;tick &quot;+ts(self.n[0]))}
+%StreamH{d:i}
+$StreamH.handle(req:ms):s{^krssestream(Events{[0]})}
+%BinH{d:i}
+$BinH.handle(req:ms):s{^krbytesresp(200,&quot;application/octet-stream&quot;,[0,1,2,255])}
+krget(&quot;/events&quot;,StreamH{0})
+krget(&quot;/bin&quot;,BinH{0})
+kr_readtimeout:=5000
+srv:=tcplisten(0)
+port:=tcpport(srv)
+$serve(x:i):i{^krservefd(srv,2)}
+h:=spn(serve,0)
+@path:[&quot;/events&quot;,&quot;/bin&quot;]{
+cli:=tcpconnect(&quot;127.0.0.1&quot;,port)
+tcpsend(cli,&quot;GET &quot;+path+&quot; HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n&quot;)
+out:=&quot;&quot;
+~true{c:=tcprecv(cli,8192);?|c|==0{!!}out+=c}
+tcpclose(cli)
+!&quot;===&quot;,path
+!out
+}
+!join(h)
+</code></pre>
+<h2>v80.ksh</h2>
+<p>v80.ksh — v8.0 demo: bigint limb division + Karatsuba mul.</p>
+<pre><code># v80.ksh — v8.0 demo: bigint limb division + Karatsuba mul.
+# Run: kshana run examples/v80.ksh
+&amp;&quot;../stdlib/kbig.ksh&quot;
+a:=rpt(&quot;123456789&quot;,600)
+b:=rpt(&quot;987654321&quot;,300)
+t0:=clock()
+q:=kbdiv(a,b)
+!&quot;div&quot;,|a|,&quot;/&quot;,|b|,&quot;digits -&gt; q&quot;,|q|,&quot;digits in&quot;,clock()-t0,&quot;s&quot;
+t0:=clock()
+m:=kbmul(a,a)
+!&quot;mul&quot;,|a|,&quot;x&quot;,|a|,&quot;-&gt;&quot;,|m|,&quot;digits in&quot;,clock()-t0,&quot;s&quot;
+!&quot;identity:&quot;,kbadd(kbmul(q,b),kbmod(a,b))==a
+</code></pre>
+<h2>v81.ksh</h2>
+<p>v81.ksh — v8.1 demo: lexer reports every bad line in one pass.</p>
+<pre><code># v81.ksh — v8.1 demo: lexer reports every bad line in one pass.
+# Try: kshana check on a file with two bad lines, e.g.
+#   y:=2 `
+#   z:=&quot;unterminated
+# Both errors (E100 + E102) come back together, text and
+# --json-errors alike, from both compilers.
+!&quot;lexer multi-error: see run_v81_tests.py&quot;
+</code></pre>
+<h2>v810.ksh</h2>
+<p>v810.ksh — v8.10 demo: kenv .env config in pure KSHANA.</p>
+<pre><code># v810.ksh — v8.10 demo: kenv .env config in pure KSHANA.
+&amp;&quot;../stdlib/kenv.ksh&quot;
+m:=keparse(&quot;HOST=localhost\nPORT=8080\nDEBUG=true\n&quot;)
+!&quot;host:&quot;,keget(m,&quot;HOST&quot;,&quot;?&quot;),&quot;port:&quot;,keint(m,&quot;PORT&quot;,0),&quot;debug:&quot;,kebool(m,&quot;DEBUG&quot;,false)
+</code></pre>
+<h2>v811.ksh</h2>
+<p>v811.ksh — v8.11 demo: ktime durations in pure KSHANA.</p>
+<pre><code># v811.ksh — v8.11 demo: ktime durations in pure KSHANA.
+&amp;&quot;../stdlib/ktime.ksh&quot;
+!&quot;1h30m =&quot;,ktdur(&quot;1h30m&quot;),&quot;ms =&quot;,ktfmt(ktdur(&quot;1h30m&quot;))
+!&quot;backoff:&quot;,ktbackoff(3,100,5000),&quot;ms&quot;
+</code></pre>
+<h2>v812.ksh</h2>
+<p>v812.ksh — v8.12 demo: kurl URL handling in pure KSHANA.</p>
+<pre><code># v812.ksh — v8.12 demo: kurl URL handling in pure KSHANA.
+&amp;&quot;../stdlib/kurl.ksh&quot;
+m:=kuparse(&quot;https://example.com/search?q=kshana+lang&quot;)
+!&quot;host:&quot;,m[&quot;host&quot;],&quot;query:&quot;,kuquery(m[&quot;query&quot;])[&quot;q&quot;]
+</code></pre>
+<h2>v813.ksh</h2>
+<p>v813.ksh — v8.13 demo: ksemver in pure KSHANA.</p>
+<pre><code># v813.ksh — v8.13 demo: ksemver in pure KSHANA.
+&amp;&quot;../stdlib/ksemver.ksh&quot;
+!&quot;1.5.0 in ^1.2:&quot;,ksvsat(&quot;1.5.0&quot;,&quot;^1.2&quot;)
+!&quot;cmp:&quot;,ksvcmp(&quot;1.0.0-alpha&quot;,&quot;1.0.0&quot;)
+</code></pre>
+<h2>v814.ksh</h2>
+<p>v814.ksh — v8.14 demo: kdiff line diff in pure KSHANA.</p>
+<pre><code># v814.ksh — v8.14 demo: kdiff line diff in pure KSHANA.
+&amp;&quot;../stdlib/kdiff.ksh&quot;
+!kdtext(&quot;hello\nworld&quot;,&quot;hello\nkshana&quot;)
+</code></pre>
+<h2>v815.ksh</h2>
+<p>v815.ksh — v8.15 demo: kglob matching in pure KSHANA.</p>
+<pre><code># v815.ksh — v8.15 demo: kglob matching in pure KSHANA.
+&amp;&quot;../stdlib/kglob.ksh&quot;
+files:as:=[&quot;main.ksh&quot;,&quot;src/util.ksh&quot;,&quot;README.md&quot;]
+!&quot;ksh files:&quot;,kgfilter(&quot;**/*.ksh&quot;,files)
+</code></pre>
+<h2>v816.ksh</h2>
+<p>v816.ksh — v8.16 demo: ktable ASCII table in pure KSHANA.</p>
+<pre><code># v816.ksh — v8.16 demo: ktable ASCII table in pure KSHANA.
+&amp;&quot;../stdlib/ktable.ksh&quot;
+h:as:=[&quot;lang&quot;,&quot;speed&quot;]
+rows:aas:=[[&quot;kshana&quot;,&quot;fast&quot;],[&quot;python&quot;,&quot;slow&quot;]]
+!ktrender(h,rows)
+</code></pre>
+<h2>v817.ksh</h2>
+<p>v817.ksh — v8.17 demo: kfmt number formatting in pure KSHANA.</p>
+<pre><code># v817.ksh — v8.17 demo: kfmt number formatting in pure KSHANA.
+&amp;&quot;../stdlib/kfmt.ksh&quot;
+!&quot;size:&quot;,kfbytes(1536000),&quot;users:&quot;,kfcommas(1234567),&quot;done:&quot;,kfpct(3,4)
+</code></pre>
+<h2>v818.ksh</h2>
+<p>v818.ksh — v8.18 demo: ktmpl template in pure KSHANA.</p>
+<pre><code># v818.ksh — v8.18 demo: ktmpl template in pure KSHANA.
+&amp;&quot;../stdlib/ktmpl.ksh&quot;
+v:ms:={&quot;name&quot;:&quot;Krishna&quot;,&quot;lang&quot;:&quot;KSHANA&quot;}
+!ktrender(&quot;Hello {{name}}, welcome to {{lang}}!&quot;,v)
+</code></pre>
+<h2>v819.ksh</h2>
+<p>v819.ksh — v8.19 demo: kbase codecs in pure KSHANA.</p>
+<pre><code># v819.ksh — v8.19 demo: kbase codecs in pure KSHANA.
+&amp;&quot;../stdlib/kbase.ksh&quot;
+!&quot;base32:&quot;,kb32enc(&quot;kshana&quot;),&quot;base58:&quot;,kb58enc(&quot;kshana&quot;)
+</code></pre>
+<h2>v82.ksh</h2>
+<p>v82.ksh — v8.2 demo: parse errors recover per statement.</p>
+<pre><code># v82.ksh — v8.2 demo: parse errors recover per statement.
+# A file with two bad statements reports both in one pass:
+#   x:=1+
+#   y:=2+
+# (lexer + analyzer multi-error already existed; parse joins.)
+!&quot;parse multi-error: see run_v82_tests.py&quot;
+</code></pre>
+<h2>v820.ksh</h2>
+<p>v820.ksh — v8.20 demo: kcrc checksums in pure KSHANA.</p>
+<pre><code># v820.ksh — v8.20 demo: kcrc checksums in pure KSHANA.
+&amp;&quot;../stdlib/kcrc.ksh&quot;
+!&quot;crc32:&quot;,kcrc32hex(&quot;kshana&quot;),&quot;adler32:&quot;,kadler32(&quot;kshana&quot;)
+</code></pre>
+<h2>v821.ksh</h2>
+<p>v821.ksh — v8.21 demo: kvalid validators in pure KSHANA.</p>
+<pre><code># v821.ksh — v8.21 demo: kvalid validators in pure KSHANA.
+&amp;&quot;../stdlib/kvalid.ksh&quot;
+!&quot;email ok:&quot;,kvemail(&quot;krishna@example.com&quot;),&quot;phone ok:&quot;,kvphonein(&quot;9876543210&quot;)
+</code></pre>
+<h2>v822.ksh</h2>
+<p>v822.ksh — v8.22 demo: kcolor ANSI colors in pure KSHANA.</p>
+<pre><code># v822.ksh — v8.22 demo: kcolor ANSI colors in pure KSHANA.
+&amp;&quot;../stdlib/kcolor.ksh&quot;
+!kcol(&quot;success&quot;,&quot;green bold&quot;),kcol(&quot;warning&quot;,&quot;yellow&quot;)
+</code></pre>
+<h2>v823.ksh</h2>
+<p>v823.ksh — v8.23 demo: kprog progress in pure KSHANA.</p>
+<pre><code># v823.ksh — v8.23 demo: kprog progress in pure KSHANA.
+&amp;&quot;../stdlib/kprog.ksh&quot;
+@i:0..4{!kpbar(i,4,20)}
+</code></pre>
+<h2>v824.ksh</h2>
+<p>v824.ksh — v8.24 demo: kpath helpers in pure KSHANA.</p>
+<pre><code># v824.ksh — v8.24 demo: kpath helpers in pure KSHANA.
+&amp;&quot;../stdlib/kpath.ksh&quot;
+!&quot;norm:&quot;,kpnorm(&quot;/home/user/../user/project/./main.ksh&quot;)
+</code></pre>
+<h2>v825.ksh</h2>
+<p>v825.ksh — v8.25 demo: krand seeded PRNG in pure KSHANA.</p>
+<pre><code># v825.ksh — v8.25 demo: krand seeded PRNG in pure KSHANA.
+&amp;&quot;../stdlib/krand.ksh&quot;
+krseed(42)
+!&quot;dice:&quot;,krint(1,6),krint(1,6),krint(1,6)
+</code></pre>
+<h2>v826.ksh</h2>
+<p>v826.ksh — v8.26 demo: kcase conversion in pure KSHANA.</p>
+<pre><code># v826.ksh — v8.26 demo: kcase conversion in pure KSHANA.
+&amp;&quot;../stdlib/kcase.ksh&quot;
+!&quot;snake:&quot;,kcsnake(&quot;helloWorld&quot;),&quot;camel:&quot;,kccamel(&quot;hello_world&quot;)
+</code></pre>
+<h2>v827.ksh</h2>
+<p>v827.ksh — v8.27 demo: kqueue deque in pure KSHANA.</p>
+<pre><code># v827.ksh — v8.27 demo: kqueue deque in pure KSHANA.
+&amp;&quot;../stdlib/kqueue.ksh&quot;
+q:=kqnew()
+q.addback(&quot;first&quot;);q.addback(&quot;second&quot;)
+!&quot;next:&quot;,q.popfront(),&quot;left:&quot;,q.size()
+</code></pre>
+<h2>v828.ksh</h2>
+<p>v828.ksh — v8.28 demo: kmatrix in pure KSHANA.</p>
+<pre><code># v828.ksh — v8.28 demo: kmatrix in pure KSHANA.
+&amp;&quot;../stdlib/kmatrix.ksh&quot;
+a:aaf:=[[1.0,2.0],[3.0,4.0]]
+!&quot;det:&quot;,kmdet(a),&quot;inv:&quot;,kminv(a)
+</code></pre>
+<h2>v829.ksh</h2>
+<p>v829.ksh — v8.29 demo: kvec vector math in pure KSHANA.</p>
+<pre><code># v829.ksh — v8.29 demo: kvec vector math in pure KSHANA.
+&amp;&quot;../stdlib/kvec.ksh&quot;
+!&quot;cos:&quot;,kvcos([1.0,0.0],[0.0,1.0]),&quot;softmax:&quot;,kvsoftmax([1.0,2.0,3.0])
+</code></pre>
+<h2>v83.ksh</h2>
+<p>v83.ksh — v8.3 demo: memreset now also frees owned malloc</p>
+<pre><code># v83.ksh — v8.3 demo: memreset now also frees owned malloc
+# buffers (array backing + string builders) made after the mark.
+# Run: kshana run examples/v83.ksh
+keep:ai:=[]
+@i:0..999{keep&lt;&lt;i}
+@round:0..29{
+m:=memmark()
+a:ai:=[]
+@i:0..4999{a&lt;&lt;i}
+s:=&quot;&quot;
+@j:0..199{s+=&quot;0123456789abcdef0123456789abcdef&quot;}
+memreset(m)
+}
+!&quot;owned buffers after 30 reset rounds:&quot;,jnum(memstat(),&quot;owned_buffers&quot;)
+!&quot;pre-mark array intact:&quot;,|keep|,keep[999]
+!memstat()
+</code></pre>
+<h2>v830.ksh</h2>
+<p>v830.ksh — v8.30 demo: kgraph algorithms in pure KSHANA.</p>
+<pre><code># v830.ksh — v8.30 demo: kgraph algorithms in pure KSHANA.
+&amp;&quot;../stdlib/kgraph.ksh&quot;
+g:mas:={&quot;home&quot;:[&quot;work&quot;,&quot;gym&quot;],&quot;work&quot;:[&quot;gym&quot;],&quot;gym&quot;:[]}
+!&quot;path:&quot;,kgpath(g,&quot;home&quot;,&quot;gym&quot;)
+</code></pre>
+<h2>v831.ksh</h2>
+<p>v831.ksh — v8.31 demo: kexpr evaluator in pure KSHANA.</p>
+<pre><code># v831.ksh — v8.31 demo: kexpr evaluator in pure KSHANA.
+&amp;&quot;../stdlib/kexpr.ksh&quot;
+v:mf:={&quot;price&quot;:499.0,&quot;qty&quot;:3.0}
+!&quot;total:&quot;,kxeval(&quot;price*qty*1.18&quot;,v)
+</code></pre>
+<h2>v832.ksh</h2>
+<p>v832.ksh — v8.32 demo: ktrie autocomplete in pure KSHANA.</p>
+<pre><code># v832.ksh — v8.32 demo: ktrie autocomplete in pure KSHANA.
+&amp;&quot;../stdlib/ktrie.ksh&quot;
+t:=ktrnew()
+@w:[&quot;kshana&quot;,&quot;kotlin&quot;,&quot;kubernetes&quot;]{t.add(w)}
+!&quot;complete &#x27;k&#x27;:&quot;,t.complete(&quot;k&quot;)
+</code></pre>
+<h2>v84.ksh</h2>
+<p>v84.ksh — v8.4 demo: LSP publishes every lex/parse/analyzer</p>
+<pre><code># v84.ksh — v8.4 demo: LSP publishes every lex/parse/analyzer
+# diagnostic, not just the first. Open a bad file in VS Code
+# with the KSHANA extension and all errors underline at once.
+!&quot;lsp multi-diagnostics: see run_v84_tests.py&quot;
+</code></pre>
+<h2>v85.ksh</h2>
+<p>v85.ksh — v8.5 demo: playground Run subset now includes</p>
+<pre><code># v85.ksh — v8.5 demo: playground Run subset now includes
+# sha1/sha256/md5, unicode builtins, assert, jparse handles.
+!&quot;sha256:&quot;,sha256(&quot;abc&quot;)
+!&quot;ulen:&quot;,ulen(&quot;नमस्ते&quot;)
+</code></pre>
+<h2>v86.ksh</h2>
+<p>v86.ksh — v8.6 demo: Montgomery kbpowmod.</p>
+<pre><code># v86.ksh — v8.6 demo: Montgomery kbpowmod.
+&amp;&quot;../stdlib/kbig.ksh&quot;
+!&quot;4^13 mod 497 =&quot;,kbpowmod(&quot;4&quot;,13,&quot;497&quot;)
+</code></pre>
+<h2>v87.ksh</h2>
+<p>v87.ksh — v8.7 demo: kcli argument parsing + klog levels.</p>
+<pre><code># v87.ksh — v8.7 demo: kcli argument parsing + klog levels.
+&amp;&quot;../stdlib/kcli.ksh&quot;
+&amp;&quot;../stdlib/klog.ksh&quot;
+kcparse(args())
+!&quot;name:&quot;,kcget(&quot;name&quot;,&quot;world&quot;),&quot;fast:&quot;,kchas(&quot;fast&quot;)
+klinfo(&quot;demo started&quot;)
+</code></pre>
+<h2>v88.ksh</h2>
+<p>v88.ksh — v8.8 demo: kds set/heap/LRU in pure KSHANA.</p>
+<pre><code># v88.ksh — v8.8 demo: kds set/heap/LRU in pure KSHANA.
+&amp;&quot;../stdlib/kds.ksh&quot;
+h:=kheapnew()
+@v:[5,1,9,3]{h.add(v)}
+!&quot;smallest:&quot;,h.pop(),h.pop()
+c:=klrunew(2)
+c.put(&quot;k&quot;,&quot;v&quot;)
+!&quot;cache:&quot;,c.get(&quot;k&quot;)
+</code></pre>
+<h2>v89.ksh</h2>
+<p>v89.ksh — v8.9 demo: kstats statistics in pure KSHANA.</p>
+<pre><code># v89.ksh — v8.9 demo: kstats statistics in pure KSHANA.
+&amp;&quot;../stdlib/kstats.ksh&quot;
+a:af:=[10.0,20.0,30.0,40.0]
+!&quot;mean:&quot;,kstmean(a),&quot;median:&quot;,kstmedian(a),&quot;sd:&quot;,kstsd(a)
+</code></pre>
 <h2>webserver.ksh</h2>
 <p>KSHANA v6.7 web server: asal TCP socket par HTTP/1.1 jawab.</p>
 <pre><code># KSHANA v6.7 web server: asal TCP socket par HTTP/1.1 jawab.

@@ -1,38 +1,36 @@
 # KSHANA Playground
 
-Open `index.html` in a browser — single file, no server, no build step.
-It is a JavaScript **interpreter for a large subset** of KSHANA, not
-the full compiler, and the page says so.
+Serve this folder over http (or open `index.html` for the subset
+interpreter only). Run is a JavaScript **interpreter for a large
+subset** of KSHANA; Check/Fmt/Emit C run the real compiler as
+WebAssembly (below). The page says which is which.
 
-## Why not the real compiler in WebAssembly?
+## The real compiler in WebAssembly (v7.8)
 
-That was tried first (v6.5.0). The build environment has clang 23 with
-a `wasm32` target, so a bare module compiles:
+Check / Fmt / Emit C run the **real compiler**: `release/kshana.c`
+compiled to `wasm32-wasi` with zig cc (`scripts/build_wasm.py`,
+615,872 bytes at `-Os`), driven through `kshana-wasm.js`, a
+minimal WASI preview1 shim with in-memory files. Type checking,
+the canonical verifier, structured errors and C emission are
+exact. Build and serve:
 
-```sh
-echo 'int main(){return 42;}' > t.c
-clang --target=wasm32 -nostdlib -Wl,--no-entry -Wl,--export-all t.c -o t.wasm  # OK, 871 bytes
+```bash
+python3 scripts/build_wasm.py     # needs zig; writes playground/kshana.wasm
+python3 -m http.server -d playground 8000
 ```
 
-But there is **no WASI sysroot and no Emscripten** in the environment,
-and the KSHANA compiler C (`release/kshana.c`, ~18.5k lines) needs a
-full libc, pthreads and `popen`:
+`kshana.wasm` is a build artifact, not committed. WASI preview1
+has no subprocesses, sockets, signals or dlopen, so in the WASM
+build `sh/sys/hget/tls/sql/zdef` and the socket builtins return
+error-as-value, regex uses the own NFA engine, try/catch cannot
+catch (`thr()` exits with structured R110 — zig-musl has no
+setjmp runtime), and `run`/`build` do not work (they need a C
+compiler subprocess). That is why Run still uses the JS subset
+interpreter below. Verified under node through the shim:
+`--version`, check ok, check structured error, fmt, emit-c
+(`tests-symbol/run_v78_tests.py`).
 
-```sh
-clang --target=wasm32 -nostdlib -fsyntax-only release/kshana.c
-# release/kshana.c:15:10: fatal error: 'stdio.h' file not found
-clang --target=wasm32-wasi t2.c   # falls back to host headers, fails the same way
-```
-
-Vendoring a libc or porting the compiler to a freestanding subset was
-out of scope for this release. If a WASI sysroot or Emscripten becomes
-available, the path is: compile `release/kshana.c` to WASM, stub or
-virtualize file/process I/O (`fr/fw/sh` cannot work in a browser tab),
-and drive `emit-c`/`check` from the page — a compiler playground
-rather than an interpreter. Until then, the interpreter below is what
-actually runs, and its limits are stated on the page.
-
-## What the subset covers (v6.5.0)
+## What the Run subset covers
 
 Variables, functions, struct methods, structs with embedding,
 interfaces (dispatch by concrete type; the implements-clause is parsed

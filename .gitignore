@@ -7,3 +7,4 @@ myapp
 kshana-bin
 .DS_Store
 dist/
+playground/kshana.wasm

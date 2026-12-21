@@ -14,6 +14,9 @@ failed:b:=false
 failmsg:s:=""
 failline:i:=0
 failcol:i:=0
+lexerrmsg:as:=[]
+lexerrline:ai:=[]
+lexerrcol:ai:=[]
 lexquiet:b:=false
 cmtline:ai:=[]
 cmttext:as:=[]
@@ -24,7 +27,15 @@ uscol:ai:=[]
 
 $esc(s:s):s{^rep(rep(rep(rep(rep(s,"\\","\\\\"),"|","\\|"),"\n","\\n"),"\t","\\t"),"\r","\\r")}
 $emit(k:s,v:s,ln:i,cl:i){*toks;toks<<Tok{k,v,ln,cl}}
-$fail(msg:s,ln:i,cl:i){*failed,failmsg,failline,failcol;?failmsg==""{failmsg:=msg;failline:=ln;failcol:=cl};?!lexquiet{err("ERROR|"+msg+"|"+ts(ln)+"|"+ts(cl))};failed:=true}
+$fail(msg:s,ln:i,cl:i){
+*failed,failmsg,failline,failcol,lexerrmsg,lexerrline,lexerrcol
+?failmsg==""{failmsg:=msg;failline:=ln;failcol:=cl}
+dup:=false
+@k:0..|lexerrmsg|-1{?lexerrline[k]==ln&&lexerrcol[k]==cl&&lexerrmsg[k]==msg{dup:=true}}
+?!dup&&|lexerrmsg|<20{lexerrmsg<<msg;lexerrline<<ln;lexerrcol<<cl}
+?!lexquiet{err("ERROR|"+msg+"|"+ts(ln)+"|"+ts(cl))}
+failed:=true
+}
 $colof(line:s,idx:i):i{c:=1;@k:0..idx-1{b:=ord(line,k);?(b<128)||(b>=192){c+=1}}^c}
 $charlen(line:s):i{^colof(line,|line|)-1}
 $preat(line:s,i:i,pat:s):b{?i+|pat|>|line|{^false}^line[i:i+|pat|]==pat}
@@ -106,8 +117,9 @@ fail("ye character samajh nahi aaya: '"+c+"'",ln,cl);^
 }
 
 $lexall(src:s):aTok{
-*failed,failmsg,failline,failcol,toks,cmtline,cmttext,sqline,sqcol,usline,uscol
+*failed,failmsg,failline,failcol,toks,cmtline,cmttext,sqline,sqcol,usline,uscol,lexerrmsg,lexerrline,lexerrcol
 failed:=false;failmsg:="";failline:=0;failcol:=0
+lexerrmsg:=[];lexerrline:=[];lexerrcol:=[]
 toks:=[]
 cmtline:=[];cmttext:=[];sqline:=[];sqcol:=[];usline:=[];uscol:=[]
 src:=rep(rep(src,"\r\n","\n"),"\r","\n")
@@ -115,8 +127,14 @@ lines:=sp(src,"\n")
 ?has(src,"{"){
 @ln:1..|lines|{
 raw:=lines[ln-1]
-?strip(raw)!=""{lexline(expand(raw),ln);emit("NEWLINE","\n",ln,charlen(raw)+1)}
+?strip(raw)!=""{
+failed:=false
+mark:=|toks|
+lexline(expand(raw),ln)
+?failed{toks:=toks[:mark]}:{emit("NEWLINE","\n",ln,charlen(raw)+1)}
 }
+}
+failed:=|lexerrmsg|>0
 emit("EOF","",|lines|,1)
 }:{
 stack:ai:=[0]
@@ -128,12 +146,19 @@ ind:=0;~ind<|raw|&&raw[ind]==" "{ind+=1}
 ?ind>stack[|stack|-1]{stack<<ind;emit("INDENT",ts(ind),ln,1)}
 ?ind<stack[|stack|-1]{
 ~|stack|>0&&ind<stack[|stack|-1]{pop(stack);emit("DEDENT",ts(ind),ln,1)}
-?(|stack|==0)||(stack[|stack|-1]!=ind){fail("indent galat hai: ye level pehle kisi block se match nahi karta",ln,ind+1)}
+?(|stack|==0)||(stack[|stack|-1]!=ind){
+fail("indent galat hai: ye level pehle kisi block se match nahi karta",ln,ind+1)
+?ind>0{stack:=[0,ind]}:{stack:=[0]}
+failed:=false
 }
-?!failed{lexline(raw,ln);emit("NEWLINE","\n",ln,charlen(raw)+1)}
+}
+mark:=|toks|
+lexline(raw,ln)
+?failed{toks:=toks[:mark];failed:=false}:{emit("NEWLINE","\n",ln,charlen(raw)+1)}
 }
 }
 ~|stack|>1{pop(stack);emit("DEDENT","0",|lines|,1)}
+failed:=|lexerrmsg|>0
 emit("EOF","",|lines|,1)
 }
 ^toks

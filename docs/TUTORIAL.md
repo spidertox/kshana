@@ -680,3 +680,242 @@ creates `snaps/greet.snap` on first run and diffs against it after;
 `examples/v75.ksh`. Windows: sockets are real Winsock2 now (TLS and
 SQLite load their DLLs at runtime); cross-compiled with zig and
 compile-verified, real-Windows run still pending.
+
+## v7.6: compression, websocket negotiation, ORM round-trip
+
+```kshana
+b:ai:=[]
+@i:0..999{b<<65+i%26}
+c:=zdef(b)              # raw DEFLATE, dlopen libz, []+fe() on error
+!|c|,|zinf(c)|          # small, 1000
+```
+
+Websocket servers can now accept subprotocols and
+permessage-deflate; clients offer both:
+
+```kshana
+&"stdlib/kws.ksh"
+kw_protocols:=["chat","super"]   # server allow-list
+kw_deflate:=true                 # accept permessage-deflate
+# ... kwservefd(srv,1,handler) in a thread ...
+fd:=kwconnectp("127.0.0.1",port,"/","super, chat",true)
+!kw_negproto(),kw_negdeflate()   # super true
+```
+
+ORM values containing tab/newline round-trip exactly now
+(hex-encoded in SQL); NULL still reads back as `""`.
+Demo: `examples/v76.ksh`.
+
+## v7.7: regex on Windows, arena chunk reuse
+
+`rxm/rxf/rxr` work on Windows now — the runtime embeds its own
+regex engine where POSIX `regex.h` is absent, with the same
+leftmost-longest results:
+
+```kshana
+!rxf("foobar","foo|foobar")        # foobar (longest, like POSIX)
+!rxm("a word b","\\bword\\b")      # true
+!rxr("a1b22c333","[0-9]+","#")     # a#b#c#
+```
+
+No backreferences in the own engine. `memreset` caches freed
+1 MiB arena chunks for reuse, so mark/reset loops in long-running
+programs stop churning malloc/free. Demo: `examples/v77.ksh`.
+
+## v7.8: real compiler in the browser (WASM)
+
+The playground's Check / Fmt / Emit C buttons now run the real
+compiler compiled to WebAssembly (`wasm32-wasi`), so errors,
+canonical checks and C output are exact — not the JS subset
+interpreter behind the Run button. Build it with
+`python3 scripts/build_wasm.py` (needs zig) and serve the
+`playground/` folder over http. WASI limits: no subprocesses
+(no native run/build), sockets, dlopen or try/catch catching.
+Demo: `examples/v78.ksh`.
+
+## v7.9: streaming, binary responses, read timeout
+
+```kshana
+&"stdlib/kweb.ksh"
+%Events{n:ai}
+$Events.next():s{self.n[0]+=1;?self.n[0]>3{^""}^krsse("tick "+ts(self.n[0]))}
+%StreamH{d:i}
+$StreamH.handle(req:ms):s{^krssestream(Events{[0]})}
+krget("/events",StreamH{0})
+kr_readtimeout:=5000
+```
+
+Chunk-source state lives in an array field (method `self` is a
+copy). `krbytesresp(code,ctype,bytes:ai)` sends NUL-safe binary;
+`tcprecvt(fd,max,ms)` / `tlsrecvt(h,max,ms)` receive with a
+timeout (`""` + err `"timeout"`). Demo: `examples/v79.ksh`.
+
+## v8.0: bigint at scale
+
+`kbig.ksh` division is now Knuth Algorithm D over base-1e9
+limbs and multiplication is Karatsuba above 32 limbs — same
+API, far faster: 27,000-digit division in ~60 ms. Demo:
+`examples/v80.ksh`.
+
+## v8.1: lexer multi-error
+
+Every bad line is reported in one pass (cap 20), text and
+`--json-errors` alike. Demo: `examples/v81.ksh`.
+
+## v8.2: parse multi-error
+
+Bad statements are reported together (one per statement, cap
+20), top level and inside blocks. Demo: `examples/v82.ksh`.
+
+## v8.3: memreset frees owned buffers
+
+Array/string-builder buffers made after a `memmark()` are
+freed by `memreset()`; pre-mark buffers survive. `memstat()`
+shows `owned_buffers`/`owned_bytes`. Demo: `examples/v83.ksh`.
+
+## v8.4: LSP multi-diagnostics
+
+The language server publishes every lex/parse/analyzer error
+at once. Demo: `examples/v84.ksh`.
+
+## v8.5: playground crypto/unicode/assert
+
+Browser Run now includes sha1/sha256/md5, unicode builtins,
+assert and JSON handles. Demo: `examples/v85.ksh`.
+
+## v8.6: Montgomery kbpowmod
+
+`kbpowmod` uses Montgomery reduction when gcd(m,1e9)=1.
+Demo: `examples/v86.ksh`.
+
+## v8.7: kcli + klog
+
+`&"stdlib/kcli.ksh"` parses CLI args; `&"stdlib/klog.ksh"`
+logs with levels to stderr. Demo: `examples/v87.ksh`
+(run with `-- --name krishna --fast`).
+
+## v8.8: kds data structures
+
+`&"stdlib/kds.ksh"` gives KSet, KHeap (min-heap) and KLRU
+cache. Demo: `examples/v88.ksh`.
+
+## v8.9: kstats statistics
+
+`&"stdlib/kstats.ksh"` gives mean/median/variance/sd/
+percentile/correlation/linear regression. Demo:
+`examples/v89.ksh`.
+
+## v8.10: kenv .env config
+
+`&"stdlib/kenv.ksh"` parses .env files with typed getters.
+Demo: `examples/v810.ksh`.
+
+## v8.11: ktime durations
+
+`&"stdlib/ktime.ksh"` parses/formats durations and gives
+retry backoff. Demo: `examples/v811.ksh`.
+
+## v8.12: kurl URL handling
+
+`&"stdlib/kurl.ksh"` parses/builds URLs and encodes query
+params. Demo: `examples/v812.ksh`.
+
+## v8.13: ksemver
+
+`&"stdlib/ksemver.ksh"` parses/compares versions and
+checks ranges like `^1.2`. Demo: `examples/v813.ksh`.
+
+## v8.14: kdiff line diff
+
+`&"stdlib/kdiff.ksh"` diffs line arrays/text. Demo:
+`examples/v814.ksh`.
+
+## v8.15: kglob matching
+
+`&"stdlib/kglob.ksh"` matches `*`, `**`, `?`, `[a-z]`
+patterns. Demo: `examples/v815.ksh`.
+
+## v8.16: ktable tables
+
+`&"stdlib/ktable.ksh"` renders ASCII/Markdown tables.
+Demo: `examples/v816.ksh`.
+
+## v8.17: kfmt number formatting
+
+`&"stdlib/kfmt.ksh"` formats bytes/commas/percent.
+Demo: `examples/v817.ksh`.
+
+## v8.18: ktmpl HTML template
+
+`&"stdlib/ktmpl.ksh"` renders `{{name}}` escaped,
+`{{{name}}}` raw. Demo: `examples/v818.ksh`.
+
+## v8.19: kbase codecs
+
+`&"stdlib/kbase.ksh"` gives base32/base58 encode/decode.
+Demo: `examples/v819.ksh`.
+
+## v8.20: kcrc checksums
+
+`&"stdlib/kcrc.ksh"` gives CRC32/Adler32. Demo:
+`examples/v820.ksh`.
+
+## v8.21: kvalid validators
+
+`&"stdlib/kvalid.ksh"` validates email/url/ipv4/uuid/
+Indian mobile/slug. Demo: `examples/v821.ksh`.
+
+## v8.22: kcolor ANSI colors
+
+`&"stdlib/kcolor.ksh"` colors terminal output, honoring
+NO_COLOR. Demo: `examples/v822.ksh`.
+
+## v8.23: kprog progress
+
+`&"stdlib/kprog.ksh"` renders progress bars/ETA/sparkline.
+Demo: `examples/v823.ksh`.
+
+## v8.24: kpath helpers
+
+`&"stdlib/kpath.ksh"` normalizes/joins paths lexically.
+Demo: `examples/v824.ksh`.
+
+## v8.25: krand seeded PRNG
+
+`&"stdlib/krand.ksh"` gives reproducible random numbers.
+Demo: `examples/v825.ksh`.
+
+## v8.26: kcase conversion
+
+`&"stdlib/kcase.ksh"` converts snake/camel/Pascal/etc.
+Demo: `examples/v826.ksh`.
+
+## v8.27: kqueue deque/ring
+
+`&"stdlib/kqueue.ksh"` gives deque + ring buffer.
+Demo: `examples/v827.ksh`.
+
+## v8.28: kmatrix matrices
+
+`&"stdlib/kmatrix.ksh"` gives matrix add/mul/det/inv.
+Demo: `examples/v828.ksh`.
+
+## v8.29: kvec vector math
+
+`&"stdlib/kvec.ksh"` gives dot/cosine/softmax etc.
+Demo: `examples/v829.ksh`.
+
+## v8.30: kgraph algorithms
+
+`&"stdlib/kgraph.ksh"` gives BFS/DFS/path/topo/dijkstra.
+Demo: `examples/v830.ksh`.
+
+## v8.31: kexpr evaluator
+
+`&"stdlib/kexpr.ksh"` evaluates arithmetic safely.
+Demo: `examples/v831.ksh`.
+
+## v8.32: ktrie autocomplete
+
+`&"stdlib/ktrie.ksh"` gives prefix completion.
+Demo: `examples/v832.ksh`.
