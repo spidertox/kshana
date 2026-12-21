@@ -122,6 +122,8 @@ jobs:
         run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v831_tests.py
       - name: v8.32 suite (ktrie prefix trie)
         run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v832_tests.py
+      - name: v8.33 suite (klru LRU cache)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v833_tests.py
       - name: Benchmark regression gate (thresholds in bench/baseline.json)
         run: python3 bench/regression.py --runs 3
       - name: Self-hosted compiler suites + emit-c parity

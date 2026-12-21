@@ -132,6 +132,13 @@ Legacy keyword syntax (Hinglish, English, and Unicode aliases) still
 compiles for backward compatibility, but it is non-canonical; `kshana fmt`
 rewrites any alias form into the canonical symbol form.
 
+## What's new in v8.33.0
+
+`stdlib/klru.ksh` — LRU cache in pure KSHANA: capacity-bounded
+string-to-string cache, get/put promote, LRU eviction,
+keys in LRU-to-MRU order. Full notes:
+`docs/releases/v8.33.0.md`.
+
 ## What's new in v8.32.0
 
 `stdlib/ktrie.ksh` — prefix trie in pure KSHANA for
@@ -1159,8 +1166,8 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 ```
 
 Every test program is compiled to a native binary and verified against its
-expected output. Latest run (v8.32.0): **8/8 legacy, 85/85 canonical,
-93/93 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
+expected output. Latest run (v8.33.0): **8/8 legacy, 86/86 canonical,
+94/94 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
 48/50 v6.3 LSP/debugger/platform + 2 mingw skips (both compilers),
 70/70 v6.4 fuzz-regression/security/memory (both compilers),
 44/44 v6.6, 41/41 v6.7, 42/42 v6.8, 44/44 v6.9, 18/18 v7.0,
@@ -1169,11 +1176,11 @@ expected output. Latest run (v8.32.0): **8/8 legacy, 85/85 canonical,
 compiler, 8/8 v7.9 recvt/kweb-stream/binary/slowloris, 6/6
 v8.0 bigint fuzz, 10/10 v8.1 lexer multi-error, 14/14 v8.2 parse multi-error, 4/4 v8.3 owned-buffer registry, 8/8 v8.4 LSP
 multi-diagnostics (both compilers), 5/5 v8.5 playground,
-6/6 each v8.6-v8.24 and v8.26-v8.32 stdlib suites, 7/7 v8.25,
+6/6 each v8.6-v8.24 and v8.26-v8.33 stdlib suites, 7/7 v8.25,
 fixpoint identical
 (Python/stage1/stage2 emit byte-identical C, 28,388 lines),
-322/322 under the self-compiler with emit-c byte-identical
-224/224, playground 49/49 under node,
+326/326 under the self-compiler with emit-c byte-identical
+227/227, playground 49/49 under node,
 version check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through
 the Python compiler, 2,400 through the self-hosted compiler under
 ASan/UBSan, zero crashes/hangs; v6.6.0 smoke re-run 3,000 + 200x3,

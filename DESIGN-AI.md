@@ -352,6 +352,12 @@ spellings visible in `check`/`--strict` first. Property testing is
 stdlib-only with its own seeded LCG (global `rnd()` untouched, so a
 reported seed reproduces the failure) and verified shrinking.
 
+## v8.33 additions (klru LRU cache)
+
+Parallel key/value arrays in LRU-to-MRU order; promotion and
+eviction are in-place shifts (struct field reassignment does
+not mutate the caller's copy, array mutation does).
+
 ## v8.32 additions (ktrie prefix trie)
 
 Node-pool arrays instead of recursive structs: mutation

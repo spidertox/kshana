@@ -128,6 +128,11 @@ out:=jobj([&quot;status&quot;,&quot;date&quot;],[&quot;ok&quot;,today()]);!hpost
 <p>Legacy keyword syntax (Hinglish, English, and Unicode aliases) still</p>
 <p>compiles for backward compatibility, but it is non-canonical; <code>kshana fmt</code></p>
 <p>rewrites any alias form into the canonical symbol form.</p>
+<h2>What&#x27;s new in v8.33.0</h2>
+<p><code>stdlib/klru.ksh</code> — LRU cache in pure KSHANA: capacity-bounded</p>
+<p>string-to-string cache, get/put promote, LRU eviction,</p>
+<p>keys in LRU-to-MRU order. Full notes:</p>
+<p><code>docs/releases/v8.33.0.md</code>.</p>
 <h2>What&#x27;s new in v8.32.0</h2>
 <p><code>stdlib/ktrie.ksh</code> — prefix trie in pure KSHANA for</p>
 <p>autocomplete: add/has/hasprefix/complete (sorted)/size,</p>
@@ -1123,8 +1128,8 @@ self/bootstrap.sh                        # fixpoint: KSHANA compiler compiles it
 python3 self/run_self_tests.py /tmp/kshana-stage1  # all suites under the self-compiler
 python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle checks</code></pre>
 <p>Every test program is compiled to a native binary and verified against its</p>
-<p>expected output. Latest run (v8.32.0): **8/8 legacy, 85/85 canonical,</p>
-<p>93/93 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),</p>
+<p>expected output. Latest run (v8.33.0): **8/8 legacy, 86/86 canonical,</p>
+<p>94/94 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),</p>
 <p>48/50 v6.3 LSP/debugger/platform + 2 mingw skips (both compilers),</p>
 <p>70/70 v6.4 fuzz-regression/security/memory (both compilers),</p>
 <p>44/44 v6.6, 41/41 v6.7, 42/42 v6.8, 44/44 v6.9, 18/18 v7.0,</p>
@@ -1133,11 +1138,11 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 <p>compiler, 8/8 v7.9 recvt/kweb-stream/binary/slowloris, 6/6</p>
 <p>v8.0 bigint fuzz, 10/10 v8.1 lexer multi-error, 14/14 v8.2 parse multi-error, 4/4 v8.3 owned-buffer registry, 8/8 v8.4 LSP</p>
 <p>multi-diagnostics (both compilers), 5/5 v8.5 playground,</p>
-<p>6/6 each v8.6-v8.24 and v8.26-v8.32 stdlib suites, 7/7 v8.25,</p>
+<p>6/6 each v8.6-v8.24 and v8.26-v8.33 stdlib suites, 7/7 v8.25,</p>
 <p>fixpoint identical</p>
 <p>(Python/stage1/stage2 emit byte-identical C, 28,388 lines),</p>
-<p>322/322 under the self-compiler with emit-c byte-identical</p>
-<p>224/224, playground 49/49 under node,</p>
+<p>326/326 under the self-compiler with emit-c byte-identical</p>
+<p>227/227, playground 49/49 under node,</p>
 <p>version check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through</p>
 <p>the Python compiler, 2,400 through the self-hosted compiler under</p>
 <p>ASan/UBSan, zero crashes/hangs; v6.6.0 smoke re-run 3,000 + 200x3,</p>

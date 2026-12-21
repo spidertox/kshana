@@ -69,7 +69,7 @@ class Lsp:
 
 def suite(label, cmd, td):
     r = run(cmd, ["--version"])
-    check(f"{label} version 8.32.0", "8.32.0" in r.stdout, r.stdout + r.stderr)
+    check(f"{label} version 8.33.0", "8.33.0" in r.stdout, r.stdout + r.stderr)
 
     # int-key maps
     r = prog(cmd, td, "im.ksh",

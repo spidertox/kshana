@@ -896,6 +896,17 @@ t:=ktrnew()
 @w:[&quot;kshana&quot;,&quot;kotlin&quot;,&quot;kubernetes&quot;]{t.add(w)}
 !&quot;complete &#x27;k&#x27;:&quot;,t.complete(&quot;k&quot;)
 </code></pre>
+<h2>v833.ksh</h2>
+<p>v833.ksh — v8.33 demo: klru LRU cache in pure KSHANA.</p>
+<pre><code># v833.ksh — v8.33 demo: klru LRU cache in pure KSHANA.
+&amp;&quot;../stdlib/klru.ksh&quot;
+c:=klrunew(2)
+c.put(&quot;user:1&quot;,&quot;Krishna&quot;)
+c.put(&quot;user:2&quot;,&quot;Shiv&quot;)
+!&quot;get user:1:&quot;,c.get(&quot;user:1&quot;)
+c.put(&quot;user:3&quot;,&quot;Arya&quot;)
+!&quot;keys LRU-&gt;MRU:&quot;,c.keys(),&quot;user:2 cached:&quot;,c.has(&quot;user:2&quot;)
+</code></pre>
 <h2>v84.ksh</h2>
 <p>v84.ksh — v8.4 demo: LSP publishes every lex/parse/analyzer</p>
 <pre><code># v84.ksh — v8.4 demo: LSP publishes every lex/parse/analyzer

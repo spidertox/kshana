@@ -10,6 +10,11 @@ before that), so early entries summarize what those documents record
 rather than quoting per-commit history. Dates are given only where the
 project record states them.
 
+## [8.33.0] - 2026-12-21
+
+Pure-KSHANA stdlib klru: LRU cache.
+Docs/Termux/Intelli plugin synced (plugin v1.42.0).
+
 ## [8.32.0] - 2026-12-21
 
 Pure-KSHANA stdlib ktrie: prefix trie autocomplete.

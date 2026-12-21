@@ -919,3 +919,8 @@ Demo: `examples/v831.ksh`.
 
 `&"stdlib/ktrie.ksh"` gives prefix completion.
 Demo: `examples/v832.ksh`.
+
+## v8.33: klru LRU cache
+
+`&"stdlib/klru.ksh"` gives a capacity-bounded LRU cache.
+Demo: `examples/v833.ksh`.
