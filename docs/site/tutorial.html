@@ -661,4 +661,11 @@ kr_readtimeout:=5000</code></pre>
 <p>with exact values (raw <code>kqrun</code> rows stay tab-joined), and keyword</p>
 <p>table/column names like <code>&quot;order&quot;</code>/<code>&quot;select&quot;</code>/<code>&quot;from&quot;</code> work because</p>
 <p>generated SQL double-quotes identifiers.</p>
-<p>Demo: <code>examples/v840.ksh</code>.</p></body></html>
+<p>Demo: <code>examples/v840.ksh</code>.</p>
+<h2>v8.41: kmsgpack MessagePack</h2>
+<p><code>&amp;&quot;stdlib/kmsgpack.ksh&quot;</code> — MessagePack binary serialization in pure</p>
+<p>KSHANA. Build a <code>KMsg</code> tree (<code>kmmap({&quot;n&quot;:kmint(256)})</code>), <code>kmenc</code></p>
+<p>gives a byte array (<code>ai</code> — strings cannot hold NUL bytes), <code>kmdec</code></p>
+<p>parses back with error-as-value (<code>kind==-1</code>) on invalid input.</p>
+<p><code>kmget(node,&quot;a.b.0&quot;)</code>, <code>kmkeys</code>, <code>kmhex/kmunhex</code>, <code>kmdeclen</code> for</p>
+<p>streaming. Demo: <code>examples/v841.ksh</code>.</p></body></html>

@@ -75,7 +75,7 @@ def lsp_suite(label, cmd, td):
               caps["hoverProvider"] and caps["documentSymbolProvider"]
               and caps["documentFormattingProvider"]
               and caps["textDocumentSync"] == 2
-              and init["result"]["serverInfo"]["version"] == "8.40.0",
+              and init["result"]["serverInfo"]["version"] == "8.41.0",
               json.dumps(init)[:300])
         lsp.send({"jsonrpc": "2.0", "method": "initialized", "params": {}})
         lsp.send({"jsonrpc": "2.0", "method": "textDocument/didOpen",

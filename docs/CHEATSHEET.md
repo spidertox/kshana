@@ -1,6 +1,6 @@
 # KSHANA Cheatsheet (one page)
 
-Canonical syntax, v8.40.0 — for AI agents generating KSHANA.
+Canonical syntax, v8.41.0 — for AI agents generating KSHANA.
 Symbols in depth: [SYMBOLS.md](SYMBOLS.md) · Learn it: [TUTORIAL.md](TUTORIAL.md) ·
 Full spec: `SPEC.md` in the repo (github.com/spidertox/kshana).
 
@@ -206,6 +206,7 @@ connections, handlers run concurrently — thread-safe state is
 yours), chunked request bodies decoded + `krchunked(code,ctype,
 body)` chunked response, `Expect: 100-continue` answered,
 `krhandle(...)` pure dispatch, `krtext/krjson/krresp`);
+`kmsgpack` MessagePack (`kmenc/kmdec` over byte arrays `ai` — strings cannot hold NUL; `KMsg` tree, kmnil/kmbool/kmint/kmfloat/kmfloat32/kmstr/kmbin/kmarr/kmmap/kmext, `kmget/kmkeys/kmhex/kmunhex/kmdeclen`; uint64 > int64 max and non-string map keys are error-as-value);
 `korm` query builder + ORM-lite (`kqselect/kqwhere/kqorder/kqlimit/
 kqrun` raw tab-joined rows, v8.40 `kqrunm` exact-value maps,
 `kormtable/korminsert/kormfind/kormall/kormupdate/
@@ -235,7 +236,7 @@ Warnings: `W201` unused var · `W202` unused function · `W203` missing return �
 `W204` unreachable · `W205` shadows global · `W206` duplicate match case ·
 `W207` constant condition · `W208` self-assignment · `W209` no-op `+=0`/`*=1` · `W210` deprecated spelling (legacy Hinglish/`sach`/`jhooth`; `kshana migrate --write` auto-fix).
 
-## Honest limitations (v8.40.0)
+## Honest limitations (v8.41.0)
 
 No classes/class inheritance (embedding + interfaces instead) or
 lambdas. Sockets are TCP (POSIX + Winsock2 on Windows since v7.5,

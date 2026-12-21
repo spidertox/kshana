@@ -128,6 +128,15 @@ out:=jobj([&quot;status&quot;,&quot;date&quot;],[&quot;ok&quot;,today()]);!hpost
 <p>Legacy keyword syntax (Hinglish, English, and Unicode aliases) still</p>
 <p>compiles for backward compatibility, but it is non-canonical; <code>kshana fmt</code></p>
 <p>rewrites any alias form into the canonical symbol form.</p>
+<h2>What&#x27;s new in v8.41.0</h2>
+<p><code>stdlib/kmsgpack.ksh</code> — MessagePack binary serialization in pure</p>
+<p>KSHANA: <code>KMsg</code> value tree (nil/bool/int/float32/float64/str/bin/</p>
+<p>array/string-key map/ext), <code>kmenc/kmdec</code> with canonical smallest</p>
+<p>encodings and error-as-value on invalid/truncated input. Encoded</p>
+<p>form is a byte array (<code>ai</code>), not a string — KSHANA strings cannot</p>
+<p>hold NUL bytes, MessagePack payloads contain them routinely.</p>
+<p>uint64 above int64 max and non-string map keys decode as errors.</p>
+<p>Full notes: <code>docs/releases/v8.41.0.md</code>.</p>
 <h2>What&#x27;s new in v8.40.0</h2>
 <p>ORM exact round-trip completion (<code>stdlib/korm.ksh</code>). Investigation:</p>
 <p><code>kormfind/kormall/kormwhere</code> tab/newline round-trip was already</p>
@@ -1170,8 +1179,8 @@ self/bootstrap.sh                        # fixpoint: KSHANA compiler compiles it
 python3 self/run_self_tests.py /tmp/kshana-stage1  # all suites under the self-compiler
 python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle checks</code></pre>
 <p>Every test program is compiled to a native binary and verified against its</p>
-<p>expected output. Latest run (v8.40.0): **8/8 legacy, 93/93 canonical,</p>
-<p>101/101 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),</p>
+<p>expected output. Latest run (v8.41.0): **8/8 legacy, 94/94 canonical,</p>
+<p>102/102 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),</p>
 <p>48/50 v6.3 LSP/debugger/platform + 2 mingw skips (both compilers),</p>
 <p>70/70 v6.4 fuzz-regression/security/memory (both compilers),</p>
 <p>44/44 v6.6, 41/41 v6.7, 42/42 v6.8, 44/44 v6.9, 18/18 v7.0,</p>
@@ -1183,10 +1192,11 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 <p>6/6 each v8.6-v8.24 and v8.26-v8.38 stdlib suites, 7/7 v8.25,</p>
 <p>22/22 v8.39 LSP URI canonicalization (both compilers),</p>
 <p>12/12 v8.40 ORM exact round-trip (both compilers),</p>
+<p>6/6 v8.41 kmsgpack MessagePack oracle corpus (both compilers),</p>
 <p>fixpoint identical</p>
 <p>(Python/stage1/stage2 emit byte-identical C, 28,475 lines),</p>
-<p>352/352 under the self-compiler with emit-c byte-identical</p>
-<p>246/246, playground 49/49 under node,</p>
+<p>356/356 under the self-compiler with emit-c byte-identical</p>
+<p>249/249, playground 49/49 under node,</p>
 <p>version check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through</p>
 <p>the Python compiler, 2,400 through the self-hosted compiler under</p>
 <p>ASan/UBSan, zero crashes/hangs; v6.6.0 smoke re-run 3,000 + 200x3,</p>

@@ -997,6 +997,22 @@ rows:=kqrunm(db,q)
 !&quot;kqrunm exact: &quot;+ts(|rows|==1&amp;&amp;rows[0][&quot;select&quot;]==&quot;a\tb&quot;&amp;&amp;rows[0][&quot;from&quot;]==&quot;l1\nl2&quot;)
 !&quot;builder sql: &quot;+q.sql
 </code></pre>
+<h2>v841.ksh</h2>
+<p>v841.ksh — v8.41 demo: MessagePack in pure KSHANA (kmsgpack).</p>
+<pre><code># v841.ksh — v8.41 demo: MessagePack in pure KSHANA (kmsgpack).
+# Encoded form is a byte array (ai), not a string: KSHANA strings
+# cannot hold NUL bytes, MessagePack payloads contain them often.
+&amp;&quot;../stdlib/kmsgpack.ksh&quot;
+msg:=kmmap({&quot;name&quot;:kmstr(&quot;क्षण&quot;),&quot;n&quot;:kmint(256),&quot;pi&quot;:kmfloat(3.5),&quot;tags&quot;:kmarr([kmstr(&quot;ai&quot;),kmbool(true),kmnil()]),&quot;raw&quot;:kmbin([0,255,0])})
+bytes:=kmenc(msg)
+!&quot;hex: &quot;+kmhex(bytes)
+back:=kmdec(bytes)
+!&quot;round-trip: &quot;+ts(kmhex(kmenc(back))==kmhex(bytes))
+!&quot;name: &quot;+back.get(&quot;name&quot;).str
+!&quot;n: &quot;+ts(back.get(&quot;n&quot;).ival)+&quot; pi: &quot;+ts(back.get(&quot;pi&quot;).fval)
+!&quot;raw bytes: &quot;+kmhex(back.get(&quot;raw&quot;).bytes)
+!&quot;bad input kind: &quot;+ts(kmdec(kmunhex(&quot;c1&quot;)).kind)+&quot; (&quot;+kmdec(kmunhex(&quot;c1&quot;)).str+&quot;)&quot;
+</code></pre>
 <h2>v85.ksh</h2>
 <p>v85.ksh — v8.5 demo: playground Run subset now includes</p>
 <pre><code># v85.ksh — v8.5 demo: playground Run subset now includes

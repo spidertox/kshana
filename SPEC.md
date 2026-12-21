@@ -1,4 +1,4 @@
-# Kshana Language Specification v8.40
+# Kshana Language Specification v8.41
 
 **KSHANA is a programming language designed exclusively for AI coding agents.**
 Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):
@@ -403,6 +403,9 @@ v8.4: LSP multi-diagnostics. Both language servers publish
 every lex/parse/analyzer error as diagnostics with code and
 hint.
 
+v8.41: pure-KSHANA stdlib kmsgpack (MessagePack encode/decode
+over byte arrays; KMsg tree; uint64>int64max and non-string map
+keys are error-as-value).
 v8.40: ORM exact round-trip completion — `kqrunm` exact-value
 query-builder rows, generated SQL double-quotes identifiers
 (keyword table/column names work).

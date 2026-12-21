@@ -966,3 +966,12 @@ with exact values (raw `kqrun` rows stay tab-joined), and keyword
 table/column names like `"order"`/`"select"`/`"from"` work because
 generated SQL double-quotes identifiers.
 Demo: `examples/v840.ksh`.
+
+## v8.41: kmsgpack MessagePack
+
+`&"stdlib/kmsgpack.ksh"` — MessagePack binary serialization in pure
+KSHANA. Build a `KMsg` tree (`kmmap({"n":kmint(256)})`), `kmenc`
+gives a byte array (`ai` — strings cannot hold NUL bytes), `kmdec`
+parses back with error-as-value (`kind==-1`) on invalid input.
+`kmget(node,"a.b.0")`, `kmkeys`, `kmhex/kmunhex`, `kmdeclen` for
+streaming. Demo: `examples/v841.ksh`.

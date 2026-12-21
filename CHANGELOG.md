@@ -10,6 +10,13 @@ before that), so early entries summarize what those documents record
 rather than quoting per-commit history. Dates are given only where the
 project record states them.
 
+## [8.41.0] - 2026-12-21
+
+Pure-KSHANA stdlib kmsgpack: MessagePack binary serialization
+(kmenc/kmdec over byte arrays, KMsg value tree, all format
+families incl. ext; error-as-value on invalid input).
+Docs/Termux/Intelli plugin synced (plugin v1.50.0).
+
 ## [8.40.0] - 2026-12-21
 
 ORM exact round-trip completion: `kqrunm` exact-value query-builder

@@ -132,6 +132,17 @@ Legacy keyword syntax (Hinglish, English, and Unicode aliases) still
 compiles for backward compatibility, but it is non-canonical; `kshana fmt`
 rewrites any alias form into the canonical symbol form.
 
+## What's new in v8.41.0
+
+`stdlib/kmsgpack.ksh` — MessagePack binary serialization in pure
+KSHANA: `KMsg` value tree (nil/bool/int/float32/float64/str/bin/
+array/string-key map/ext), `kmenc/kmdec` with canonical smallest
+encodings and error-as-value on invalid/truncated input. Encoded
+form is a byte array (`ai`), not a string — KSHANA strings cannot
+hold NUL bytes, MessagePack payloads contain them routinely.
+uint64 above int64 max and non-string map keys decode as errors.
+Full notes: `docs/releases/v8.41.0.md`.
+
 ## What's new in v8.40.0
 
 ORM exact round-trip completion (`stdlib/korm.ksh`). Investigation:
@@ -1222,8 +1233,8 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 ```
 
 Every test program is compiled to a native binary and verified against its
-expected output. Latest run (v8.40.0): **8/8 legacy, 93/93 canonical,
-101/101 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
+expected output. Latest run (v8.41.0): **8/8 legacy, 94/94 canonical,
+102/102 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
 48/50 v6.3 LSP/debugger/platform + 2 mingw skips (both compilers),
 70/70 v6.4 fuzz-regression/security/memory (both compilers),
 44/44 v6.6, 41/41 v6.7, 42/42 v6.8, 44/44 v6.9, 18/18 v7.0,
@@ -1235,10 +1246,11 @@ multi-diagnostics (both compilers), 5/5 v8.5 playground,
 6/6 each v8.6-v8.24 and v8.26-v8.38 stdlib suites, 7/7 v8.25,
 22/22 v8.39 LSP URI canonicalization (both compilers),
 12/12 v8.40 ORM exact round-trip (both compilers),
+6/6 v8.41 kmsgpack MessagePack oracle corpus (both compilers),
 fixpoint identical
 (Python/stage1/stage2 emit byte-identical C, 28,475 lines),
-352/352 under the self-compiler with emit-c byte-identical
-246/246, playground 49/49 under node,
+356/356 under the self-compiler with emit-c byte-identical
+249/249, playground 49/49 under node,
 version check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through
 the Python compiler, 2,400 through the self-hosted compiler under
 ASan/UBSan, zero crashes/hangs; v6.6.0 smoke re-run 3,000 + 200x3,
