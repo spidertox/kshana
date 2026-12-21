@@ -54,11 +54,24 @@
 #   responses (it cannot wrap a body that does not exist yet).
 # Binary (v7.9): krbytesresp(code,ctype,bytes:ai) - NUL-safe body
 #   sent via tcpsendb/tlssendb. Request bodies stay text.
-# Read timeout (v7.9): kr_readtimeout (ms, 0 = off, default off)
-#   bounds every socket read (headers/body) via tcprecvt/tlsrecvt;
-#   a slowloris client is dropped when it fires. Set it before
-#   serving: kr_readtimeout:=5000 (top-level assignment).
-# Limits: text request bodies (no NUL), header block <= 64 KiB.
+# Read timeout (v7.9, default since v8.52): kr_readtimeout (ms,
+#   default 30000, 0 = off) bounds every socket read
+#   (headers/body) via tcprecvt/tlsrecvt; a slowloris client is
+#   dropped when it fires. It is a per-read bound, not a total
+#   request deadline. Tune before serving: kr_readtimeout:=5000.
+# Limits: text request bodies (no NUL), header block <= 64 KiB,
+#   <= 100 headers (431 beyond). Request line must be exactly
+#   "METHOD /path HTTP/1.0|1.1" (absolute-form rejected);
+#   header names are tokens, no obs-fold / space-before-colon /
+#   control bytes in values; Content-Length is digits only;
+#   Transfer-Encoding must be exactly "chunked" (anything else,
+#   incl. duplicates, -> 400); chunked+CL -> 400. These strict
+#   rules (v8.52) close request-smuggling ambiguities.
+#   X-HTTP-Method-Override is NOT honored (method is the wire
+#   method); read the header yourself only if you mean it.
+# Static files: krstaticpath(root,path) -> safe filesystem path
+#   or "" (decoded, dot-segments resolved, symlink containment
+#   via apth); krstaticfile(root,path) -> text response/404.
 # HTTP/2 server (h2c prior-knowledge) is at the end of this file:
 # krserveh2 / krserveh2pool on the same router (v8.43); HTTPS
 # HTTP/2 via ALPN is krservetlsh2 / krservetlsh2pool (v8.44):
@@ -79,7 +92,7 @@ kr_befores:aKBefore:=[]
 kr_afters:aKAfter:=[]
 kr_queue:i:=-1
 kr_maxbody:i:=1048576
-kr_readtimeout:i:=0
+kr_readtimeout:i:=30000
 # stream/binary response registries: handler returns a marker
 # response carrying X-Kshana-Stream/-Bytes: <id>; the server
 # resolves and clears the entry when sending. Lock-guarded so
@@ -124,6 +137,7 @@ kr_stream_src:aKChunkSource:=[]
 kr_bytes_body:aai:=[]
 tlsset("kr_conn","close")
 kr_maxbody:i:=1048576
+kr_readtimeout:i:=30000
 }
 $krconn():s{
 c:=tlsget("kr_conn")
@@ -149,7 +163,27 @@ $krstatus(code:i):s{
 :{^"Status"}
 }
 }
-$krcleanhdr(v:s):s{^rep(rep(v,"\r",""),"\n","")}
+$krcleanhdr(v:s):s{
+out:=""
+@i:0..|v|-1{?ord(v,i)>=32&&ord(v,i)!=127{out+=v[i]}}
+^out
+}
+# header-name / method token charset (RFC 9110 tchar)
+$krtoken(v:s):b{
+?|v|==0{^false}
+@i:0..|v|-1{
+c:=v[i]
+?!aln(c)&&!has("!#$%&'*+-.^_`|~",c){^false}
+}
+^true
+}
+$krhdrvalok(v:s):b{
+@i:0..|v|-1{
+o:=ord(v,i)
+?(o<32&&o!=9)||o==127{^false}
+}
+^true
+}
 $krresp(code:i,ctype:s,body:s):s{
 ^"HTTP/1.1 "+ts(code)+" "+krstatus(code)+"\r\nContent-Type: "+krcleanhdr(ctype)+"\r\nContent-Length: "+ts(|body|)+"\r\nConnection: "+krconn()+"\r\n\r\n"+body
 }
@@ -158,7 +192,7 @@ $krhtml(body:s):s{^krresp(200,"text/html; charset=utf-8",body)}
 $krjson(body:s):s{^krresp(200,"application/json",body)}
 $krnotfound():s{^krresp(404,"text/plain; charset=utf-8","404 not found")}
 $krredirect(url:s):s{
-^"HTTP/1.1 302 Found\r\nLocation: "+krcleanhdr(url)+"\r\nContent-Length: 0\r\nConnection: "+krconn()+"\r\n\r\n"
+^"HTTP/1.1 302 Found\r\nLocation: "+rep(krcleanhdr(url)," ","%20")+"\r\nContent-Length: 0\r\nConnection: "+krconn()+"\r\n\r\n"
 }
 $krchunked(code:i,ctype:s,body:s):s{
 out:="HTTP/1.1 "+ts(code)+" "+krstatus(code)+"\r\nContent-Type: "+krcleanhdr(ctype)+"\r\nTransfer-Encoding: chunked\r\nConnection: "+krconn()+"\r\n\r\n"
@@ -185,7 +219,7 @@ $krssestream(src:KChunkSource):s{^krstream(200,"text/event-stream",src)}
 # one SSE event: multi-line data becomes multiple data: lines
 $krsse(data:s):s{
 out:=""
-@line:sp(data,"\n"){out+="data: "+line+"\n"}
+@line:sp(data,"\n"){out+="data: "+rep(line,"\r","")+"\n"}
 ^out+"\n"
 }
 $krbytesresp(code:i,ctype:s,bytes:ai):s{
@@ -318,6 +352,46 @@ resp:=krnotfound()
 }
 ^resp
 }
+# safe static-file path: root + decoded request path, contained.
+# Returns "" for traversal/absolute/backslash/NUL-ish/escaping
+# symlink. Dot segments resolve lexically, then apth containment
+# catches symlink escapes for existing files.
+$krstaticpath(root:s,path:s):s{
+?has(path,"\\"){^""}
+dec:=krurldec(path)
+?has(dec,"\\"){^""}
+segs:as:=[]
+@seg:sp(dec,"/"){
+?seg==""||seg=="."{~~}
+?seg==".."{
+?|segs|==0{^""}
+pop(segs)
+~~
+}
+segs<<seg
+}
+?|segs|==0{^""}
+target:=root+"/"+jn(segs,"/")
+?fx(target){
+realroot:=apth(root)
+a:=apth(target)
+?a!=realroot&&!pre(a,realroot+"/"){^""}
+}
+^target
+}
+$krstaticfile(root:s,path:s):s{
+target:=krstaticpath(root,path)
+?target==""||!fx(target)||isd(target){^krnotfound()}
+ctype:="text/plain; charset=utf-8"
+e:=lo(ext(target))
+?e=="html"{ctype="text/html; charset=utf-8"}
+?e=="css"{ctype="text/css; charset=utf-8"}
+?e=="js"{ctype="text/javascript; charset=utf-8"}
+?e=="json"{ctype="application/json"}
+?e=="svg"{ctype="image/svg+xml"}
+?e=="md"{ctype="text/markdown; charset=utf-8"}
+^krresp(200,ctype,fr(target))
+}
 # decode a chunked body from raw; returns [status, body, rest] where
 # status = "ok" | "more" (need more bytes) | "bad" | "big" (>maxbody)
 $krhexval(s:s):i{
@@ -347,12 +421,19 @@ size:=krhexval(tr(sizeline[:semi]))
 ?size<0{^["bad","",""]}
 pos:=eol+2
 ?size==0{
-# trailers until empty line
+# trailers until empty line; each must be a valid header line
+ntrail:=0
 ~true{
 ?pos+1<|raw|&&raw[pos:pos+2]=="\r\n"{^["ok",body,raw[pos+2:]]}
 teol:=pos
 ~teol+1<|raw|&&raw[teol:teol+2]!="\r\n"{teol+=1}
 ?teol+1>=|raw|{^["more","",""]}
+tline:=raw[pos:teol]
+ntrail+=1
+?ntrail>100{^["bad","",""]}
+tcolon:=0
+~tcolon<|tline|&&tline[tcolon]!=":"{tcolon+=1}
+?(tcolon>=|tline|)||!krtoken(tline[:tcolon])||!krhdrvalok(tline[tcolon+1:]){^["bad","",""]}
 pos:=teol+2
 }
 }
@@ -456,28 +537,46 @@ chunk:=krrecv(cli,tls)
 raw+=chunk
 }
 }
-?!has(raw,"\r\n\r\n"){!!}
+?!has(raw,"\r\n\r\n"){
+?|raw|>=65536{
+tlsset("kr_conn","close")
+krsend(cli,tls,krresp(431,"text/plain; charset=utf-8","431 headers too large"))
+served+=1
+}
+!!}
 headend:=0
 ~headend+3<|raw|&&raw[headend:headend+4]!="\r\n\r\n"{headend+=1}
 head:=raw[:headend]
 rest:=raw[headend+4:]
 headers:ms:={}
 dupcl:=false
+dupte:=false
+badhdr:=false
 lines:=sp(head,"\r\n")
 method:=""
 target:=""
 version:="HTTP/1.1"
 ?|lines|>0{
 first:=sp(lines[0]," ")
+?|first|!=3{badhdr=true}
 ?|first|>=2{method:=first[0];target:=first[1]}
 ?|first|>=3{version:=first[2]}
+?!krtoken(method){badhdr=true}
+?version!="HTTP/1.0"&&version!="HTTP/1.1"{badhdr=true}
+?!pre(target,"/")&&target!="*"{badhdr=true}
+?|lines|-1>100{badhdr=true}
 @li:1..|lines|-1{
 colon:=0
 ~colon<|lines[li]|&&lines[li][colon]!=":"{colon+=1}
-?colon<|lines[li]|{
-hname:=lo(tr(lines[li][:colon]))
-?hname=="content-length"&&mhas(headers,hname)&&headers[hname]!=tr(lines[li][colon+1:]){dupcl:=true}
-headers[hname]:=tr(lines[li][colon+1:])
+?colon>=|lines[li]|{badhdr=true}
+:{
+rawname:=lines[li][:colon]
+hval:=tr(lines[li][colon+1:])
+?!krtoken(rawname)||!krhdrvalok(lines[li][colon+1:]){badhdr=true}
+hname:=lo(rawname)
+?hname=="content-length"&&mhas(headers,hname)&&headers[hname]!=hval{dupcl:=true}
+?hname=="transfer-encoding"&&mhas(headers,hname){dupte:=true}
+headers[hname]:=hval
 }
 }
 }
@@ -488,7 +587,8 @@ keep:=version!="HTTP/1.0"
 ?served>=99{keep:=false}
 ?budget>=0&&served+1>=budget{keep:=false}
 ?keep{tlsset("kr_conn","keep-alive")}:{tlsset("kr_conn","close")}
-?method==""||target==""{
+?method==""||target==""||badhdr{
+tlsset("kr_conn","close")
 krsend(cli,tls,krresp(400,"text/plain; charset=utf-8","400 bad request"))
 served+=1
 !!
@@ -500,8 +600,21 @@ served+=1
 !!
 }
 clenraw:=mget(headers,"content-length","0")
-clen:=ti(clenraw)
-chunked:=has(lo(mget(headers,"transfer-encoding","")),"chunked")
+clen:=0
+clok:=|clenraw|>0&&|clenraw|<=10
+?clok{
+@ci:0..|clenraw|-1{
+?dig(clenraw[ci]){clen=clen*10+ti(clenraw[ci])}:{clok=false}
+}
+}
+teraw:=lo(mget(headers,"transfer-encoding",""))
+chunked:=teraw=="chunked"
+?dupte||(teraw!=""&&!chunked){
+tlsset("kr_conn","close")
+krsend(cli,tls,krresp(400,"text/plain; charset=utf-8","400 unsupported transfer-encoding"))
+served+=1
+!!
+}
 ?chunked&&mhas(headers,"content-length"){
 tlsset("kr_conn","close")
 krsend(cli,tls,krresp(400,"text/plain; charset=utf-8","400 chunked with content-length"))
@@ -513,7 +626,7 @@ krsend(cli,tls,"HTTP/1.1 100 Continue\r\n\r\n")
 }
 body:=""
 ?!chunked{
-?clen<0||(|clenraw|>0&&!dig(clenraw[0])&&clenraw[0]!="-"){
+?!clok{
 tlsset("kr_conn","close")
 krsend(cli,tls,krresp(400,"text/plain; charset=utf-8","400 bad content-length"))
 served+=1

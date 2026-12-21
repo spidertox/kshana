@@ -66,6 +66,36 @@ kshana publish --dry-run                       # print entry JSON only</code></p
 <p><code>--push</code> is given. Re-publishing the same version with a different</p>
 <p>commit is an error; bump the version instead. A local registry repo</p>
 <p>needs a git identity configured for the commit.</p>
+<h2>Worked example (publish -&gt; install, local registry)</h2>
+<pre><code class="language-sh"># 1. package dir: kshana.json + entry file, tagged release
+mkdir demopkg &amp;&amp; cd demopkg
+cat &gt; kshana.json &lt;&lt;&#x27;EOF&#x27;
+{&quot;name&quot;: &quot;demopkg&quot;, &quot;version&quot;: &quot;1.0.0&quot;}
+EOF
+echo &#x27;$demopkg():i{^7}&#x27; &gt; demopkg.ksh
+git init &amp;&amp; git add -A &amp;&amp; git commit -m v1 &amp;&amp; git tag v1.0.0
+cd ..
+
+# 2. publish into a local registry directory
+#    (publish runs from inside the package dir; --source defaults
+#    to the git origin remote)
+mkdir my-registry
+cd demopkg
+kshana publish --registry ../my-registry --source ../demopkg
+cd ..
+
+# 3. install by name from that registry, then import it
+kshana install demopkg@^1.0.0 --index ./my-registry
+echo &#x27;&amp;&quot;pkg:demopkg&quot;&#x27; &gt; use.ksh
+echo &#x27;!demopkg()&#x27; &gt;&gt; use.ksh
+kshana run use.ksh        # 7</code></pre>
+<p>For a hosted registry, make <code>my-registry</code> a git repo and push it;</p>
+<p>consumers pass <code>--index https://host/my-registry.git</code> (or set</p>
+<p><code>$KSHANA_REGISTRY</code>). Security notes (v8.52): a remote index cannot</p>
+<p>point at a local path, plaintext <code>http://</code> sources warn, packages</p>
+<p>containing symlinks that escape the package directory are</p>
+<p>rejected, and publishing refuses a registry whose <code>index.json</code></p>
+<p>is a symlink. See <code>docs/SECURITY.md</code>.</p>
 <h2>Dependency graph</h2>
 <pre><code class="language-sh">kshana graph          # tree of ./kshana.json deps (transitive, installed)
 kshana graph --dot    # Graphviz DOT

@@ -196,6 +196,19 @@
                                                     pathPtr + pathLen)));
         return files.delete(path) ? ERRNO.SUCCESS : ERRNO.NOENT;
       },
+      // v8.52: cli uses apth()/realpath for package symlink
+      // containment; in-memory FS has no symlinks, so readlink
+      // is NOENT and apth falls back to the lexical path.
+      // v8.52: cli temp names use csprnghex -> getentropy ->
+      // random_get; fill from WebCrypto (node + browser).
+      random_get: (ptr, len) => {
+        const buf = u8().subarray(ptr, ptr + len);
+        for (let i = 0; i < buf.length; i += 65536)
+          crypto.getRandomValues(buf.subarray(i, i + 65536));
+        return ERRNO.SUCCESS;
+      },
+      path_readlink: () => ERRNO.NOENT,
+      path_symlink: () => ERRNO.NOTSUP,
       proc_exit: (code) => { throw { __kshanaExit: code }; },
     };
 

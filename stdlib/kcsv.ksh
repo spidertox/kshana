@@ -10,56 +10,66 @@
 #   kcsvwrite(rows:aas):s   whole document, LF endings, trailing LF
 #   kcsvmaps(s):ams         header row -> list of header->value maps
 #                           (missing cells = "", extra cells dropped)
+# v8.51: segment/ord hot path -- a field is sliced out of the input
+# in literal runs, never built char by char (a 40k-char quoted field
+# was quadratic/OOM before); kcsvwrite joins row parts once.
 
 $kcsvparse(s:s):aas{
 rows:aas:=[]
 row:as:=[]
-field:=""
+fparts:as:=[]
+seg:=-1
 i:=0
 n:=|s|
 quoted:=false
 started:=false
 ~i<n{
-c:=s[i]
+c:=ord(s,i)
 ?quoted{
-?c=="\""{
-?i+1<n&&s[i+1]=="\""{
-field+="\""
+?c==34{
+?seg>=0{fparts<<s[seg:i];seg:=-1}
+?i+1<n&&ord(s,i+1)==34{
+fparts<<"\""
 i+=2
+seg:=i
 }:{
 quoted:=false
 i+=1
 }
 }:{
-field+=c
+?seg<0{seg:=i}
 i+=1
 }
-}:?c=="\""&&|field|==0&&!started{
+}:?c==34&&!started{
 quoted:=true
 started:=true
 i+=1
-}:?c==","{
-row<<field
-field:=""
+seg:=i
+}:?c==44{
+?seg>=0{fparts<<s[seg:i];seg:=-1}
+row<<jn(fparts,"")
+fparts:as:=[]
 started:=false
 i+=1
-}:?c=="\n"||c=="\r"{
-?c=="\r"&&i+1<n&&s[i+1]=="\n"{i+=1}
-row<<field
+}:?c==10||c==13{
+?seg>=0{fparts<<s[seg:i];seg:=-1}
+?c==13&&i+1<n&&ord(s,i+1)==10{i+=1}
+row<<jn(fparts,"")
 rows<<row
 row:as:=[]
-field:=""
+fparts:as:=[]
 started:=false
 i+=1
 }:{
-field+=c
+?seg<0{seg:=i}
 started:=true
 i+=1
 }
 }
 ?quoted{thr("kcsv: unterminated quoted field")}
-?started||(|row|>0)||(|field|>0){
-row<<field
+?started||(|row|>0)||(|fparts|>0)||seg>=0{
+?seg>=0{fparts<<s[seg:n]}
+row<<jn(fparts,"")
 rows<<row
 }
 ^rows
@@ -76,9 +86,10 @@ parts:as:=[]
 ^jn(parts,",")
 }
 $kcsvwrite(rows:aas):s{
-out:=""
-@r:rows{out+=kcsvrow(r)+"\n"}
-^out
+?|rows|==0{^""}
+parts:as:=[]
+@r:rows{parts<<kcsvrow(r)}
+^jn(parts,"\n")+"\n"
 }
 $kcsvmaps(s:s):ams{
 rows:=kcsvparse(s)

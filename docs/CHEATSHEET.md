@@ -1,6 +1,6 @@
 # KSHANA Cheatsheet (one page)
 
-Canonical syntax, v8.48.0 — for AI agents generating KSHANA.
+Canonical syntax, v8.53.0 — for AI agents generating KSHANA.
 Symbols in depth: [SYMBOLS.md](SYMBOLS.md) · Learn it: [TUTORIAL.md](TUTORIAL.md) ·
 Full spec: `SPEC.md` in the repo (github.com/spidertox/kshana).
 
@@ -11,6 +11,9 @@ $fib(n){?n<2{^n}^fib(n-1)+fib(n-2)}t:=0;@i:1..10{t+=fib(i)}!t
 ## CLI
 
 ```bash
+kshana doctor [--json]               # check cc/curl/git/cache/stdlib install
+kshana --help / help <command>       # all commands / one command
+kshana version                       # Kshana 8.53.0
 kshana run file.ksh [-- args...]     # compile + run (args() sees args after --)
 kshana build file.ksh [-o name]      # native binary (needs cc/gcc/clang)
 kshana check --canonical file.ksh    # static verifier, one spelling enforced
@@ -159,6 +162,7 @@ tasks:aTask:=[Task{"a",true}]   # array of structs
 | UTF-8 | `ulen(s):i` codepoints (not bytes) `uat(s,i):s` `ucode(s,i):i` (-1 OOB) `uchr(cp):s` `uslice(s,lo,hi):s` `uvalid(s):b` — Hindi text counts correctly |
 | Dry-run | `hush(b):b` suppress `!`/`out`/`err` + side-effect builtins no-op; returns previous (REPL replay uses it) |
 | Crypto | `sha1(s):s` hex digest (legacy, websocket accept) · `sha256/md5` |
+| CSPRNG | `csprng(n):ai` OS secure random bytes · `csprnghex(n):s` · `csprngb64(n):s` — n 1..1048576, getrandom/getentropy/`/dev/urandom`/BCryptGenRandom/WASI random_get, `[]`/`""`+`fe()` on failure, NO weak fallback; `hush(true)` suppresses. Secrets: `kpassnewsalt()` `kotpnewsecret()` `kjwtnewsecret()` |
 | Raw bytes | `tcpsendb(fd,bytes:ai):i` `tcprecvb(fd,max):ai` `tlssendb/tlsrecvb` — 0-255 byte arrays, NUL-safe (websocket frames) |
 | Compress | `zdef(bytes:ai):ai` `zinf(bytes:ai):ai` raw DEFLATE (dlopen libz, `[]`+`fe()` on error) · `zdefl(bytes,sync:b)` sync-flush · `zinfl(bytes,partial:b)` partial inflate (websocket permessage-deflate) |
 | Memory | `memmark():i` arena mark · `memreset(mark):i` free chunks after mark, freed bytes/-1 (no live pointers from after the mark, no concurrent allocators) · `memstat():s` JSON stats; `KSHANA_MEM_REPORT=1` prints leak report JSON to stderr at exit · `memcheck():s` arena debug JSON; `KSHANA_MEM_DEBUG=1` = header magic + tail canary + registry, `memreset` poisons freed bytes 0xDD |
@@ -235,8 +239,9 @@ or -1 for replay protection/resync; base32 secrets normalized
 (lowercase/spaces/hyphens/optional padding),
 `kotpb32dec/enc/valid`, `kotpurl`/`kotpurlhotp` otpauth://
 provisioning URLs; pure-KSHANA SHA-1/SHA-512 + kjwt SHA-256
-over byte arrays, caller-supplied `now`; no secret generation
-— no CSPRNG builtin, encode caller bytes);
+over byte arrays, caller-supplied `now`;
+`kotpnewsecret()`/`kotpnewsecretx(n)` generate secrets via
+the csprng builtin);
 `kpass` password hashing (`kpasshash(password,saltbytes,iters)`
 / `kpasshashx(...,dklen)` -> PHC-style
 `$pbkdf2-sha256$i=<iters>$<salt-b64>$<hash-b64>` standard
@@ -247,9 +252,23 @@ base64 no padding, canonical, iters cap 5000000 DoS guard;
 PBKDF2-HMAC-SHA256 (RFC 8018, kjwt SHA-256/HMAC byte
 machinery + midstate/byte-XOR fast path ~0.12ms/iter);
 `kpasscalibrate(sample,elapsedms,targetms)` caller-timed /
-`kpassmeasure(targetms)` floor 1000; salt caller-supplied
-16+ CSPRNG bytes — no CSPRNG builtin; OWASP 600k iters is
+`kpassmeasure(targetms)` floor 1000;
+`kpassnewsalt()`/`kpasshashnew(pw,iters)` fresh salt via
+csprng builtin; OWASP 600k iters is
 ~a minute at pure-KSHANA speed, calibrate instead);
+v8.51 perf: `out+=...; ^out` accumulators are linear builders
+v8.53 first-run: `kshana doctor [--json]`, full `--help`/`help <command>`/`version`, unknown-command did-you-mean, stdlib search path (`&"stdlib/..."`: relative, `$KSHANA_STDLIB`, exe `stdlib/`+`../share/kshana/stdlib`, `~/.kshana/stdlib`, `~/.local/share/kshana/stdlib`, `./stdlib`); v8.52 security: package installs reject escaping symlinks (meta/index symlink writes blocked), manifest name/version/entry validated, strict semver, plaintext http/git sources warn, remote index cannot use local paths; router strict parsing (digits-only CL, exact chunked TE, token headers, 30s default kr_readtimeout), krstaticpath/krstaticfile contained static files.
+(sealed on return, alias-safe) — write them naturally;
+kcsv/kxml parse MB inputs linearly;
+`khkdf` HKDF key derivation RFC 5869
+(`khkdf(ikm,salt,info,n)` SHA-256 / `khkdfx(algo,...)` /
+`khkdf512(...)` byte arrays, `khkdfextract(x)` PRK +
+`khkdfexpand(x)` for info domain separation,
+`khkdfstr`/`khkdfhex`/`khkdfhex512` text wrappers,
+`khkdfhashlen`/`khkdfmaxlen`/`khkdfvalidalgo`; empty salt =
+HashLen zeros, empty info ok, len 1..8160/16320, SHA1 not
+offered, throws `khkdf: ...`; no entropy/work factor — ikm
+must be strong, passwords via kpass);
 `kmsgpack` MessagePack (`kmenc/kmdec` over byte arrays `ai` — strings cannot hold NUL; `KMsg` tree, kmnil/kmbool/kmint/kmfloat/kmfloat32/kmstr/kmbin/kmarr/kmmap/kmext, `kmget/kmkeys/kmhex/kmunhex/kmdeclen`; uint64 > int64 max and non-string map keys are error-as-value);
 `korm` query builder + ORM-lite (`kqselect/kqwhere/kqorder/kqlimit/
 kqrun` raw tab-joined rows, v8.40 `kqrunm` exact-value maps,
@@ -280,7 +299,7 @@ Warnings: `W201` unused var · `W202` unused function · `W203` missing return �
 `W204` unreachable · `W205` shadows global · `W206` duplicate match case ·
 `W207` constant condition · `W208` self-assignment · `W209` no-op `+=0`/`*=1` · `W210` deprecated spelling (legacy Hinglish/`sach`/`jhooth`; `kshana migrate --write` auto-fix).
 
-## Honest limitations (v8.48.0)
+## Honest limitations (v8.53.0)
 
 No classes/class inheritance (embedding + interfaces instead) or
 lambdas. Sockets are TCP (POSIX + Winsock2 on Windows since v7.5,

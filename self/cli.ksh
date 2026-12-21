@@ -5,14 +5,14 @@
 &"analyze.ksh"
 &"codegen.ksh"
 &"fmtlib.ksh"
-VERSION:s:="8.48.0"
+VERSION:s:="8.53.0"
 clifile:s:=""
 jsonerr:b:=false
 $classify(msg:s):as{
 m:=lo(msg)
 needles:as:=["literal range","utf-8 nahi","nesting bahut gehri","string band nahi","unknown escape","c compiler","index sirf","array nahi hai","builtin","reserved naam","khaali array","push sirf statement","define nahi hai","argument chahiye","nahi daal sakte","wapas karta hai","sirf int","string","argument","indent","string band nahi","unknown escape","expected tha","expected thi","samajh nahi aaya","sirf loop ke andar","sirf kaam","top level","do baar define","duplicate parameter","khaali hai","file nahi mili","struct","import","match pattern","constant"]
 codes:as:=["E105","E100","E105","E102","E102","E900","E203","E203","E202","E205","E203","E204","E201","E202","E203","E203","E203","E203","E203","E101","E102","E102","E103","E103","E100","E204","E204","E204","E205","E205","E103","E901","E203","E206","E203","E205"]
-hints:as:=["Int literals fit in signed 64-bit (max 9223372036854775807; write INT64_MIN as -9223372036854775807-1) and float literals must be finite.","Source files must be UTF-8 text without NUL bytes.","Reduce expression/block nesting depth.","Close the string with the matching quote on the same line.","Valid escapes are backslash followed by n, t, r, backslash, quote or 0.","The generated C failed to compile; report this as a compiler bug.","Index/slice bounds must be int: a[0], s[1:3].","Only arrays (ai/aai/...), maps (mi/mai/...) and strings can be indexed or iterated; push needs an array.","Check the built-in name and argument count in DESIGN-AI.md.","Built-in names (abs/min/max/sort/rd/...) cannot be redefined as functions; variables may shadow them.","Annotate an empty array/map: a:ai:=[], m:mi:={}, or push an element so the type is inferred.","Use a<<value as a statement, not inside an expression.","Define it before use: name := value, or $name(...) { ... } for a function.","Call the function with exactly the declared number of arguments.","Assign a value of the variable's inferred/declared type.","Return a value of the function's return type.","Use int operands here (range bounds and % are int-only).","Check operand types; strings support +, ==/!=, </>, index, slice, sp/jn.","Pass an argument of the parameter's type.","Use { } blocks (symbol syntax) or consistent 4-space indent.","Close the string with the matching quote on the same line.","Valid escapes: \\n \\t \\r \\\\ \\\" \\' \\0.","Insert the expected symbol at this position; see DESIGN-AI.md symbol table.","End the statement with ; or a newline, or close the block with }.","Remove/replace this character; see DESIGN-AI.md for valid symbols.","!! (break) and ~~ (continue) are only valid inside @/~ loops.","^ (return) is only valid inside a $ function body.","Define $ functions only at file top level.","Rename or remove the duplicate definition.","Give each parameter a unique name.","A block needs at least one statement.","Check the source file path.","Structs: %Name{field:type} defines, Name{v,...} constructs, p.field reads.","Import with &\"path.ksh\" relative to the importing file; cycles are rejected.","Match patterns are literals of the subject type, or :{ } for default.","pi/tau/eu are reserved math constants and cannot be assigned."]
+hints:as:=["Int literals fit in signed 64-bit (max 9223372036854775807; write INT64_MIN as -9223372036854775807-1) and float literals must be finite.","Source files must be UTF-8 text without NUL bytes.","Reduce expression/block nesting depth.","Close the string with the matching quote on the same line.","Valid escapes are backslash followed by n, t, r, backslash, quote or 0.","Check the C compiler works (kshana doctor); if it does, report this as a compiler bug.","Index/slice bounds must be int: a[0], s[1:3].","Only arrays (ai/aai/...), maps (mi/mai/...) and strings can be indexed or iterated; push needs an array.","Check the built-in name and argument count in DESIGN-AI.md.","Built-in names (abs/min/max/sort/rd/...) cannot be redefined as functions; variables may shadow them.","Annotate an empty array/map: a:ai:=[], m:mi:={}, or push an element so the type is inferred.","Use a<<value as a statement, not inside an expression.","Define it before use: name := value, or $name(...) { ... } for a function.","Call the function with exactly the declared number of arguments.","Assign a value of the variable's inferred/declared type.","Return a value of the function's return type.","Use int operands here (range bounds and % are int-only).","Check operand types; strings support +, ==/!=, </>, index, slice, sp/jn.","Pass an argument of the parameter's type.","Use { } blocks (symbol syntax) or consistent 4-space indent.","Close the string with the matching quote on the same line.","Valid escapes: \\n \\t \\r \\\\ \\\" \\' \\0.","Insert the expected symbol at this position; see DESIGN-AI.md symbol table.","End the statement with ; or a newline, or close the block with }.","Remove/replace this character; see DESIGN-AI.md for valid symbols.","!! (break) and ~~ (continue) are only valid inside @/~ loops.","^ (return) is only valid inside a $ function body.","Define $ functions only at file top level.","Rename or remove the duplicate definition.","Give each parameter a unique name.","A block needs at least one statement.","Check the source file path.","Structs: %Name{field:type} defines, Name{v,...} constructs, p.field reads.","Import with &\"path.ksh\" relative to the importing file; cycles are rejected.","Match patterns are literals of the subject type, or :{ } for default.","pi/tau/eu are reserved math constants and cannot be assigned."]
 @k:0..|needles|-1{?has(m,needles[k]){^[codes[k],hints[k]]}}
 ^["E999","See DESIGN-AI.md / SPEC.md for the valid syntax."]
 }
@@ -131,14 +131,37 @@ loaderr:b:=false
 $pkgdir():s{^home()+"/.kshana/packages"}
 # --- security validation (v6.4): package names, git urls/refs, source text
 $validpkgname(name:s):b{
-?|name|==0||has(name,".."){^false}
+?|name|==0|| |name|>128||has(name,".."){^false}
 @k:0..|name|-1{c:=name[k];?!(aln(c)||c=="."||c=="-"||c=="_"){^false}}
+?has(" con prn aux nul com1 com2 com3 com4 com5 com6 com7 com8 com9 lpt1 lpt2 lpt3 lpt4 lpt5 lpt6 lpt7 lpt8 lpt9 "," "+lo(sp(name,".")[0])+" "){^false}
 ^aln(name[0])&&name[0]!="_"
+}
+# plaintext http/git source: MITM can swap installed code (v8.52)
+$plaintextwarn(url:s){
+low:=lo(url)
+?pre(low,"http://")||pre(low,"git://"){
+rest:=sp(url,"://")[1]
+host:=sp(rest,"/")[0]
+atparts:=sp(host,"@")
+host=sp(atparts[|atparts|-1],":")[0]
+?lo(host)!="localhost"&&host!="127.0.0.1"&&host!="[::1]"{
+err("warning: plaintext source "+url+" -- network attacker can substitute package code; https/ssh use karo")
+}
+}
+}
+$validentrypath(entry:s):b{
+?entry==""||pre(entry,"/")||has(entry,"\\"){^false}
+@part:sp(entry,"/"){?part==".."{^false}}
+@k:0..|entry|-1{?ord(entry,k)<=32{^false}}
+^true
 }
 $validgiturl(url:s):b{
 ?url==""||pre(url,"-"){^false}
+@k:0..|url|-1{?ord(url,k)<=32||ord(url,k)==127{^false}}
 low:=lo(url)
 ?pre(low,"ext::")||pre(low,"fd::"){^false}
+colonparts:=sp(url,"::")
+?|colonparts|>1&&!has(colonparts[0],"://"){^false}
 ?has(url,"://"){
 scheme:=lo(sp(url,"://")[0])
 ^scheme=="https"||scheme=="http"||scheme=="git"||scheme=="ssh"||scheme=="git+ssh"||scheme=="file"
@@ -171,9 +194,55 @@ src:=fr(path)
 }
 srcerr:s:=""
 $pkgentry(name:s):s{
+?!validpkgname(name){^""}
 basev:=pkgdir()+"/"+name
+expected:=apth(pkgdir())+"/"+name
 cands:as:=[name+".ksh","main.ksh","lib.ksh","index.ksh"]
-@c:cands{?fx(basev+"/"+c){^basev+"/"+c}}
+@c:cands{
+# entry symlink must stay inside the package dir (v8.52)
+?fx(basev+"/"+c)&&apth(basev+"/"+c)==expected+"/"+c{^basev+"/"+c}
+}
+^""
+}
+
+# --- stdlib search path (v8.53 first-run audit) ---
+# &"stdlib/kjson.ksh" used to resolve ONLY relative to the importing
+# file, so a program outside the repo root (or an installed binary
+# with stdlib in share/kshana/stdlib, e.g. Termux) could not import
+# any stdlib module. Relative path still wins; then $KSHANA_STDLIB,
+# exe-relative stdlib/ and ../share/kshana/stdlib, ~/.kshana/stdlib,
+# ~/.local/share/kshana/stdlib, ./stdlib.
+$exepath():s{
+e:=exe()
+?has(e,"/"){^abspath(e)}
+w:=tr(sh("command -v "+shquote(e)+" 2>/dev/null"))
+?w!=""{^abspath(w)}
+^abspath(e)
+}
+$stdlibdirs():as{
+outv:as:=[]
+envdir:=env("KSHANA_STDLIB")
+?envdir!=""{
+~|envdir|>1&&suf(envdir,"/"){envdir:=envdir[0:|envdir|-1]}
+outv<<envdir
+}
+exedir:=dirname(exepath())
+outv<<exedir+"/stdlib"
+outv<<normpath(exedir+"/../share/kshana/stdlib")
+outv<<normpath(exedir+"/../stdlib")
+?home()!=""{
+outv<<home()+"/.kshana/stdlib"
+outv<<home()+"/.local/share/kshana/stdlib"
+}
+outv<<cwd()+"/stdlib"
+^outv
+}
+$stdlibdir():s{
+@d:stdlibdirs(){
+?isd(d){
+@n:ls(d){?suf(n,".ksh"){^d}}
+}
+}
 ^""
 }
 $resolveimport(path:s,fromfile:s):s{
@@ -187,14 +256,32 @@ name:=rest;sub:=""
 ?has(sub,"\\")||pre(sub,"/"){^pkgdir()+"/__invalid_pkg_name__"}
 target:=normpath(pkgdir()+"/"+name+"/"+sub)
 ?!pre(target,pkgdir()+"/"+name+"/")&&target!=pkgdir()+"/"+name{^pkgdir()+"/__invalid_pkg_name__"}
+?fx(target){
+expected:=apth(pkgdir())+"/"+name
+a:=apth(target)
+?a!=expected&&!pre(a,expected+"/"){^pkgdir()+"/__invalid_pkg_name__"}
+}
 ^target
 }
 e:=pkgentry(name)
 ?e!=""{^e}
-^pkgdir()+"/"+name+"/"+name+".ksh"
+cand:=pkgdir()+"/"+name+"/"+name+".ksh"
+?fx(cand)&&apth(cand)!=apth(pkgdir())+"/"+name+"/"+name+".ksh"{^pkgdir()+"/__invalid_pkg_name__"}
+^cand
 }
 ?pre(path,"/"){^normpath(path)}
-^normpath(dirname(abspath(fromfile))+"/"+path)
+rel:=normpath(dirname(abspath(fromfile))+"/"+path)
+?fx(rel){^rel}
+?pre(path,"stdlib/"){
+rest:=path[7:]
+?rest!=""&&!has(rest,"\\"){
+@d:stdlibdirs(){
+target:=normpath(d+"/"+rest)
+?fx(target)&&pre(apth(target),apth(d)+"/"){^target}
+}
+}
+}
+^rel
 }
 $loadprog(path:s):i{
 *seenpaths,stackpaths,loaderr,clifile
@@ -228,6 +315,7 @@ loaderr:=true;^-1
 ?!fx(target){
 hint:="Path is relative to the importing .ksh file."
 ?pre(nv[c],"pkg:"){hint:="Install it first: kshana install <user/repo>, then &\"pkg:name\"."}
+?pre(nv[c],"stdlib/"){hint:="Stdlib module not found in the search path. Run 'kshana doctor' to see where stdlib was looked for, reinstall with ./install.sh --prefix ~/.local, or set KSHANA_STDLIB to the stdlib directory."}
 emiterror("import file nahi mili: "+nv[c],nl[c],nc[c],"E901",hint)
 loaderr:=true;^-1
 }
@@ -365,12 +453,16 @@ $defaultcc():s{
 ?env("CC")!=""{^env("CC")}
 cands:as:=["cc","gcc","clang"]
 @c:cands{?sys("command -v "+c+" >/dev/null 2>&1")==0{^c}}
-^"cc"
+^""
 }
-# Binary cache + incremental compilation: cache key = hash of generated C
-# (imports already expanded into it) + C compiler + version. Unchanged
-# program -> cached binary reused, no C compile. Changed program -> only
-# the user translation unit recompiles; the runtime is a cached object.
+# Binary cache + incremental compilation (v8.50 audit): cache key =
+# SHA-256 of generated C (imports already expanded into it, so source/
+# module change changes the key) + cc name AND --version fingerprint +
+# exact flags + mode tags + OS/arch + version. Unchanged program ->
+# cached binary reused, no C compile. Changed program -> only the user
+# translation unit recompiles; the runtime is a cached object.
+# Default jagah per-user ~/.cache/kshana (0700), shared
+# $TMPDIR/kshana-cache NAHI (doosra local user binary plant na kar sake).
 # Band karo: --no-cache ya KSHANA_NO_CACHE=1. Jagah: KSHANA_CACHE_DIR.
 $cachedir():s{
 t:=env("KSHANA_CACHE_DIR")
@@ -378,20 +470,21 @@ t:=env("KSHANA_CACHE_DIR")
 ~|t|>1&&suf(t,"/"){t:=t[0:|t|-1]}
 ^t
 }
+h:=home()
+?h!=""{^h+"/.cache/kshana"}
 ^tmpdir()+"/kshana-cache"
 }
-$hashkey(s:s):s{
-h1:=5381;h2:=52711
-@line:sp(s,"\n"){
-pos:=0
-~pos<|line|{
-chunk:=line[pos:pos+256]
-@k:0..|chunk|-1{b:=ord(chunk,k);h1:=(h1*131+b)%1000000007;h2:=(h2*137+b)%998244353}
-pos+=256
+$hashkey(s:s):s{^sha256(s)}
+$ccfingerprint(cc:s):s{
+outv:=sh(shquote(cc)+" --version 2>/dev/null")
+?outv==""{outv:=sh(shquote(cc)+" --version 2>&1")}
+lines:=sp(outv,"\n")
+?|lines|>0{^tr(lines[0])}
+^""
 }
-h1:=(h1*131+10)%1000000007;h2:=(h2*137+10)%998244353
-}
-^ts(h1)+"-"+ts(h2)+"-"+ts(|s|)
+$platformtag():s{
+?env("OS")!=""{^env("OS")+"-"+env("PROCESSOR_ARCHITECTURE")}
+^tr(rep(sh("uname -s -m 2>/dev/null")," ","-"))
 }
 $findch(s:s,c:s):i{
 ?|s|>0{@k:0..|s|-1{?s[k]==c{^k}}}
@@ -525,6 +618,8 @@ lkref:as:=[]
 lkcommit:as:=[]
 lkconstraint:as:=[]
 idxjson:s:=""
+idxremote:b:=false
+lkbad:b:=false
 jvend:i:=0
 pssource:s:=""
 psconstraint:s:=""
@@ -649,9 +744,14 @@ ix:=findch(t,"-")
 ?ix>=0{core=t[0:ix];prev=t[ix+1:]}
 parts:=sp(core,".")
 ?|parts|<1|| |parts|>3{^[]}
+?ix>=0{
+# strict prerelease (v8.52): dot-separated [0-9A-Za-z-] ids
+?prev==""|| |prev|>128||pre(prev,".")||suf(prev,".")||has(prev,".."){^[]}
+@k:0..|prev|-1{c:=prev[k];?!(aln(c)||c=="-"||c=="."){^[]}}
+}
 nums:as:=[]
 @p:parts{
-?p==""{^[]}
+?p==""|| |p|>9{^[]}
 @k:0..|p|-1{?!dig(ord(p,k)){^[]}}
 nums<<ts(ti(p))
 }
@@ -750,22 +850,32 @@ $manifestof(dest:s):s{^readjson(dest+"/kshana.json")}
 # registry dir (index.json inside), http(s) URL, or git URL (cloned/
 # pulled into ~/.kshana/registry/<sha256[:16]>)
 $fetchindex(spec:s):s{
+*idxremote
 ?spec==""{^""}
 ?(pre(spec,"http://")||pre(spec,"https://"))&&!suf(spec,".git"){
+plaintextwarn(spec)
 t:=hget(spec)
 ?fe()!=""{^""}
+?|t|>4194304{err("warning: registry index 4MiB se bada hai, ignore kiya");^""}
+idxremote=true
 ^t
 }
 ?suf(spec,".git")||pre(spec,"git@"){
 ?!validgiturl(spec){^""}
+plaintextwarn(spec)
 cache:=home()+"/.kshana/registry/"+sha256(spec)[:16]
+# cache poisoning guard: planted symlink / foreign repo (v8.52)
+?fx(cache)&&apth(cache)!=apth(home()+"/.kshana/registry")+"/"+base(cache){^""}
 ?isd(cache+"/.git"){
+origin:=gitout("git -C "+shquote(cache)+" remote get-url origin 2>/dev/null")
+?origin!=spec{err("warning: registry cache origin match nahi karta, ignore kiya");^""}
 shc("git -C "+shquote(cache)+" pull -q --ff-only 2>/dev/null")
 }:{
 mkd(home()+"/.kshana/registry")
 rc:=shc("git clone -q --depth 1 -- "+shquote(spec)+" "+shquote(cache)+" 2>/dev/null")
 ?rc!=0{^""}
 }
+idxremote=true
 ^readjson(cache+"/index.json")
 }
 t:=readjson(spec)
@@ -773,8 +883,9 @@ t:=readjson(spec)
 ^readjson(spec+"/index.json")
 }
 $loadindex(indexpath:s){
-*idxjson
+*idxjson,idxremote
 idxjson=""
+idxremote=false
 cands:as:=[]
 ?indexpath!=""{cands<<indexpath}
 ?env("KSHANA_INDEX")!=""{cands<<env("KSHANA_INDEX")}
@@ -793,7 +904,7 @@ sub:=jsub(t,"packages")
 $gittags(url:s):b{
 *gtver,gttag,gterr
 gtver=[];gttag=[];gterr=""
-tmpf:=tmpdir()+"/kshana-tags-"+ts(pid())
+tmpf:=tmpdir()+"/kshana-tags-"+ts(pid())+"-"+csprnghex(8)
 tmpe:=tmpf+".err"
 ?!validgiturl(url){gterr="unsafe git url: "+url;^false}
 rc:=shc("git ls-remote --tags -- "+shquote(url)+" > "+shquote(tmpf)+" 2> "+shquote(tmpe))
@@ -874,9 +985,27 @@ rvversion=vers[best]
 rvref=refs[best]
 }
 $gitout(cmd:s):s{
-tmpf:=tmpdir()+"/kshana-git-"+ts(pid())
+tmpf:=tmpdir()+"/kshana-git-"+ts(pid())+"-"+csprnghex(8)
 shc(cmd+" > "+shquote(tmpf)+" 2>/dev/null")
 ^tr(fr(tmpf))
+}
+# first symlink inside dest resolving outside dest, or "" (v8.52)
+$scanlinks(dirpath:s,rel:s,realdest:s):s{
+@e:ls(dirpath){
+?rel==""&&e==".git"{~~}
+p:=dirpath+"/"+e
+r:=e
+?rel!=""{r=rel+"/"+e}
+a:=apth(p)
+?a!=realdest+"/"+r{
+?!pre(a,realdest+"/"){^p}
+# internal symlink: do not recurse (cycle risk)
+}:?isd(p){
+bad:=scanlinks(p,r,realdest)
+?bad!=""{^bad}
+}
+}
+^""
 }
 # Ek package install karo. Error string ya "" ; info io* globals me.
 $installone(name:s,source:s,constraint:s,branch:s,entryjson:s,force:b,lockedidx:i):s{
@@ -899,6 +1028,7 @@ url="https://github.com/"+source+".git"
 :?islocal{url=""}
 :{^"install spec hai <github-user/repo>, git URL, local directory, ya registry index ka naam"}
 ?url!=""&&!validgiturl(url){^"unsafe git url: "+url}
+?url!=""{plaintextwarn(url)}
 version:="";ref:=branch
 ?lockedidx>=0{
 version=lkversion[lockedidx]
@@ -944,7 +1074,7 @@ mkd(pkgdir())
 rc:=sys("cp -r "+shquote(src)+" "+shquote(dest)+" && rm -rf "+shquote(dest+"/.git")+" "+shquote(dest+"/__pycache__"))
 ?rc!=0{^"copy fail hua"}
 }:{
-tmpe:=tmpdir()+"/kshana-clone-"+ts(pid())+".err"
+tmpe:=tmpdir()+"/kshana-clone-"+ts(pid())+"-"+csprnghex(8)+".err"
 ?ref!=""&&!validref(ref){^"bad branch/ref '"+ref+"'"}
 cmd:="git clone --depth 1 "
 ?ref!=""{cmd+="--branch "+shquote(ref)+" "}
@@ -973,7 +1103,27 @@ rc=shc("git -C "+shquote(dest)+" checkout -q "+shquote(lkcommit[lockedidx])+" 2>
 }
 }
 }
-?version==""{version=jstr(manifestof(dest),"version")}
+badlink:=scanlinks(dest,"",apth(dest))
+?badlink!=""{
+sys("rm -rf "+shquote(dest))
+^"'"+name+"' mein package ke bahar jaane wala symlink hai ("+base(badlink)+"); install roka"
+}
+mname:=jstr(manifestof(dest),"name")
+?mname!=""&&mname!=name{
+sys("rm -rf "+shquote(dest))
+^"manifest name '"+mname+"' requested '"+name+"' se match nahi karta; install roka"
+}
+mver:=jstr(manifestof(dest),"version")
+?mver!=""&&|svparts(mver)|==0{
+sys("rm -rf "+shquote(dest))
+^"'"+name+"' manifest version semver nahi hai: '"+mver+"'"
+}
+mentry:=jstr(manifestof(dest),"entry")
+?mentry!=""&&!validentrypath(mentry){
+sys("rm -rf "+shquote(dest))
+^"'"+name+"' manifest entry path unsafe hai: '"+mentry+"'"
+}
+?version==""{version=mver}
 ?constraint!=""&&branch==""{
 ?version==""{
 sys("rm -rf "+shquote(dest))
@@ -990,7 +1140,9 @@ commit=gitout("git -C "+shquote(dest)+" rev-parse HEAD")
 }
 ioversion=version;ioref=ref;iocommit=commit
 metaout:="{\n  \"commit\": \""+jesc(commit)+"\",\n  \"constraint\": \""+jesc(constraint)+"\",\n  \"name\": \""+jesc(name)+"\",\n  \"ref\": \""+jesc(ref)+"\",\n  \"source\": \""+jesc(source)+"\",\n  \"version\": \""+jesc(version)+"\"\n}\n"
-fw(dest+"/.kshana-meta.json",metaout)
+metap:=dest+"/.kshana-meta.json"
+?fx(metap)&&apth(metap)!=apth(dest)+"/.kshana-meta.json"{rm(metap)}
+fw(metap,metaout)
 ^""
 }
 $pkindex(name:s):i{
@@ -1041,6 +1193,9 @@ entryjson=jsub(idxjson,source)
 name=source
 source=jstr(entryjson,"source")
 ?source==""{^"index entry '"+name+"' mein source nahi hai"}
+?idxremote&&!has(source,"://")&&!pre(source,"git@")&&(cnt(source,"/")!=1||isd(source)){
+^"remote registry index ka source local path nahi ho sakta: '"+source+"'"
+}
 }
 ?name==""{name=pkgnameof(source)}
 ?!validpkgname(name){
@@ -1080,6 +1235,7 @@ err("warning: '"+name+"' installed at "+pkgdir()+"/"+name+" but no entry file ("
 depsjson:=jsub(manifestof(pkgdir()+"/"+name),"dependencies")
 ?depsjson!=""{
 @depname:jtopkeys(depsjson){
+?!validpkgname(depname){^"'"+name+"' ki dependency invalid hai: '"+depname+"'"}
 depspec:=jstr(depsjson,depname)
 need:=true
 di:=pkindex(depname)
@@ -1113,6 +1269,7 @@ old:=readjson(cwd()+"/kshana.lock")
 pkgs:=jsub(old,"packages")
 ?pkgs!=""{
 @n:jtopkeys(pkgs){
+?!validpkgname(n){~~}
 sub:=jsub(pkgs,n)
 names<<n
 srcs<<jstr(sub,"source")
@@ -1227,13 +1384,19 @@ $pkreset(){
 pkname=[];pksource=[];pkversion=[];pkref=[];pkcommit=[];pkconstraint=[];pkalready=[]
 }
 $loadlock():b{
-*lkname,lksource,lkversion,lkref,lkcommit,lkconstraint
+*lkname,lksource,lkversion,lkref,lkcommit,lkconstraint,lkbad
 lkname=[];lksource=[];lkversion=[];lkref=[];lkcommit=[];lkconstraint=[]
+lkbad=false
 locktext:=readjson(cwd()+"/kshana.lock")
 pkgs:=jsub(locktext,"packages")
 ?pkgs==""{^false}
 @n:jtopkeys(pkgs){
 sub:=jsub(pkgs,n)
+?sub==""||!validpkgname(n)||(jstr(sub,"ref")!=""&&!validref(jstr(sub,"ref")))||(jstr(sub,"commit")!=""&&!validcommit(jstr(sub,"commit")))||(jstr(sub,"version")!=""&&|svparts(jstr(sub,"version"))|==0){
+lkbad=true
+err("error: kshana.lock entry invalid hai: '"+n+"'")
+^false
+}
 lkname<<n
 lksource<<jstr(sub,"source")
 lkversion<<jstr(sub,"version")
@@ -1248,7 +1411,7 @@ loadindex(indexpath)
 pkreset()
 ?locked{
 ?!loadlock(){
-err("error: kshana.lock nahi mila (--locked ke liye chahiye)")
+?!lkbad{err("error: kshana.lock nahi mila (--locked ke liye chahiye)")}
 ^1
 }
 errv:=installwithdeps(copyas(lkname),copyas(lksource),force,true)
@@ -1373,7 +1536,7 @@ err("error: bad package name '"+name+"'")
 ^1
 }
 dest:=pkgdir()+"/"+name
-?!isd(dest){err("error: '"+name+"' installed nahi hai");^1}
+?!isd(dest)&&!fx(dest){err("error: '"+name+"' installed nahi hai");^1}
 sys("rm -rf "+shquote(dest))
 manifest:=readjson(cwd()+"/kshana.json")
 deps:=jsub(manifest,"dependencies")
@@ -1428,6 +1591,10 @@ err("error: kshana.json version semver nahi hai: '"+version+"'")
 ^1
 }
 entry:=jstr(manifest,"entry")
+?entry!=""&&!validentrypath(entry){
+err("error: kshana.json entry path unsafe hai: '"+entry+"'")
+^1
+}
 cands:as:=[name+".ksh","main.ksh","lib.ksh","index.ksh"]
 ?entry!=""{cands=[entry]}
 found:=false
@@ -1445,6 +1612,7 @@ err("error: source maloom nahi (git remote origin set karo ya --source do)")
 err("error: unsafe git url: "+source)
 ^1
 }
+plaintextwarn(source)
 commit:=gitout("git rev-parse HEAD 2>/dev/null")
 ref:="v"+version
 desc:=jstr(manifest,"description")
@@ -1468,7 +1636,8 @@ tmp:=""
 err("error: unsafe git url: "+registry)
 ^1
 }
-tmp:=tmpdir()+"/kshana-registry-"+ts(pid())
+plaintextwarn(registry)
+tmp:=tmpdir()+"/kshana-registry-"+ts(pid())+"-"+csprnghex(8)
 mkd(tmp)
 rc:=shc("git clone -q -- "+shquote(registry)+" "+shquote(tmp+"/reg")+" 2>/dev/null")
 ?rc!=0{
@@ -1479,6 +1648,11 @@ sys("rm -rf "+shquote(tmp))
 regdir:=tmp+"/reg"
 }:{
 mkd(regdir)
+}
+?fx(regdir+"/index.json")&&apth(regdir+"/index.json")!=apth(regdir)+"/index.json"{
+err("error: registry index.json symlink hai; publish roka")
+?tmp!=""{sys("rm -rf "+shquote(tmp))}
+^1
 }
 index:=readjson(regdir+"/index.json")
 pkgs:=jsub(index,"packages")
@@ -1676,8 +1850,8 @@ lspscol:ai:=[]
 lspsdetail:as:=[]
 lspkw:as:=["true","false","pi","tau","eu","i","f","s","b","v","ai","af","as","ab","ui"]
 lspkwdoc:as:=["true — boolean literal","false — boolean literal","pi:f — 3.141592653589793","tau:f — 6.283185307179586","eu:f — 2.718281828459045 (Euler)","i — int type","f — float type","s — string type","b — bool type","v — void type","ai — array of int (recursive: aai, aaPoint, ...)","af — array of float","as — array of string","ab — array of bool","ui — future of int (fut/await); aui = array of futures","us — future of string (futs/awaits); aus = array of string futures"]
-lspbname:as:=["abs","min","max","sqrt","pow","floor","ceil","sort","rev","sum","pop","sp","jn","rd","rdi","rdf","eof","ti","tf","ts","len","push","fr","fw","fa","fx","fe","up","lo","tr","has","rep","pre","suf","map","flt","red","idx","args","err","ord","chr","alp","dig","aln","spc","sys","pid","cwd","env","js","jget","jnum","jarr","jkeys","jesc","jobj","hget","hpost","hcode","now","today","date","clock","rnd","rndi","seed","rxm","rxf","rxr","sh","shc","ls","mkd","rm","cp","mv","isd","base","dir","ext","sin","cos","tan","asin","acos","atan","atan2","log","log10","exp","sinh","cosh","tanh","hypot","sgn","clamp","padl","padr","rpt","rvs","cap","ttl","cnt","fsz","fmtm","apth","home","tmpd","exe","slp","hgeth","hposth","hhead","sha256","md5","b64e","b64d","hex","unhex","uuid","thr","ex","spn","join","nproc","rln","tty","out","mhas","mdel","mkeys","mget","lnew","lock","unlock","ltry","chnew","chsend","chrecv","chsendt","chrecvt","chclose","ok","bad","trace","rdb","chnews","chsends","chrecvs","chsendts","chrecvts","hush","tcplisten","tcpaccept","tcpacceptt","tcpconnect","tcpsend","tcprecv","tcpclose","tcpport","tcperr","ulen","uat","ucode","uchr","uslice","uvalid","fut","await","awaitt","futdone","futall","futrace","futs","awaits","awaitts","futsall","futsrace","assert","assertm","hreq","tlslisten","tlsaccept","tlsacceptt","tlsconnect","tlsconnectv","tlssend","tlsrecv","tlsclose","tlsport","tlserr","sqlopen","sqlexec","sqlquery","sqlclose","sqlerr","sorted","sortcmp","jparse","jgeth","jfree","memmark","memreset","memstat","tlsset","tlsget","sha1","memcheck","tcpsendb","tcprecvb","tlssendb","tlsrecvb","zdef","zinf","zdefl","zinfl","tcprecvt","tlsrecvt","h2get","h2post","h2req","h2ver","h2last","tlslistenh2","tlsconnecth2","tlsconnecth2i","tlsalpn"]
-lspbdoc:as:=["abs(x) — absolute value","min(a,b) — smaller value","max(a,b) — larger value","sqrt(x):f — square root","pow(a,b):f — a raised to b","floor(x):f — round down","ceil(x):f — round up","sort(a) — sort ai/af/as/ab in place (void); sorted(a) returns a copy","rev(a) — reverse array in place, returns a","sum(a) — sum of numeric array","pop(a) — remove and return last element","sp(s,sep):as — split string (sep \"\" = chars... note: empty sep does not split)","jn(a,sep):s — join string array","rd():s — read one stdin line (loads all stdin)","rdi():i — read int from stdin","rdf():f — read float from stdin","eof():b — stdin exhausted?","ti(x):i — to int","tf(x):f — to float","ts(x):s — to string","len(a):i — length (canonical: |a|)","push(a,v) — append (canonical: a<<v)","fr(path):s — read file, \"\"+fe() on error","fw(path,s):b — write file","fa(path,s):b — append to file","fx(path):b — file exists?","fe():s — last I/O error message, \"\" if ok","up(s):s — uppercase","lo(s):s — lowercase","tr(s):s — trim whitespace","has(s,sub):b — contains substring","rep(s,old,new):s — replace all","pre(s,p):b — starts with prefix","suf(s,p):b — ends with suffix","map(a,f) — apply $f to each element","flt(a,f) — keep elements where $f(x) is true","red(a,f,init) — fold/reduce","idx(a,v):i — index of v or -1 (also idx(as,s) substring search in strings via has)","args():as — command-line arguments after --","err(s) — print to stderr","ord(s[,i]):i — byte code at i","chr(n):s — one-char string from code","alp(c):b — is letter/underscore","dig(c):b — is digit","aln(c):b — is alphanumeric","spc(c):b — is whitespace","sys(cmd):i — run shell command, exit code","pid():i — process id","cwd():s — current directory","env(name):s — environment variable","js(s):b — is valid JSON?","jget(json,path):s — value at dotted path a.b.0.c","jnum(json,path):f — numeric value at path","jarr(json,path):as — array elements as strings","jkeys(json[,path]):as — object keys","jesc(s):s — JSON-escape string contents","jobj(keys:as,vals:as):s — build JSON object","hget(url):s — HTTP GET via curl","hpost(url,body):s — HTTP POST via curl","hcode(url):i — HTTP status code","now():i — unix time seconds","today():s — YYYY-MM-DD","date(fmt):s — strftime format","clock():f — monotonic seconds","rnd():f — random [0,1)","rndi(lo,hi):i — random int inclusive","seed(n) — seed RNG (deterministic)","rxm(s,pat):b — POSIX regex match","rxf(s,pat):s — first regex match or \"\"","rxr(s,pat,repl):s — regex replace (& = match)","sh(cmd):s — shell capture stdout","shc(cmd):i — shell exit code","ls(dir):as — sorted directory entries","mkd(path):b — mkdir -p","rm(path):b — remove file/empty dir","cp(src,dst):b — copy file","mv(src,dst):b — move/rename","isd(path):b — is directory?","base(path):s — basename","dir(path):s — dirname","ext(path):s — extension without dot","sin(x):f — sine (radians)","cos(x):f — cosine","tan(x):f — tangent","asin(x):f — arc sine","acos(x):f — arc cosine","atan(x):f — arc tangent","atan2(y,x):f — atan2","log(x):f — natural log","log10(x):f — log base 10","exp(x):f — e^x","sinh(x):f — hyperbolic sine","cosh(x):f — hyperbolic cosine","tanh(x):f — hyperbolic tangent","hypot(a,b):f — sqrt(a*a+b*b)","sgn(x):i — sign -1/0/1","clamp(x,lo,hi) — clamp to range","padl(s,n,c):s — left-pad to width n","padr(s,n,c):s — right-pad to width n","rpt(s,n):s — repeat string","rvs(s):s — reverse string","cap(s):s — capitalize","ttl(s):s — title case","cnt(s,sub):i — count occurrences","fsz(path):i — file size, -1 on error","fmtm(path):i — file mtime, -1 on error","apth(path):s — absolute/canonical path","home():s — home directory","tmpd():s — temp directory","exe():s — argv[0]","slp(ms) — sleep milliseconds","hgeth(url,headers:as):s — GET with headers","hposth(url,body,headers:as):s — POST with headers","hhead(url):s — HEAD response headers","sha256(s):s — hex digest","md5(s):s — hex digest","b64e(s):s — base64 encode","b64d(s):s — base64 decode","hex(s):s — hex encode","unhex(s):s — hex decode","uuid():s — random UUID v4","thr(msg) — throw, catch with ??{ }:{ }","ex():s — caught exception message","spn(f,arg):i — spawn thread running $f(i):i, returns handle","join(h):i — join thread, result","nproc():i — CPU count","rln():s — read one line interactively (fe()==\"eof\" at EOF)","tty():b — stdin is a terminal?","out(s) — print without newline, flushed","mhas(m,k):b — map has key","mdel(m,k):b — delete map key","mkeys(m):as — map keys","mget(m,k,default) — map value or default","lnew():i — new errorcheck mutex lock handle","lock(h) — acquire lock (R106 on misuse)","unlock(h) — release lock","ltry(h):b — try acquire, false if held","chnew(cap):i — new int channel (0=rendezvous)","chsend(ch,v) — send (blocks; R107 if closed)","chrecv(ch):i — receive (blocks)","chsendt(ch,v,ms):b — timed send","chrecvt(ch,ms):ai — timed receive [ok,value]","chclose(ch) — close channel","ok(v) — Result success value","bad(msg) — Result error value (needs expected r<T> type)","trace():s — last error stack trace / current stack","rdb(n):s — read exactly n bytes from stdin (fe()==\"eof\" if short)","chnews(cap):i — new string channel (0=rendezvous)","chsends(ch,s) — send string (blocks; R107 closed, R111 wrong kind)","chrecvs(ch):s — receive string (blocks)","chsendts(ch,s,ms):b — timed string send","chrecvts(ch,ms):as — timed string receive [\"1\",value]/[\"0\",\"\"]","hush(b):b — dry-run mode: suppress !/out/err, side-effect builtins no-op; returns previous","tcplisten(port):i — TCP listen socket fd, -1+tcperr() on error (port 0 = ephemeral)","tcpaccept(srv):i — accept one client (blocks), fd or -1","tcpacceptt(srv,ms):i — accept with timeout, -1 + tcperr()==\"timeout\"","tcpconnect(host,port):i — connect to host:port, fd or -1+tcperr()","tcpsend(fd,data):i — send all bytes, count or -1","tcprecv(fd,max):s — receive up to max bytes, \"\" on close/error","tcpclose(fd):b — close socket","tcpport(fd):i — bound local port (after tcplisten(0))","tcperr():s — last socket error, \"\" when ok","ulen(s):i — UTF-8 codepoint count (not bytes)","uat(s,i):s — codepoint string at index i (negative from end), \"\" out of range","ucode(s,i):i — codepoint value at index i, -1 out of range","uchr(cp):s — one-codepoint UTF-8 string, \"\" if invalid","uslice(s,lo,hi):s — codepoint slice [lo,hi), clamped","uvalid(s):b — strict UTF-8 validity","fut(f,arg):ui — start $f(i):i on a thread, future handle","await(f):i — join future, result (consumes it)","awaitt(f,ms):ai — timed await [1,value]/[0,0]","futdone(f):b — future finished? (peek, does not consume)","futall(fs:aui):ai — await all futures in order","futrace(fs:aui):i — await first future to finish","futs(f,arg):us — start $f(s):s on a thread, string future handle","awaits(f):s — join string future, result (consumes it)","awaitts(f,ms):as — timed await [\"1\",value]/[\"0\",\"\"]","futsall(fs:aus):as — await all string futures in order","futsrace(fs:aus):s — await first string future to finish","assert(cond):b — R112 error if false (catchable, test framework)","assertm(cond,msg):b — assert with message","hreq(method,url,body,headers:as):s — generic HTTP request via curl","tlslisten(port,cert,key):i — TLS server handle (PEM files), -1+tlserr()","tlsaccept(srv):i — accept TLS client (blocks), handle or -1","tlsacceptt(srv,ms):i — accept TLS client with timeout","tlsconnect(host,port):i — TLS connect (no cert verify), handle or -1","tlsconnectv(host,port):i — TLS connect with CA+hostname verify","tlssend(h,data):i — send over TLS, bytes or -1","tlsrecv(h,max):s — receive over TLS, \"\" on close/error","tlsclose(h):b — close TLS handle","tlsport(h):i — bound local port of TLS server","tlserr():s — last TLS error, \"\" when ok","sqlopen(path):i — open SQLite db (\":memory:\" ok), -1+sqlerr()","sqlexec(db,sql):b — execute SQL statement(s)","sqlquery(db,sql):as — rows, columns tab-joined","sqlclose(db):b — close SQLite db","sqlerr():s — last SQLite error, \"\" when ok","sorted(a):ai/af/as/ab — sorted copy, original unchanged","sortcmp(a,cmp) — in-place sort with $cmp(x,y):i, returns a","jparse(json):i — parse+validate once, handle or -1+fe()","jgeth(h,path):s — lookup in parsed JSON handle","jfree(h):b — release JSON handle","memmark():i — arena mark handle for scoped reset, -1 if table full","memreset(mark):i — free arena chunks after mark, freed bytes or -1 (no live pointers from after mark!)","memstat():s — arena stats JSON (allocs/live_bytes/chunks/peak_chunks/resets/freed_bytes)","tlsset(key,value):b — thread-local string slot (32 keys/thread)","tlsget(key):s — thread-local string slot, \"\" if unset","sha1(s):s — hex digest (websocket accept)","memcheck():s — arena debug JSON (KSHANA_MEM_DEBUG=1 canary+poison)","tcpsendb(fd,bytes:ai):i — send raw bytes 0-255 (NUL-safe)","tcprecvb(fd,max):ai — receive raw bytes 0-255, [] on close","tlssendb(h,bytes:ai):i — send raw bytes 0-255 over TLS (NUL-safe, wss)","tlsrecvb(h,max):ai — receive raw bytes 0-255 over TLS, [] on close","zdef(bytes:ai):ai — raw DEFLATE compress (zlib), [] + fe() on error","zinf(bytes:ai):ai — raw DEFLATE decompress (zlib), [] + fe() on error","zdefl(bytes:ai,sync:b):ai — DEFLATE; sync=true = Z_SYNC_FLUSH (websocket)","zinfl(bytes:ai,partial:b):ai — inflate; partial=true accepts sync-flushed stream","tcprecvt(fd,max,ms):s — receive with timeout, \"\" + tcperr()=\"timeout\"","tlsrecvt(handle,max,ms):s — TLS receive with timeout, \"\" + tlserr()=\"timeout\"","h2get(url):s — HTTP/2 GET via curl --http2; body only if HTTP/2 negotiated, else \"\" + fe() (h2last() tells actual version)","h2post(url,body):s — HTTP/2 JSON POST, strict like h2get","h2req(method,url,body,headers:as):s — generic HTTP/2 request, strict like h2get","h2ver(url):s — probe negotiated HTTP version \"2\"/\"1.1\"/\"1.0\", \"\" + fe() on failure","h2last():s — version of last h2* request on this thread, \"\" if none/failed","tlslistenh2(port,cert,key):i — TLS server with ALPN (h2 preferred, http/1.1 fallback), -1+tlserr()","tlsconnecth2(host,port):i — TLS connect offering ALPN h2/http1.1, CA+hostname verify","tlsconnecth2i(host,port):i — ALPN TLS connect WITHOUT cert verify (explicit insecure, self-signed dev only)","tlsalpn(h):s — negotiated ALPN protocol \"h2\"/\"http/1.1\", \"\" if none"]
+lspbname:as:=["abs","min","max","sqrt","pow","floor","ceil","sort","rev","sum","pop","sp","jn","rd","rdi","rdf","eof","ti","tf","ts","len","push","fr","fw","fa","fx","fe","up","lo","tr","has","rep","pre","suf","map","flt","red","idx","args","err","ord","chr","alp","dig","aln","spc","sys","pid","cwd","env","js","jget","jnum","jarr","jkeys","jesc","jobj","hget","hpost","hcode","now","today","date","clock","rnd","rndi","seed","rxm","rxf","rxr","sh","shc","ls","mkd","rm","cp","mv","isd","base","dir","ext","sin","cos","tan","asin","acos","atan","atan2","log","log10","exp","sinh","cosh","tanh","hypot","sgn","clamp","padl","padr","rpt","rvs","cap","ttl","cnt","fsz","fmtm","apth","home","tmpd","exe","slp","hgeth","hposth","hhead","sha256","md5","b64e","b64d","hex","unhex","uuid","thr","ex","spn","join","nproc","rln","tty","out","mhas","mdel","mkeys","mget","lnew","lock","unlock","ltry","chnew","chsend","chrecv","chsendt","chrecvt","chclose","ok","bad","trace","rdb","chnews","chsends","chrecvs","chsendts","chrecvts","hush","tcplisten","tcpaccept","tcpacceptt","tcpconnect","tcpsend","tcprecv","tcpclose","tcpport","tcperr","ulen","uat","ucode","uchr","uslice","uvalid","fut","await","awaitt","futdone","futall","futrace","futs","awaits","awaitts","futsall","futsrace","assert","assertm","hreq","tlslisten","tlsaccept","tlsacceptt","tlsconnect","tlsconnectv","tlssend","tlsrecv","tlsclose","tlsport","tlserr","sqlopen","sqlexec","sqlquery","sqlclose","sqlerr","sorted","sortcmp","jparse","jgeth","jfree","memmark","memreset","memstat","tlsset","tlsget","sha1","memcheck","tcpsendb","tcprecvb","tlssendb","tlsrecvb","zdef","zinf","zdefl","zinfl","tcprecvt","tlsrecvt","h2get","h2post","h2req","h2ver","h2last","tlslistenh2","tlsconnecth2","tlsconnecth2i","tlsalpn","csprng","csprnghex","csprngb64"]
+lspbdoc:as:=["abs(x) — absolute value","min(a,b) — smaller value","max(a,b) — larger value","sqrt(x):f — square root","pow(a,b):f — a raised to b","floor(x):f — round down","ceil(x):f — round up","sort(a) — sort ai/af/as/ab in place (void); sorted(a) returns a copy","rev(a) — reverse array in place, returns a","sum(a) — sum of numeric array","pop(a) — remove and return last element","sp(s,sep):as — split string (sep \"\" = chars... note: empty sep does not split)","jn(a,sep):s — join string array","rd():s — read one stdin line (loads all stdin)","rdi():i — read int from stdin","rdf():f — read float from stdin","eof():b — stdin exhausted?","ti(x):i — to int","tf(x):f — to float","ts(x):s — to string","len(a):i — length (canonical: |a|)","push(a,v) — append (canonical: a<<v)","fr(path):s — read file, \"\"+fe() on error","fw(path,s):b — write file","fa(path,s):b — append to file","fx(path):b — file exists?","fe():s — last I/O error message, \"\" if ok","up(s):s — uppercase","lo(s):s — lowercase","tr(s):s — trim whitespace","has(s,sub):b — contains substring","rep(s,old,new):s — replace all","pre(s,p):b — starts with prefix","suf(s,p):b — ends with suffix","map(a,f) — apply $f to each element","flt(a,f) — keep elements where $f(x) is true","red(a,f,init) — fold/reduce","idx(a,v):i — index of v or -1 (also idx(as,s) substring search in strings via has)","args():as — command-line arguments after --","err(s) — print to stderr","ord(s[,i]):i — byte code at i","chr(n):s — one-char string from code","alp(c):b — is letter/underscore","dig(c):b — is digit","aln(c):b — is alphanumeric","spc(c):b — is whitespace","sys(cmd):i — run shell command, exit code","pid():i — process id","cwd():s — current directory","env(name):s — environment variable","js(s):b — is valid JSON?","jget(json,path):s — value at dotted path a.b.0.c","jnum(json,path):f — numeric value at path","jarr(json,path):as — array elements as strings","jkeys(json[,path]):as — object keys","jesc(s):s — JSON-escape string contents","jobj(keys:as,vals:as):s — build JSON object","hget(url):s — HTTP GET via curl","hpost(url,body):s — HTTP POST via curl","hcode(url):i — HTTP status code","now():i — unix time seconds","today():s — YYYY-MM-DD","date(fmt):s — strftime format","clock():f — monotonic seconds","rnd():f — random [0,1)","rndi(lo,hi):i — random int inclusive","seed(n) — seed RNG (deterministic)","rxm(s,pat):b — POSIX regex match","rxf(s,pat):s — first regex match or \"\"","rxr(s,pat,repl):s — regex replace (& = match)","sh(cmd):s — shell capture stdout","shc(cmd):i — shell exit code","ls(dir):as — sorted directory entries","mkd(path):b — mkdir -p","rm(path):b — remove file/empty dir","cp(src,dst):b — copy file","mv(src,dst):b — move/rename","isd(path):b — is directory?","base(path):s — basename","dir(path):s — dirname","ext(path):s — extension without dot","sin(x):f — sine (radians)","cos(x):f — cosine","tan(x):f — tangent","asin(x):f — arc sine","acos(x):f — arc cosine","atan(x):f — arc tangent","atan2(y,x):f — atan2","log(x):f — natural log","log10(x):f — log base 10","exp(x):f — e^x","sinh(x):f — hyperbolic sine","cosh(x):f — hyperbolic cosine","tanh(x):f — hyperbolic tangent","hypot(a,b):f — sqrt(a*a+b*b)","sgn(x):i — sign -1/0/1","clamp(x,lo,hi) — clamp to range","padl(s,n,c):s — left-pad to width n","padr(s,n,c):s — right-pad to width n","rpt(s,n):s — repeat string","rvs(s):s — reverse string","cap(s):s — capitalize","ttl(s):s — title case","cnt(s,sub):i — count occurrences","fsz(path):i — file size, -1 on error","fmtm(path):i — file mtime, -1 on error","apth(path):s — absolute/canonical path","home():s — home directory","tmpd():s — temp directory","exe():s — argv[0]","slp(ms) — sleep milliseconds","hgeth(url,headers:as):s — GET with headers","hposth(url,body,headers:as):s — POST with headers","hhead(url):s — HEAD response headers","sha256(s):s — hex digest","md5(s):s — hex digest","b64e(s):s — base64 encode","b64d(s):s — base64 decode","hex(s):s — hex encode","unhex(s):s — hex decode","uuid():s — random UUID v4","thr(msg) — throw, catch with ??{ }:{ }","ex():s — caught exception message","spn(f,arg):i — spawn thread running $f(i):i, returns handle","join(h):i — join thread, result","nproc():i — CPU count","rln():s — read one line interactively (fe()==\"eof\" at EOF)","tty():b — stdin is a terminal?","out(s) — print without newline, flushed","mhas(m,k):b — map has key","mdel(m,k):b — delete map key","mkeys(m):as — map keys","mget(m,k,default) — map value or default","lnew():i — new errorcheck mutex lock handle","lock(h) — acquire lock (R106 on misuse)","unlock(h) — release lock","ltry(h):b — try acquire, false if held","chnew(cap):i — new int channel (0=rendezvous)","chsend(ch,v) — send (blocks; R107 if closed)","chrecv(ch):i — receive (blocks)","chsendt(ch,v,ms):b — timed send","chrecvt(ch,ms):ai — timed receive [ok,value]","chclose(ch) — close channel","ok(v) — Result success value","bad(msg) — Result error value (needs expected r<T> type)","trace():s — last error stack trace / current stack","rdb(n):s — read exactly n bytes from stdin (fe()==\"eof\" if short)","chnews(cap):i — new string channel (0=rendezvous)","chsends(ch,s) — send string (blocks; R107 closed, R111 wrong kind)","chrecvs(ch):s — receive string (blocks)","chsendts(ch,s,ms):b — timed string send","chrecvts(ch,ms):as — timed string receive [\"1\",value]/[\"0\",\"\"]","hush(b):b — dry-run mode: suppress !/out/err, side-effect builtins no-op; returns previous","tcplisten(port):i — TCP listen socket fd, -1+tcperr() on error (port 0 = ephemeral)","tcpaccept(srv):i — accept one client (blocks), fd or -1","tcpacceptt(srv,ms):i — accept with timeout, -1 + tcperr()==\"timeout\"","tcpconnect(host,port):i — connect to host:port, fd or -1+tcperr()","tcpsend(fd,data):i — send all bytes, count or -1","tcprecv(fd,max):s — receive up to max bytes, \"\" on close/error","tcpclose(fd):b — close socket","tcpport(fd):i — bound local port (after tcplisten(0))","tcperr():s — last socket error, \"\" when ok","ulen(s):i — UTF-8 codepoint count (not bytes)","uat(s,i):s — codepoint string at index i (negative from end), \"\" out of range","ucode(s,i):i — codepoint value at index i, -1 out of range","uchr(cp):s — one-codepoint UTF-8 string, \"\" if invalid","uslice(s,lo,hi):s — codepoint slice [lo,hi), clamped","uvalid(s):b — strict UTF-8 validity","fut(f,arg):ui — start $f(i):i on a thread, future handle","await(f):i — join future, result (consumes it)","awaitt(f,ms):ai — timed await [1,value]/[0,0]","futdone(f):b — future finished? (peek, does not consume)","futall(fs:aui):ai — await all futures in order","futrace(fs:aui):i — await first future to finish","futs(f,arg):us — start $f(s):s on a thread, string future handle","awaits(f):s — join string future, result (consumes it)","awaitts(f,ms):as — timed await [\"1\",value]/[\"0\",\"\"]","futsall(fs:aus):as — await all string futures in order","futsrace(fs:aus):s — await first string future to finish","assert(cond):b — R112 error if false (catchable, test framework)","assertm(cond,msg):b — assert with message","hreq(method,url,body,headers:as):s — generic HTTP request via curl","tlslisten(port,cert,key):i — TLS server handle (PEM files), -1+tlserr()","tlsaccept(srv):i — accept TLS client (blocks), handle or -1","tlsacceptt(srv,ms):i — accept TLS client with timeout","tlsconnect(host,port):i — TLS connect (no cert verify), handle or -1","tlsconnectv(host,port):i — TLS connect with CA+hostname verify","tlssend(h,data):i — send over TLS, bytes or -1","tlsrecv(h,max):s — receive over TLS, \"\" on close/error","tlsclose(h):b — close TLS handle","tlsport(h):i — bound local port of TLS server","tlserr():s — last TLS error, \"\" when ok","sqlopen(path):i — open SQLite db (\":memory:\" ok), -1+sqlerr()","sqlexec(db,sql):b — execute SQL statement(s)","sqlquery(db,sql):as — rows, columns tab-joined","sqlclose(db):b — close SQLite db","sqlerr():s — last SQLite error, \"\" when ok","sorted(a):ai/af/as/ab — sorted copy, original unchanged","sortcmp(a,cmp) — in-place sort with $cmp(x,y):i, returns a","jparse(json):i — parse+validate once, handle or -1+fe()","jgeth(h,path):s — lookup in parsed JSON handle","jfree(h):b — release JSON handle","memmark():i — arena mark handle for scoped reset, -1 if table full","memreset(mark):i — free arena chunks after mark, freed bytes or -1 (no live pointers from after mark!)","memstat():s — arena stats JSON (allocs/live_bytes/chunks/peak_chunks/resets/freed_bytes)","tlsset(key,value):b — thread-local string slot (32 keys/thread)","tlsget(key):s — thread-local string slot, \"\" if unset","sha1(s):s — hex digest (websocket accept)","memcheck():s — arena debug JSON (KSHANA_MEM_DEBUG=1 canary+poison)","tcpsendb(fd,bytes:ai):i — send raw bytes 0-255 (NUL-safe)","tcprecvb(fd,max):ai — receive raw bytes 0-255, [] on close","tlssendb(h,bytes:ai):i — send raw bytes 0-255 over TLS (NUL-safe, wss)","tlsrecvb(h,max):ai — receive raw bytes 0-255 over TLS, [] on close","zdef(bytes:ai):ai — raw DEFLATE compress (zlib), [] + fe() on error","zinf(bytes:ai):ai — raw DEFLATE decompress (zlib), [] + fe() on error","zdefl(bytes:ai,sync:b):ai — DEFLATE; sync=true = Z_SYNC_FLUSH (websocket)","zinfl(bytes:ai,partial:b):ai — inflate; partial=true accepts sync-flushed stream","tcprecvt(fd,max,ms):s — receive with timeout, \"\" + tcperr()=\"timeout\"","tlsrecvt(handle,max,ms):s — TLS receive with timeout, \"\" + tlserr()=\"timeout\"","h2get(url):s — HTTP/2 GET via curl --http2; body only if HTTP/2 negotiated, else \"\" + fe() (h2last() tells actual version)","h2post(url,body):s — HTTP/2 JSON POST, strict like h2get","h2req(method,url,body,headers:as):s — generic HTTP/2 request, strict like h2get","h2ver(url):s — probe negotiated HTTP version \"2\"/\"1.1\"/\"1.0\", \"\" + fe() on failure","h2last():s — version of last h2* request on this thread, \"\" if none/failed","tlslistenh2(port,cert,key):i — TLS server with ALPN (h2 preferred, http/1.1 fallback), -1+tlserr()","tlsconnecth2(host,port):i — TLS connect offering ALPN h2/http1.1, CA+hostname verify","tlsconnecth2i(host,port):i — ALPN TLS connect WITHOUT cert verify (explicit insecure, self-signed dev only)","tlsalpn(h):s — negotiated ALPN protocol \"h2\"/\"http/1.1\", \"\" if none","csprng(n):ai — n OS secure random bytes 0-255 (getrandom/getentropy//dev/urandom/BCryptGenRandom/WASI random_get), [] + fe() on failure, never weak fallback; n 1..1048576; hush suppresses","csprnghex(n):s — n secure random bytes as 2n lowercase hex chars, \"\" + fe() on failure (see csprng)","csprngb64(n):s — n secure random bytes as standard base64 with padding, \"\" + fe() on failure (see csprng)"]
 lspsnip:as:=["$fn","?if","?else","@for","@each","~while","!print","^ret","%struct","%%iface","?=match","??try","&import","arr","maplit","result","method"]
 lspsnipins:as:=["$${1:name}(${2:args}){\n\t$0\n}","?${1:cond}{\n\t$0\n}","?${1:cond}{$2}:{$0}","@${1:i}:${2:1}..${3:10}{\n\t$0\n}","@${1:x}:${2:arr}{\n\t!$1$0\n}","~${1:cond}{\n\t$0\n}","!$0","^$0","%${1:Name}{\n\t${2:field}:${3:i}\n}","%%${1:Name}{\n\t${2:method}():${3:i}\n}","?=${1:x}{\n\t${2:1}{!$3}:{$0}\n}","??{\n\t$1\n}:{!ex()$0}","&\"${1:mod}.ksh\"","${1:a}:${2:ai}:=[$0]","${1:m}:${2:mi}:={\"${3:k}\":$0}","${1:r}:${2:ri}:=ok($0)","$${1:Type}.${2:method}():${3:i}{\n\t^self.$0\n}"]
 $lsp_send(body:s){
@@ -2415,6 +2589,125 @@ $cleanuptemps(tmpbase:s,bin:s){
 @sfx:[".c","-rt.c","-user.c","-user.o",".gccerr",".out",".err"]{rm(tmpbase+sfx)}
 ?pre(bin,tmpbase){rm(bin)}
 }
+
+# --- first-run CLI (v8.53): help / doctor / did-you-mean ---
+$cmdnames():as{^["run","build","check","fmt","migrate","repl","debug","test","prof","emit-c","lsp","install","update","list","remove","publish","graph","doctor","version","help"]}
+$cmddescs():as{^["compile + run a .ksh file","compile to a native binary (-o name)","static verifier (syntax/type/canonical)","rewrite to canonical symbol form (-w in place)","migrate legacy syntax to canonical (--check/--write)","interactive REPL (:q quit)","interactive debugger (b/c/s/n/p/bt)","run *_test.ksh tests","profile per-function calls+ms","print generated C","language server (stdio JSON-RPC)","install a package (user/repo@^1.2.0, or manifest deps)","re-resolve installed packages","list installed packages","remove an installed package","publish to a registry (docs/REGISTRY.md)","dependency graph (--dot/--json)","check this installation (cc/curl/git/cache/stdlib)","print version","this help (help <command> for one command)"]}
+$editdist(a:s,b:s):i{
+row:ai:=[]
+@j:0..|b|{row<<j}
+@i:1..|a|{
+prev:=row[0];row[0]:=i
+@j:1..|b|{
+old:=row[j]
+cost:=1;?a[i-1]==b[j-1]{cost:=0}
+row[j]:=min(min(row[j]+1,row[j-1]+1),prev+cost)
+prev:=old
+}
+}
+^row[|b|]
+}
+$cmdsuggest(cmd:s):s{
+best:="";bestd:=3
+@c:cmdnames(){
+d:=editdist(cmd,c)
+?pre(c,cmd)||pre(cmd,c){d:=1}
+?d<bestd{bestd:=d;best:=c}
+}
+?bestd<=2{^best}
+^""
+}
+$printhelp(topic:s):i{
+names:=cmdnames();descs:=cmddescs()
+?topic!=""{
+ix:=idx(names,topic)
+?ix<0{
+sug:=cmdsuggest(topic)
+err("unknown command: "+topic)
+?sug!=""{err("  did you mean 'kshana "+sug+"'?")}
+err("  run 'kshana --help' for all commands")
+^2
+}
+!"kshana "+topic+" -- "+descs[ix]
+?=topic{
+"run"{!"  usage: kshana run file.ksh [-- program-args...]";!"  options: --json --fast --debug --break <line|fn> --no-cache --cc <cc>"}
+"build"{!"  usage: kshana build file.ksh [-o name] [--keep-c] [--json]"}
+"check"{!"  usage: kshana check [--canonical] [--strict] [--json-errors] file.ksh"}
+"install"{!"  usage: kshana install [user/repo[@^1.2.0]] [--index <registry>] [--locked] [--save]";!"  no spec: install kshana.json manifest deps and write kshana.lock"}
+"doctor"{!"  usage: kshana doctor [--json]";!"  checks version, C compiler, curl, git, cache dir, packages, stdlib search path"}
+"test"{!"  usage: kshana test [file|dir] [--json]"}
+:{!"  usage: kshana "+topic+" [file.ksh] [options]  (see docs/CHEATSHEET.md)"}
+}
+^0
+}
+!"KSHANA "+VERSION+" -- a programming language designed exclusively for AI coding agents"
+!"usage: kshana <command> [file.ksh] [options] [-- program-args...]"
+!""
+!"commands:"
+@k:0..|names|-1{
+pad:="";~|names[k]|+|pad|<9{pad+=" "}
+!"  "+names[k]+pad+descs[k]
+}
+!""
+!"global options: --json-errors --canonical --strict --strict-canonical --debug --fast --prof --coverage --check-overflow --release --break <line|fn> --version"
+!""
+!"first run:"
+!"  echo '!\"hello\",40+2' > hello.ksh"
+!"  kshana run hello.ksh        # hello 42"
+!"  kshana doctor               # is this installation healthy?"
+!"  kshana check --canonical --json-errors hello.ksh"
+^0
+}
+$whichcmd(name:s):s{
+?has(name,"/"){?fx(name){^name};^""}
+^tr(sh("command -v "+shquote(name)+" 2>/dev/null"))
+}
+$doctor(jsonout:b):i{
+cc:=defaultcc()
+ccpath:="";ccver:=""
+?cc!=""{ccpath:=whichcmd(cc)}
+?ccpath!=""{ccver:=ccfingerprint(cc)}
+curlpath:=whichcmd("curl");gitpath:=whichcmd("git")
+cache:=cachedir()
+cacheok:=false;cacheprobe:=cache
+@up:0..8{
+?!cacheok{
+?isd(cacheprobe){cacheok:=sys("test -w "+shquote(cacheprobe)+" 2>/dev/null")==0}
+cacheprobe:=dirname(cacheprobe)
+}
+}
+sdir:=stdlibdir();scount:=0
+?sdir!=""{@n:ls(sdir){?suf(n,".ksh"){scount+=1}}}
+pcount:=0
+?isd(pkgdir()){@n:ls(pkgdir()){?isd(pkgdir()+"/"+n){pcount+=1}}}
+okv:=ccpath!=""&&cacheok
+warns:as:=[]
+?curlpath==""{warns<<"curl not found: hget/hpost/h2* HTTP builtins will fail (install curl)"}
+?gitpath==""{warns<<"git not found: kshana install/publish of git packages will fail (install git)"}
+?sdir==""{warns<<"stdlib not found: &\"stdlib/...\" imports will fail (reinstall with ./install.sh --prefix ~/.local or set KSHANA_STDLIB)"}
+?jsonout{
+ccoktxt:="false";?ccpath!=""{ccoktxt:="true"}
+cacheoktxt:="false";?cacheok{cacheoktxt:="true"}
+oktxt:="false";?okv{oktxt:="true"}
+wparts:as:=[]
+@w:warns{wparts<<"\""+jesc(w)+"\""}
+!"{\"ok\":"+oktxt+",\"version\":\""+VERSION+"\",\"exe\":\""+jesc(exepath())+"\",\"platform\":\""+jesc(platformtag())+"\",\"cc\":{\"name\":\""+jesc(cc)+"\",\"path\":\""+jesc(ccpath)+"\",\"version\":\""+jesc(ccver)+"\",\"ok\":"+ccoktxt+"},\"curl\":\""+jesc(curlpath)+"\",\"git\":\""+jesc(gitpath)+"\",\"cache_dir\":\""+jesc(cache)+"\",\"cache_ok\":"+cacheoktxt+",\"packages_dir\":\""+jesc(pkgdir())+"\",\"packages\":"+ts(pcount)+",\"stdlib_dir\":\""+jesc(sdir)+"\",\"stdlib_modules\":"+ts(scount)+",\"home\":\""+jesc(home())+"\",\"tmp_dir\":\""+jesc(tmpdir())+"\",\"warnings\":["+jn(wparts,",")+"]}"
+?okv{^0}
+^1
+}
+!"kshana "+VERSION+" ("+platformtag()+")"
+!"  exe:      "+exepath()
+?ccpath!=""{!"  ok   cc:  "+ccpath+" ("+ccver+")"}:{!"  FAIL cc:  no C compiler found (cc/gcc/clang) -- install one, e.g. apt install gcc / pkg install clang / xcode-select --install; kshana compiles via C"}
+?curlpath!=""{!"  ok   curl: "+curlpath}:{!"  warn curl: not found (hget/hpost/h2* need it)"}
+?gitpath!=""{!"  ok   git:  "+gitpath}:{!"  warn git:  not found (package install/publish need it)"}
+?cacheok{!"  ok   cache: "+cache}:{!"  FAIL cache: "+cache+" is not writable (set KSHANA_CACHE_DIR to a writable dir)"}
+!"  packages: "+pkgdir()+" ("+ts(pcount)+" installed)"
+?sdir!=""{!"  ok   stdlib: "+sdir+" ("+ts(scount)+" modules)"}:{!"  warn stdlib: not found in search path (reinstall: ./install.sh --prefix ~/.local, or set KSHANA_STDLIB)"}
+@w:warns{err("  warn: "+w)}
+?okv{!"doctor: ok -- try: kshana run examples/agent.ksh";^0}
+err("doctor: problems found (see FAIL lines above)")
+^1
+}
 $main():i{
 *clifile,jsonerr,cgdebug,cgfast,cgprof,cgcov,cgchkof,cgrel
 a:=args()
@@ -2424,7 +2717,7 @@ cut:=idx(a,"--")
 @k:cut+1..|a|-1{progargs<<a[k]}
 a:=a[0:cut]
 }
-cmd:="";file:="";output:="";cc:=""
+cmd:="";file:="";output:="";cc:="";badflag:="";extra:as:=[]
 keepc:b:=false;nocache:b:=false;jsonout:b:=false;canonical:b:=false;strict:b:=false;writefmt:b:=false
 strictcanon:b:=false;fmtexpand:b:=false;fmtindent:i:=-1;fmtmaxline:i:=-1;debug:b:=false;fast:b:=false;prof:b:=false;coverage:b:=false;chkof:b:=false;release:b:=false;force:b:=false;locked:b:=false;savepkg:b:=false;indexpath:s:=""
 registry:s:="";pkgsource:s:="";dryrun:b:=false;pushreg:b:=false;dotgraph:b:=false;checkflag:b:=false
@@ -2469,16 +2762,41 @@ x:=a[k]
 "-h"{cmd:="help"}
 "--help"{cmd:="help"}
 :{
-?pre(x,"--fmt-indent="){fmtindent:=ti(x[13:])}:?pre(x,"--fmt-max-line="){fmtmaxline:=ti(x[15:])}:?pre(x,"--break="){breaks<<x[8:]}:?pre(x,"-o="){output:=x[3:]}:?pre(x,"--output="){output:=x[9:]}:?pre(x,"--cc="){cc:=x[5:]}:?pre(x,"--index="){indexpath:=x[8:]}:?cmd==""{cmd:=x}:?file==""{file:=x}
+?pre(x,"--fmt-indent="){fmtindent:=ti(x[13:])}:?pre(x,"--fmt-max-line="){fmtmaxline:=ti(x[15:])}:?pre(x,"--break="){breaks<<x[8:]}:?pre(x,"-o="){output:=x[3:]}:?pre(x,"--output="){output:=x[9:]}:?pre(x,"--cc="){cc:=x[5:]}:?pre(x,"--index="){indexpath:=x[8:]}:?pre(x,"-")&&x!="-"{?badflag==""{badflag:=x}}:?cmd==""{cmd:=x}:?file==""{file:=x}:{extra<<x}
 }
 }
 k+=1
 }
-?cmd==""||cmd=="help"{
-err("usage: kshana [--json-errors] [--canonical] [--strict] [--strict-canonical] [--debug] [--fast] [--prof] [--coverage] [--check-overflow] [--release] [--break <line|fn>] <build|run|debug|check|emit-c|fmt|migrate|repl|lsp|test|prof|install|update|list|remove|publish|graph> [file.ksh] [options]")
-err("KSHANA -- a programming language designed exclusively for AI coding agents")
-?cmd=="help"{^0}
+?badflag!=""{
+err("unknown option: "+badflag)
+err("  run 'kshana --help' for valid options")
 ^2
+}
+?cmd==""{
+err("usage: kshana <command> [file.ksh] [options]")
+err("  try: kshana --help   (all commands)   kshana doctor   (check installation)")
+^2
+}
+?cmd=="help"{^printhelp(file)}
+?idx(cmdnames(),cmd)<0{
+err("unknown command: "+cmd)
+sug:=cmdsuggest(cmd)
+?sug!=""{err("  did you mean 'kshana "+sug+"'?")}
+err("  run 'kshana --help' for all commands")
+^2
+}
+?|extra|>0{
+err("unexpected argument: "+extra[0]+" (one file/spec per command; program arguments go after --)")
+err("  usage: kshana "+cmd+" [file.ksh] [options] [-- program-args...]")
+^2
+}
+?cmd=="version"{!"Kshana "+VERSION;^0}
+?cmd=="doctor"{
+?file!=""{err("usage: kshana doctor [--json]");^2}
+^doctor(jsonout)
+}
+?cmd=="repl"||cmd=="lsp"||cmd=="list"||cmd=="publish"||cmd=="graph"{
+?file!=""{err("usage: kshana "+cmd+" (no file argument)");^2}
 }
 ?cmd=="repl"{^runrepl()}
 ?cmd=="lsp"{^runlsp()}
@@ -2508,10 +2826,18 @@ fmt:="tree"
 ?jsonout{fmt:="json"}:?dotgraph{fmt:="dot"}
 ^pkggraph(fmt)
 }
-?file==""{err("usage: kshana "+cmd+" file.ksh");^2}
+?file==""{
+err("usage: kshana "+cmd+" file.ksh")
+err("  example: kshana "+cmd+" hello.ksh")
+^2
+}
 clifile:=file
+?isd(file){
+emiterror("directory hai, .ksh file chahiye: "+file,0,0,"E901","Pass a .ksh file, e.g. kshana run "+file+"/main.ksh -- or 'kshana test "+file+"' to run tests in a directory.")
+^1
+}
 ?!fx(file){
-emiterror("file nahi mili: "+file,0,0,"","")
+emiterror("file nahi mili: "+file,0,0,"E901","Check the path (relative to the current directory "+cwd()+"); create it first or run 'kshana --help'.")
 ^1
 }
 src:=readsource(file)
@@ -2629,6 +2955,10 @@ ccode:=gencode(root)
 }
 ?cmd=="build"||cmd=="run"{
 ?cc==""{cc:=defaultcc()}
+?cc==""||(!has(cc," ")&&whichcmd(cc)==""){
+emiterror("C compiler nahi mila (cc/gcc/clang) -- kshana compiles via C",0,0,"E900","Install a C compiler (apt install gcc / pkg install clang / xcode-select --install), or set CC / pass --cc <compiler>. Run 'kshana doctor' to verify.")
+^1
+}
 outv:=output
 ?outv==""{outv:=stripksh(file)}
 ?outv==file{outv:=file+".out"}
@@ -2646,12 +2976,27 @@ cachebin:=""
 bin:=outv
 ?cmd=="run"{bin:=tmpbase+"-prog"+exesuffix()}
 hit:b:=false
+ccfp:=""
+flagkey:=jn(sorted(sp(tr(flags)," "))," ")
+modetag:=""
+?debug{modetag+="|debug"}
+?fast{modetag+="|fast"}
+?prof{modetag+="|prof"}
+?coverage{modetag+="|cov"}
+?chkof{modetag+="|chkof"}
+?release{modetag+="|release"}
 ?cacheon{
+ccfp:=ccfingerprint(cc)
 mkd(cachedir())
-cachebin:=cachedir()+"/bin-"+hashkey(ccode+"|"+cc+"|"+VERSION+fasttag)+exesuffix()
-?fx(cachebin){
+sys("chmod 700 "+shquote(cachedir())+" 2>/dev/null")
+cachebin:=cachedir()+"/bin-"+hashkey(ccode+"|"+cc+"|"+ccfp+"|"+flagkey+"|"+platformtag()+"|"+VERSION+modetag)+exesuffix()
+?fx(cachebin)&&fsz(cachebin)>0{
 hit:=true
-?cmd=="build"{cp(cachebin,outv)}:{bin:=cachebin}
+?cmd=="build"{
+cp(cachebin,outv)
+sys("chmod +x "+shquote(outv)+" 2>/dev/null")
+?keepc{fw(stripksh(outv)+".c",ccode)}
+}:{bin:=cachebin}
 }
 }
 ?!hit{
@@ -2661,9 +3006,9 @@ done:b:=false
 ?cacheon&&|parts|>=2{
 rt:=parts[0]
 usercode:=jn(parts[1:],"/* kshana:runtime-end */\n")
-rtobj:=cachedir()+"/rt-"+hashkey(rt+"|"+cc+fasttag)+".o"
+rtobj:=cachedir()+"/rt-"+hashkey(rt+"|"+cc+"|"+ccfp+"|"+flagkey+"|"+platformtag())+".o"
 rc:=0
-?!fx(rtobj){
+?!fx(rtobj)||fsz(rtobj)==0{
 fw(tmpbase+"-rt.c",runtimec(rt))
 rc:=sys(cc+flags+"-c "+shquote(tmpbase+"-rt.c")+" -o "+shquote(cachedir()+"/rt-tmp-"+ts(pid())+".o")+" 2>"+shquote(gccerr))
 ?rc==0{mv(cachedir()+"/rt-tmp-"+ts(pid())+".o",rtobj)}
@@ -2719,6 +3064,7 @@ cleanuptemps(tmpbase,bin)
 ^rc4
 }
 err("unknown command: "+cmd)
+err("  run 'kshana --help' for all commands")
 ^2
 }
 ^^main()

@@ -8,20 +8,21 @@ Build the native compiler with any C compiler — no Python anywhere:
 
 ```bash
 ./install.sh                 # builds ./kshana-bin and smoke-tests it
-./kshana-bin run demo.ksh
+./kshana-bin doctor
+./kshana-bin run examples/agent.ksh
 # or manually:
 cc -O2 -std=c11 -w -fno-omit-frame-pointer release/kshana.c -o kshana-bin -lm -pthread
 ```
 
-Verified: the resulting binary (779,968 bytes, linux-x86_64, v8.48.0) compiles and runs
+Verified: the resulting binary (818,120 bytes, linux-x86_64, v8.53.0) compiles and runs
 KSHANA programs with `python3` absent from `PATH`, and recompiling
 `self/cli.ksh` with it emits byte-identical C (bootstrap fixpoint,
-28,841 lines).
+30,152 lines).
 
 Cross-compile (v8.43, zig cc, compile-verified only — not run on the
 target OS): Windows x86_64 PE, macOS x86_64/arm64 Mach-O, and static
 aarch64-linux-musl ELF all build from this same `kshana.c`.
-`python3 scripts/cross_release.py --zip kshana-v8.48.0-release.zip`
+`python3 scripts/cross_release.py --zip kshana-v8.53.0-release.zip`
 builds all five targets + SHA256SUMS + README-ARTIFACTS.md and zips
 them (binaries are release artifacts, never committed):
 

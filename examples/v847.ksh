@@ -1,8 +1,8 @@
 # v847.ksh — v8.47 demo: kotp HOTP/TOTP in pure KSHANA.
 # Deterministic: the caller supplies `now` (epoch seconds), so
 # this prints the same on every run. In real code pass now()
-# and a base32 secret stored per user (16+ random bytes from
-# a CSPRNG outside KSHANA, encoded with kotpb32enc).
+# and a base32 secret stored per user (generate one with
+# kotpnewsecret(), csprng builtin since v8.49).
 &"../stdlib/kotp.ksh"
 secret:="GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
 now:=1767225600

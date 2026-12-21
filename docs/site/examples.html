@@ -55,7 +55,10 @@ k+=1
 <h2>data.ksh</h2>
 <p>Data analysis demo: stdin se numbers padho, sort karo, stats nikalo</p>
 <pre><code># Data analysis demo: stdin se numbers padho, sort karo, stats nikalo
-a:af:=[];~!eof(){a&lt;&lt;rdf()}sort(a);!a;!&quot;count&quot;,|a|;!&quot;avg&quot;,sum(a)/|a|;!&quot;min&quot;,a[0];!&quot;max&quot;,a[-1];!&quot;median&quot;,a[|a|/2]
+# Run: printf &#x27;3\n1\n2\n&#x27; | kshana run examples/data.ksh
+a:af:=[];~!eof(){a&lt;&lt;rdf()}
+?|a|==0{!&quot;no numbers on stdin -- try: printf &#x27;3\\n1\\n2\\n&#x27; | kshana run examples/data.ksh&quot;;^^2}
+sort(a);!a;!&quot;count&quot;,|a|;!&quot;avg&quot;,sum(a)/|a|;!&quot;min&quot;,a[0];!&quot;max&quot;,a[-1];!&quot;median&quot;,a[|a|/2]
 </code></pre>
 <h2>demo.ksh</h2>
 <p>Kshana demo</p>
@@ -1183,8 +1186,8 @@ r:=kjwtverify(tok,secret,now)
 <pre><code># v847.ksh — v8.47 demo: kotp HOTP/TOTP in pure KSHANA.
 # Deterministic: the caller supplies `now` (epoch seconds), so
 # this prints the same on every run. In real code pass now()
-# and a base32 secret stored per user (16+ random bytes from
-# a CSPRNG outside KSHANA, encoded with kotpb32enc).
+# and a base32 secret stored per user (generate one with
+# kotpnewsecret(), csprng builtin since v8.49).
 &amp;&quot;../stdlib/kotp.ksh&quot;
 secret:=&quot;GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&quot;
 now:=1767225600
@@ -1202,7 +1205,7 @@ code:=kotptotp(secret,now)
 <pre><code># v848.ksh — v8.48 demo: kpass PBKDF2 password hashing.
 # Deterministic: fixed salt bytes so this prints the same on
 # every run. In real code the salt MUST be 16+ fresh bytes
-# from a CSPRNG outside KSHANA (there is no CSPRNG builtin),
+# from the OS CSPRNG (kpassnewsalt()/kpasshashnew(), v8.49),
 # and the iteration count should come from kpassmeasure(250)
 # on the target device instead of a copied constant.
 &amp;&quot;../stdlib/kpass.ksh&quot;
@@ -1215,12 +1218,135 @@ enc:=kpasshash(&quot;correct horse battery staple&quot;,salt,1000)
 !&quot;calibrate 100 iters/50ms -&gt; 250ms:&quot;,kpasscalibrate(100,50.0,250.0)
 !&quot;owasp iters (native guidance):&quot;,kpassowaspiters()
 </code></pre>
+<h2>v849.ksh</h2>
+<p>v849.ksh — v8.49 demo: CSPRNG builtin + stdlib secret helpers.</p>
+<pre><code># v849.ksh — v8.49 demo: CSPRNG builtin + stdlib secret helpers.
+# Prints shapes/verdicts only, never the secrets themselves.
+# csprng(n):ai / csprnghex(n):s / csprngb64(n):s draw from the
+# OS secure source (getrandom/getentropy//dev/urandom/
+# BCryptGenRandom/WASI random_get); failure is []/&quot;&quot; + fe(),
+# never a weak rnd() fallback. n must be 1..1048576.
+&amp;&quot;../stdlib/kpass.ksh&quot;
+&amp;&quot;../stdlib/kotp.ksh&quot;
+&amp;&quot;../stdlib/kjwt.ksh&quot;
+!&quot;salt bytes:&quot;,|kpassnewsalt()|
+!&quot;hex secret chars:&quot;,|csprnghex(32)|
+!&quot;b64 token chars:&quot;,|csprngb64(32)|
+enc:=kpasshashnew(&quot;correct horse battery staple&quot;,1000)
+!enc
+!&quot;verify ok:&quot;,kpassverify(&quot;correct horse battery staple&quot;,enc)
+sec:=kotpnewsecret()
+!&quot;totp secret chars:&quot;,|sec|
+!&quot;totp verify:&quot;,kotpverify(sec,kotptotp(sec,now()),now())
+js:=kjwtnewsecret()
+tok:=kjwtsign(&quot;{\&quot;sub\&quot;:\&quot;demo\&quot;}&quot;,js)
+!&quot;jwt verify:&quot;,kjwtverify(tok,js,now()).ok
+!&quot;invalid n:&quot;,csprng(0),fe()
+</code></pre>
 <h2>v85.ksh</h2>
 <p>v85.ksh — v8.5 demo: playground Run subset now includes</p>
 <pre><code># v85.ksh — v8.5 demo: playground Run subset now includes
 # sha1/sha256/md5, unicode builtins, assert, jparse handles.
 !&quot;sha256:&quot;,sha256(&quot;abc&quot;)
 !&quot;ulen:&quot;,ulen(&quot;नमस्ते&quot;)
+</code></pre>
+<h2>v850.ksh</h2>
+<p>v850.ksh — v8.50 demo: HKDF key derivation (RFC 5869).</p>
+<pre><code># v850.ksh — v8.50 demo: HKDF key derivation (RFC 5869).
+# One strong input keying material -&gt; independent subkeys via
+# distinct info strings (domain separation). HKDF adds no
+# entropy and has no work factor: ikm must already be strong
+# (csprng / ECDH shared secret), passwords go through kpass.
+&amp;&quot;../stdlib/khkdf.ksh&quot;
+# RFC 5869 SHA-256 test case 1, byte-for-byte
+ikm:ai:=[]
+@i:0..21{ikm&lt;&lt;11}
+salt:ai:=[]
+@i:0..12{salt&lt;&lt;i}
+info:ai:=[]
+@i:240..249{info&lt;&lt;i}
+okm:=ko_hex(khkdf(ikm,salt,info,42))
+!&quot;rfc5869 case1 ok:&quot;,okm==&quot;3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865&quot;
+# derive separate enc/mac keys from one shared secret
+shared:=csprng(32)
+enc:=khkdf(shared,salt,kjw_bytes(&quot;myapp enc v1&quot;),32)
+mac:=khkdf(shared,salt,kjw_bytes(&quot;myapp mac v1&quot;),32)
+!&quot;derived bytes:&quot;,|enc|
+!&quot;enc/mac differ:&quot;,enc!=mac
+!&quot;sha512 hex:&quot;,khkdfhex512(&quot;keying material&quot;,&quot;&quot;,&quot;demo&quot;,32)
+!&quot;max len sha256/sha512:&quot;,khkdfmaxlen(&quot;SHA256&quot;),khkdfmaxlen(&quot;SHA512&quot;)
+empty:ai:=[]
+??{khkdf(empty,empty,empty,32)}:{!&quot;empty ikm:&quot;,ex()}
+</code></pre>
+<h2>v851.ksh</h2>
+<p>v851.ksh — v8.51 demo: string/stdlib performance round 2.</p>
+<pre><code># v851.ksh — v8.51 demo: string/stdlib performance round 2.
+# The natural accumulator pattern out+=...; ^out is now a
+# capacity-doubling builder (sealed on return, alias-safe),
+# kcsv/kxml parse big inputs in linear time, and the string
+# length cache no longer evicts itself on parser workloads.
+&amp;&quot;../stdlib/kcsv.ksh&quot;
+&amp;&quot;../stdlib/kxml.ksh&quot;
+$report(n:i):s{
+out:=&quot;&quot;
+@i:0..n-1{out+=&quot;row&quot;+ts(i)+&quot;\n&quot;}
+^out
+}
+r:=report(20000)
+!&quot;accumulator bytes:&quot;,|r|
+y:=r
+r+=&quot;tail&quot;
+!&quot;alias untouched:&quot;,|y|&lt;|r|
+rows:aas:=[]
+@i:0..19999{rows&lt;&lt;[&quot;id&quot;+ts(i),&quot;name&quot;+ts(i),&quot;note, with comma&quot;]}
+doc:=kcsvwrite(rows)
+back:=kcsvparse(doc)
+!&quot;csv roundtrip:&quot;,|back|,back[19999][2]
+parts:as:=[&quot;&lt;root&gt;&quot;]
+@i:0..9999{parts&lt;&lt;&quot;&lt;item id=\&quot;&quot;+ts(i)+&quot;\&quot;&gt;&lt;name&gt;n&quot;+ts(i)+&quot;&lt;/name&gt;&lt;/item&gt;&quot;}
+parts&lt;&lt;&quot;&lt;/root&gt;&quot;
+x:=kxparse(jn(parts,&quot;&quot;))
+!&quot;xml items:&quot;,|x.kids|,x.kids[9999].kids[0].text
+!&quot;xml roundtrip bytes:&quot;,|kxstringify(x)|
+</code></pre>
+<h2>v852.ksh</h2>
+<p>v852.ksh — v8.52 demo: package + router security round 2.</p>
+<pre><code># v852.ksh — v8.52 demo: package + router security round 2.
+# Router strictness (digits-only Content-Length, exact chunked
+# Transfer-Encoding, token header names, 30s default read
+# timeout) is exercised over real sockets in
+# tests-symbol/run_v852_tests.py; here are the pure helpers.
+&amp;&quot;../stdlib/kweb.ksh&quot;
+!&quot;read timeout default ms:&quot;,kr_readtimeout
+!&quot;static ok:&quot;,krstaticpath(&quot;www&quot;,&quot;/css/site.css&quot;)
+!&quot;static traversal blocked:&quot;,krstaticpath(&quot;www&quot;,&quot;/../secret.txt&quot;)==&quot;&quot;
+!&quot;static encoded traversal blocked:&quot;,krstaticpath(&quot;www&quot;,&quot;/%2e%2e/secret.txt&quot;)==&quot;&quot;
+!&quot;static dotseg resolved:&quot;,krstaticpath(&quot;www&quot;,&quot;/a/../b.txt&quot;)
+!&quot;header clean:&quot;,krcleanhdr(&quot;text/html\r\nSet-Cookie: evil&quot;)
+!&quot;redirect clean:&quot;,has(krredirect(&quot;/x y\r\nSet-Cookie: evil&quot;),&quot;Set-Cookie: evil\r\n&quot;)==false
+d:=krdechunk(&quot;5;ext=1\r\nhello\r\n0\r\nX-Trailer: ok\r\n\r\n&quot;,1024)
+!&quot;chunked ext+trailer:&quot;,d[0],d[1]
+b:=krdechunk(&quot;5\r\nhello\r\n0\r\nBad Trailer\r\n\r\n&quot;,1024)
+!&quot;chunked bad trailer:&quot;,b[0]
+!&quot;method override not honored: see SECURITY.md&quot;
+</code></pre>
+<h2>v853.ksh</h2>
+<p>v853.ksh — v8.53 demo: first-run experience.</p>
+<pre><code># v853.ksh — v8.53 demo: first-run experience.
+# The import below is the point: &amp;&quot;stdlib/kstr.ksh&quot; used to resolve
+# only relative to this file (examples/stdlib/ does not exist), so
+# stdlib imports broke outside the repo root and for installed
+# binaries. Now the stdlib search path finds it ($KSHANA_STDLIB,
+# exe-relative stdlib/ and ../share/kshana/stdlib, ~/.kshana/stdlib,
+# ~/.local/share/kshana/stdlib, ./stdlib). Also new in v8.53:
+# `kshana doctor`, `kshana help &lt;command&gt;`, `kshana version`,
+# did-you-mean for unknown commands, and a clear error when no C
+# compiler is installed -- exercised in run_v853_tests.py.
+&amp;&quot;stdlib/kstr.ksh&quot;
+!&quot;hello&quot;,40+2
+!&quot;slug:&quot;,ksslug(&quot;First Run Experience!&quot;)
+!&quot;did-you-mean distance rn-&gt;run:&quot;,kslev(&quot;rn&quot;,&quot;run&quot;)
+!&quot;doctor checks: cc curl git cache packages stdlib&quot;
 </code></pre>
 <h2>v86.ksh</h2>
 <p>v86.ksh — v8.6 demo: Montgomery kbpowmod.</p>

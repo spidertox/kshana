@@ -144,5 +144,19 @@
       "\\$fib(n){?n<2{^n}^fib(n-1)+fib(n-2)}!fib(${1:20})$0"
     ],
     "description": "canonical fib one-liner"
+  },
+  "CSPRNG secret (hex)": {
+    "prefix": "csprnghex",
+    "body": [
+      "${1:secret}:=csprnghex(${2:32});?${1:secret}==\"\"{!fe()}$0"
+    ],
+    "description": "csprnghex OS secure random secret + fe() check (v8.49)"
+  },
+  "CSPRNG bytes": {
+    "prefix": "csprng",
+    "body": [
+      "${1:salt}:=csprng(${2:16});?|${1:salt}|==0{!fe()}$0"
+    ],
+    "description": "csprng OS secure random bytes + fe() check (v8.49)"
   }
 }

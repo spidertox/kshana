@@ -51,6 +51,8 @@
 #     err always carries the UNVERIFIED warning. Never make
 #     an authorization decision from peek output.
 #   kjwthmacsha256(secret,msg):ai     raw 32-byte HMAC
+#   kjwtnewsecret():s  fresh 32-byte secret as 64 hex chars
+#                      (csprng builtin, v8.49)
 #   kjwtsha256hex(s):s                pure-KSHANA SHA-256 hex
 #   kjwtb64url(s):s                   base64url, no padding
 #   kjwtb64urldec(s):s                "" on invalid input
@@ -321,3 +323,12 @@ iat:=kjget(pn,"iat")
 ^Kjwt{true,payload,header,""}
 }
 $kjwtverify(token:s,secret:s,now:i):Kjwt{^kjwtverifyl(token,secret,now,0)}
+
+# fresh HS256 secret: 32 OS-CSPRNG bytes as hex (v8.49 csprng
+# builtin); throws if the OS secure source is unavailable
+# (never falls back to rnd())
+$kjwtnewsecret():s{
+s:=csprnghex(32)
+?|s|!=64{thr("kjwt: CSPRNG unavailable: "+fe())}
+^s
+}

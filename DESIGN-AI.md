@@ -747,3 +747,51 @@ HOTP (RFC 4226) + TOTP (RFC 6238) in pure KSHANA over byte arrays: SHA-1 and SHA
 ## v8.48 additions (kpass PBKDF2 password hashing)
 
 PBKDF2-HMAC-SHA256 (RFC 8018) in pure KSHANA over byte arrays, reusing kjwt's SHA-256/HMAC machinery. The iteration loop adds two standard optimizations because kjwt's per-bit arithmetic XOR is too slow for a meaningful work factor: HMAC midstates (ipad/opad blocks compressed once per password, 2 compressions per iteration instead of 4) and a 64K byte-XOR table built at import (~11 ms; AND derived as (a+b-xor)/2) — together ~0.12 ms/iteration on the dev machine, roughly 18x the naive kjw_hmac chain, verified byte-for-byte against hashlib.pbkdf2_hmac and published vectors. U1 of each block still goes through kjwt's generic kjw_hmac. Records are PHC-style `$pbkdf2-sha256$i=<iters>$<salt-b64>$<hash-b64>` with standard-alphabet base64, no padding, canonical re-encoding required, salt 8..64 bytes, hash 16..64, and a 5,000,000-iteration cap enforced in parse/verify as a DoS guard (verify reads the count from the stored string). `kpassverify` is constant-time over the hash and never throws; generation throws `kpass: ...` on programmer error; the raw `kpassderive` primitive keeps RFC ranges (salt 1..64, dklen 1..64) so published vectors run, while record functions enforce salt >= 8 / dklen >= 16. Calibration is explicit: `kpasscalibrate` takes caller-measured timing, `kpassmeasure(targetms)` times itself with an adaptive sample and a 1000-iteration floor. Salt generation is deliberately absent (no CSPRNG builtin; `rnd()` is not suitable) and the docs state plainly that OWASP's 600,000-iteration native guidance is ~a minute at pure-KSHANA speed, so the calibrated work factor is weaker than native at the same wall time — prefer platform argon2id/bcrypt/PBKDF2 for high-value storage.
+
+## v8.49 additions (CSPRNG builtin)
+
+`csprng(n):ai`, `csprnghex(n):s`, `csprngb64(n):s` (n 1..1048576) close the "no CSPRNG builtin" limitation that kjwt (v8.46), kotp (v8.47) and kpass (v8.48) each had to state. One runtime fill function, identical C from both compilers: Linux/Android `getrandom(2)` syscall with `/dev/urandom` fallback only when the syscall itself is unavailable (ENOSYS etc.), macOS/BSD `getentropy` in 256-byte chunks then `/dev/urandom`, other POSIX `/dev/urandom` read loop (EINTR-safe, O_CLOEXEC), Windows `BCryptGenRandom` resolved at runtime from bcrypt.dll with `BCRYPT_USE_SYSTEM_PREFERRED_RNG` (no link-time dependency, consistent with the dlopen pattern for libssl/libz/sqlite), WASI `random_get` via import attribute. Failure semantics are the language-wide error-as-value: `[]`/`""` plus `fe()`, and the buffer is zeroed on partial failure. There is deliberately no weak fallback — substituting `rnd()`/time/xorshift for a failed secure source is exactly the silent downgrade that breaks salts and secrets, so the API fails loudly instead. `hush(true)` suppresses the builtins (dry-run/REPL replay must not mint real secrets), returning the same error-as-value shape with a hush message. Registration is complete in both compilers (arity, return type, arg check, codegen dispatch, generic-inference table, LSP hover/completion), the VS Code grammar/snippets, and the playground JS interpreter lists them unsupported (the WASM compiler build supports them through WASI). Stdlib helpers `kpassnewsalt`/`kpasshashnew`, `kotpnewsecret`/`kotpnewsecretx` (16..64 bytes, default 20) and `kjwtnewsecret` (32 bytes hex) throw if the CSPRNG is unavailable rather than degrading. Tests assert shape/contract (lengths, alphabets, padding, invalid-n, hush, helper round-trips) and pairwise distinctness of repeated draws as a sanity check; entropy quality is delegated to the OS CSPRNG and is not measured or claimed beyond naming the source.
+
+## v8.51 additions (string/stdlib perf round 2)
+
+Measured large workloads first (kcsv/kxml/kconf/kjson/split-join-replace/sort): TOML/YAML/kjson/builtins/sort were already linear-fast; the quadratic spots were (1) returned accumulators disqualified from the builder by the owned-var analysis (return = unsafe), making `out+=...; ^out` copy-per-append and OOM at 20k rows, (2) the 8-slot length cache self-evicting when a parser alternates ord(bigsrc)/ord(small) (kxml 1MB parse 2.8s despite ord() everywhere), (3) kcsvparse char-by-char field building (long field quadratic/OOM), (4) the builder table's 1024-entry linear scan per append/seal, exposed once returned accumulators became builders (kjson regressed 2x until hash-indexed with tombstone compaction; tombstones alone re-lengthened probes, so compaction at >512). Sealing on return is the alias-safety key: the frame is dead, the table entry is dropped, and any caller append treats the buffer as foreign and copies -- no refcounting, no observable mutation. Both compilers emit identical runtime C; fixpoint holds.
+
+## v8.50 additions (khkdf HKDF)
+
+HKDF (RFC 5869) extract+expand in pure KSHANA over byte arrays, HMAC-SHA-256 default / HMAC-SHA-512, reusing kjwt's SHA-256/HMAC and kotp's SHA-512 hi/lo pairs via ko_hmac dispatch — no new hash code, the module is the RFC construction plus validation. Empty salt is HashLen zero bytes and empty info is allowed exactly as RFC 5869 s2.2/s2.3 prescribe (not an error), the expand counter is one byte so len is capped at 255*HashLen (8160/16320) and checked before any work, PRK shorter than HashLen is rejected in expand while a longer PRK is accepted as the HMAC key as-is, SHA1 is deliberately not offered even though kotp has it (HKDF-SHA1 exists but SHA-256/512 cover the use and a smaller surface is safer), and ikm must be non-empty. The docs state plainly that HKDF adds no entropy and has no work factor: ikm must already be strong (csprng, ECDH), passwords belong in kpass/PBKDF2, and distinct info strings are the domain-separation mechanism. Verified byte-for-byte against RFC 5869 SHA-256 test cases 1-3 (PRK+OKM) and an independent Python hmac/hashlib oracle fuzz over both hashes including empty salt/info, unicode text wrappers, prefix/domain-separation properties and full-hex L-max derivations, on both compilers.
+
+## v8.50 maturity audit
+
+Cache key is now SHA-256 over generated C + cc name/version fingerprint + flags + mode tags + OS/arch (was dual-polynomial over C+cc-name+version+fast); default cache dir per-user ~/.cache/kshana 0700 (was shared $TMPDIR, pre-plantable); --keep-c works on hits; empty entries rebuilt. String length cache: thread-local 8-entry, validated s[n]==0/s[n-1]!=0, invalidated on memreset/str_append — s[i]/ord/slice/|s| were each strlen()ing the whole string (O(n^2) char loops; kjson 50k-string parse 4.8s->0.03s with kjson hot-path ord()+cached-length+slice segments). WS permessage-deflate inflated cap at kw_maxmsg (1009), zinf cap before alloc. See docs/SECURITY.md v8.50 audit for disposition of each assessment point.
+
+## v8.52 additions (package/router security round 2)
+
+- Package data (names, specs, manifest, index, lockfile) is
+  validated before it reaches the filesystem/git: escaping
+  symlinks reject installs, meta/index writes never follow
+  planted symlinks, `pkg:` imports are symlink-contained,
+  strict semver prerelease, git URL whitespace/`::` rejected,
+  plaintext sources warn, remote index local paths rejected,
+  registry cache origin verified, lockfile entries validated.
+- Router (`stdlib/kweb.ksh`) strict HTTP/1.1 parsing: exact
+  request line, token headers, no obs-fold, digits-only CL,
+  exact chunked TE, validated trailers, 431 oversized headers,
+  `kr_readtimeout` default 30000 ms. `krstaticpath`/
+  `krstaticfile` contained static serving. Method-override
+  headers are not honored.
+
+## v8.53 additions (first-run experience)
+
+- Simulated new-user audit (fresh install, first program, typo,
+  package install, docs copy-paste) with measured times: install
+  ~13-17s, cold first run ~3.7s (runtime object compile), warm
+  ~18ms, `--no-cache` ~0.3s.
+- Stdlib search path for `&"stdlib/..."` (relative, then
+  $KSHANA_STDLIB, exe stdlib/ + ../share/kshana/stdlib,
+  ~/.kshana/stdlib, ~/.local/share/kshana/stdlib, ./stdlib);
+  `install.sh --prefix` installs stdlib modules. Previously
+  stdlib imports only worked relative to the importing file.
+- `kshana doctor [--json]`, full `--help`/`help <command>`,
+  `version`, unknown-command did-you-mean, extra-arg and
+  directory errors, cc-missing preflight with install hint,
+  did-you-mean threshold raised (no more `prnt` -> `csprng`).

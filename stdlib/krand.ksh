@@ -3,7 +3,9 @@
 # xorshift64* style generator on 63-bit state (KSHANA int is
 # signed 64; state kept positive). Deterministic per seed:
 # same seed -> same sequence, both compilers, every platform.
-# NOT cryptographic. Builtin seed/rnd/rndi stay for quick use;
+# NOT cryptographic: for secrets use the csprng/csprnghex/
+# csprngb64 builtins (v8.49, OS secure random). Builtin
+# seed/rnd/rndi stay for quick use;
 # krand is for reproducible tests/games/simulations.
 # API:
 #   krseed(n:i)          set seed (0 -> fixed nonzero)

@@ -1,0 +1,13 @@
+row0
+row1
+row2
+row3
+row4
+
+25 29
+[["a", "b,c", "d"e"], ["1", "2", "3"]]
+true
+1&2 hi <there> raw <x>
+<root a="1&amp;2">raw &lt;x&gt;<item>hi &lt;there&gt;</item></root>
+kxml: mismatched close </b> for <a> at 7
+kcsv: unterminated quoted field

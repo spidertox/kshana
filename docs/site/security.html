@@ -84,11 +84,13 @@ h1,h2,h3{color:#16213e}
 <li><code>sh</code>/<code>sys</code>/<code>shc</code>: shell by design. Quote untrusted data yourself.</li>
 <li><code>fr</code>/<code>fw</code>/<code>fa</code>/<code>rm</code>/<code>cp</code>/<code>mv</code>: filesystem by design.</li>
 <li><code>env()</code>: environment read by design.</li>
-<li>Build cache in <code>$TMPDIR/kshana-cache</code>: keyed by content hash; a</li>
+<li>Build cache: since v8.50 the default dir is per-user</li>
 </ul>
-<p>  hostile local user who can write your temp dir can poison it, same</p>
-<p>  as most compiler caches. Use <code>KSHANA_CACHE_DIR</code> or <code>--no-cache</code> on</p>
-<p>  shared machines.</p>
+<p>  <code>~/.cache/kshana</code> (0700) and the key is SHA-256 over generated C +</p>
+<p>  cc name/version fingerprint + flags + mode tags + OS/arch +</p>
+<p>  version, so a hostile local user cannot pre-plant a binary in a</p>
+<p>  shared temp dir and a compiler upgrade cannot serve stale</p>
+<p>  binaries. <code>KSHANA_CACHE_DIR</code> overrides; <code>--no-cache</code> disables.</p>
 <h2>v7.2 re-audit (router / ORM / TLS / SQLite / XML / YAML)</h2>
 <p>New-surface audit with injection tests (`tests-symbol/</p>
 <p>run_v72_tests.py`, both compilers):</p>
@@ -127,4 +129,208 @@ h1,h2,h3{color:#16213e}
 <p><code>tests-symbol/fuzz_compiler.py</code> (seeded mutation fuzzing; 20,000</p>
 <p>Python-compiler cases and 2,400 self-compiler cases under ASan/UBSan</p>
 <p>with zero crashes/hangs at v6.4.0), and the ASan/UBSan CI job in</p>
-<p><code>ci/github-actions.yml</code>.</p></body></html>
+<p><code>ci/github-actions.yml</code>.</p>
+<h2>v8.50 maturity audit (cache / string perf / WS deflate)</h2>
+<ul>
+<li>Build cache: source/module changes were already safe (imports are</li>
+</ul>
+<p>  expanded into the generated C that keys the cache), but the key</p>
+<p>  used a dual-polynomial hash over C + cc <em>name</em> + version + fast</p>
+<p>  only, the default dir was shared <code>$TMPDIR/kshana-cache</code></p>
+<p>  (pre-plantable by another local user), <code>--keep-c</code> on a cache hit</p>
+<p>  wrote no <code>.c</code> file (self compiler, reproduced), and an</p>
+<p>  empty/corrupt entry was served forever. All fixed: SHA-256 key</p>
+<p>  with cc <code>--version</code> fingerprint, exact flags, mode tags</p>
+<p>  (debug/fast/prof/coverage/check-overflow/release) and OS/arch;</p>
+<p>  per-user <code>~/.cache/kshana</code> (0700); keep-c on hits; empty entries</p>
+<p>  rebuilt. Regression tests in <code>run_v850_tests.py</code> (both compilers,</p>
+<p>  incl. cross-compiler cache sharing verified manually).</p>
+<ul>
+<li>String/stdlib performance: <code>s[i]</code>, <code>ord(s,i)</code>, <code>s[a:b]</code> and <code>|s|</code></li>
+</ul>
+<p>  each <code>strlen()</code>d the whole string, so char loops over large</p>
+<p>  inputs were O(n^2) (kjson parsing 50k strings: 4.8 s). Runtime</p>
+<p>  now has a validated thread-local length cache (invalidated on</p>
+<p>  <code>memreset</code>/builder append) and kjson&#x27;s hot path uses</p>
+<p>  <code>ord()</code> + cached length + slice segments: same parse 0.03 s,</p>
+<p>  5k-object parse 1.60 s -&gt; 0.014 s, string-index loop</p>
+<p>  468 ms -&gt; 9 ms (dev machine, native binaries).</p>
+<ul>
+<li>WebSocket permessage-deflate: inflated messages were not capped</li>
+</ul>
+<p>  at <code>kw_maxmsg</code> — a 1 MiB compressed frame could inflate toward</p>
+<p>  the 256 MiB <code>zinf</code> cap and reach the handler (zip bomb). Server</p>
+<p>  now closes 1009 over the cap, client recv caps fragment and</p>
+<p>  inflated size, and <code>zinf</code> checks its cap before allocating the</p>
+<p>  doubled buffer. Regression test in <code>run_v850_tests.py</code>.</p>
+<ul>
+<li>Re-verified already-fixed: router caps/smuggling guards (v7.2),</li>
+</ul>
+<p>  TLS verify-by-default with explicit <code>*i</code> insecure opt-outs,</p>
+<p>  SQLite/ORM <code>?</code>-binding + identifier validation, package-name /</p>
+<p>  git-URL / <code>pkg:</code> containment (v6.4), CSPRNG no-weak-fallback</p>
+<p>  (v8.49). Stale LSP hover text claiming <code>tlsconnect</code> does not</p>
+<p>  verify was corrected in the self compiler.</p>
+<h2>v8.52 package + router audit (security round 2)</h2>
+<p>Scope: package install/publish/registry/lockfile and the</p>
+<p><code>stdlib/kweb.ksh</code> HTTP router. Each finding below was reproduced</p>
+<p>against v8.51 (both compilers where applicable) before fixing;</p>
+<p>regression coverage is <code>tests-symbol/run_v852_tests.py</code></p>
+<p>(14 checks per compiler, offline).</p>
+<h3>Package path — fixed</h3>
+<ul>
+<li><strong>Escaping symlinks in packages.</strong> A local-directory install</li>
+</ul>
+<p>  copied symlink <em>target content</em> into the package (a link to a</p>
+<p>  secret file arrived as a readable copy); a git package could</p>
+<p>  plant <code>.kshana-meta.json</code> as a symlink and the installer&#x27;s</p>
+<p>  meta write overwrote the target file. Installs now scan the</p>
+<p>  installed tree and reject any symlink resolving outside the</p>
+<p>  package dir (internal links are allowed, not recursed into);</p>
+<p>  the meta write also unlinks a non-regular meta path first.</p>
+<ul>
+<li><strong>Publish index symlink.</strong> <code>publish</code> wrote through a planted</li>
+</ul>
+<p>  registry <code>index.json</code> symlink, overwriting its target with</p>
+<p>  registry JSON. Now refused.</p>
+<ul>
+<li><strong><code>pkg:</code> symlink escape.</strong> Entry files and subpath imports</li>
+</ul>
+<p>  followed symlinks out of the package. Both are now contained</p>
+<p>  by resolved-path checks in both compilers.</p>
+<ul>
+<li><strong>Manifest not validated on install.</strong> Name mismatch, non-</li>
+</ul>
+<p>  semver version, and <code>entry: &quot;../../etc/passwd&quot;</code> were accepted.</p>
+<p>  All three are now errors; publish validates entry too.</p>
+<ul>
+<li><strong>Loose semver.</strong> Prerelease accepted anything</li>
+</ul>
+<p>  (<code>1.0.0-../../evil</code>, <code>1.0.0-rc 1</code> published fine). Prerelease</p>
+<p>  is now dot-separated <code>[0-9A-Za-z-]</code> identifiers, numeric</p>
+<p>  parts &lt;= 9 digits (self-compiler <code>ti()</code> parity).</p>
+<ul>
+<li><strong>Git URL injection surface.</strong> Leading <code>-</code>, <code>ext::</code>/<code>fd::</code>,</li>
+</ul>
+<p>  <code>--</code> separation, ref and locked-commit validation were already</p>
+<p>  in place; now whitespace/control anywhere and any <code>::</code></p>
+<p>  command transport are also rejected.</p>
+<ul>
+<li><strong>Plaintext sources were silent.</strong> <code>http://</code>/<code>git://</code> package</li>
+</ul>
+<p>  and index sources (MITM can substitute code) now warn loudly;</p>
+<p>  localhost is exempt, intranet registries keep working.</p>
+<ul>
+<li><strong>Remote index -&gt; local path.</strong> An http/git-hosted index could</li>
+</ul>
+<p>  name a local directory as a package source, copying arbitrary</p>
+<p>  local dirs into <code>~/.kshana/packages</code>. Remote indexes must use</p>
+<p>  git/GitHub sources; local index files may still use local</p>
+<p>  paths (authored by the user, the documented dev workflow).</p>
+<ul>
+<li><strong>Registry cache poisoning.</strong> The git-registry cache slot</li>
+</ul>
+<p>  (<code>~/.kshana/registry/&lt;sha256[:16]&gt;</code>) was pulled/read without</p>
+<p>  checking what was there. A planted symlink or a foreign repo</p>
+<p>  (origin mismatch) is now ignored.</p>
+<ul>
+<li><strong>Unbounded http index</strong> (<code>resp.read()</code>): capped at 4 MiB.</li>
+<li><strong>Lockfile tampering.</strong> <code>--locked</code> now validates every entry</li>
+</ul>
+<p>  (name, ref, hex commit, semver version) before installing;</p>
+<p>  <code>_write_lock</code> drops invalid preserved entries.</p>
+<ul>
+<li><strong>Predictable temp names</strong> in the self compiler (git tag/clone</li>
+</ul>
+<p>  scratch, publish clone dir): now include <code>csprnghex(8)</code>.</p>
+<ul>
+<li>Tar/zip slip: not applicable — packages are git clones or</li>
+</ul>
+<p>  directory copies, no archive extraction in the install path.</p>
+<h3>Router — fixed</h3>
+<ul>
+<li><strong>Content-Length ambiguity.</strong> <code>5abc</code>, <code>0x5</code>, <code>5, 5</code> were</li>
+</ul>
+<p>  parsed as 5/0/5 (<code>ti()</code> prefix parsing) — classic smuggling</p>
+<p>  fodder behind a proxy. Digits only now, else 400.</p>
+<ul>
+<li><strong>Header-line ambiguity.</strong> Space-before-colon was accepted,</li>
+</ul>
+<p>  no-colon lines silently ignored, obs-fold accepted, control</p>
+<p>  bytes in values accepted. Header names must be RFC tokens,</p>
+<p>  every line must have a colon, values must be printable/tab.</p>
+<ul>
+<li><strong>Transfer-Encoding ambiguity.</strong> Any value containing</li>
+</ul>
+<p>  &quot;chunked&quot; (<code>xchunked</code>) was treated as chunked; duplicate TE</p>
+<p>  silently overwrote (chunked+identity -&gt; body dropped, chunk</p>
+<p>  bytes reparsed as the next request); unknown codings were</p>
+<p>  ignored. TE must now be exactly <code>chunked</code>, once, else 400.</p>
+<ul>
+<li><strong>Request line.</strong> Bad versions (<code>HTTP/9.9</code>) and absolute-form</li>
+</ul>
+<p>  targets were accepted. Exactly <code>METHOD /path HTTP/1.0|1.1</code></p>
+<p>  (or <code>OPTIONS *</code>) now.</p>
+<ul>
+<li><strong>Slowloris.</strong> <code>kr_readtimeout</code> defaulted to off; now</li>
+</ul>
+<p>  30000 ms per read (0 still disables). Per-read bound, not a</p>
+<p>  total deadline — a drip slower than that still holds a</p>
+<p>  connection; pool workers bound the blast radius.</p>
+<ul>
+<li><strong>Oversized headers</strong> were dropped silently; now 431.</li>
+</ul>
+<p>  Header count capped at 100 (400). Chunk trailers validated.</p>
+<ul>
+<li><strong>Static files.</strong> There was no static helper, so apps joining</li>
+</ul>
+<p>  <code>req[&quot;*&quot;]</code> (URL-decoded) onto a root could traverse.</p>
+<p>  <code>krstaticpath</code>/<code>krstaticfile</code> now provide decoded,</p>
+<p>  dot-segment-resolved, symlink-contained serving.</p>
+<ul>
+<li>Response splitting: <code>krcleanhdr</code> now strips all control</li>
+</ul>
+<p>  bytes (was CR/LF only); redirect Location space-encodes;</p>
+<p>  SSE data strips CR. Handler-returned raw responses remain</p>
+<p>  the app&#x27;s responsibility.</p>
+<h3>Already safe — disposition (re-verified, unchanged)</h3>
+<ul>
+<li>Chunked + Content-Length together -&gt; 400; duplicate</li>
+</ul>
+<p>  differing Content-Length -&gt; 400; duplicate identical CL</p>
+<p>  accepted (RFC-conformant); chunk extensions accepted;</p>
+<p>  <code>kr_maxbody</code> caps CL and chunked bodies (413).</p>
+<ul>
+<li><code>X-HTTP-Method-Override</code> is not honored; routing uses the</li>
+</ul>
+<p>  wire method only.</p>
+<ul>
+<li>Package names (<code>../evil</code>, reserved Windows names now too),</li>
+</ul>
+<p>  GitHub shorthand, branch refs, locked commits: validated.</p>
+<ul>
+<li>HTTP/2 server header validation/content-length checks</li>
+</ul>
+<p>  (v8.43) unchanged; <code>kr_readtimeout</code> still does not apply to</p>
+<p>  h2 connections (no timed byte-recv builtin) — documented</p>
+<p>  limit, pool + GOAWAY are the mitigations there.</p>
+<ul>
+<li>Local manifest/lockfile dependency specs may still name</li>
+</ul>
+<p>  local directories (monorepo workflow); that path is authored</p>
+<p>  in files the user chose to install from, and escaping</p>
+<p>  symlinks inside such packages are still rejected.</p>
+<h2>v8.53 first-run audit (stdlib search path)</h2>
+<p><code>&amp;&quot;stdlib/...&quot;</code> imports now fall back to a search path</p>
+<p>($KSHANA_STDLIB, exe-relative stdlib/ and</p>
+<p>../share/kshana/stdlib, ~/.kshana/stdlib,</p>
+<p>~/.local/share/kshana/stdlib, ./stdlib) when the relative path</p>
+<p>does not exist. Trust notes: the relative-to-file path still</p>
+<p>wins, so existing programs are unaffected; $KSHANA_STDLIB and</p>
+<p>the exe-relative dirs are operator/installer-controlled;</p>
+<p>./stdlib (cwd) is last and only consulted for stdlib/ imports</p>
+<p>that would otherwise fail — running a program from an</p>
+<p>untrusted directory could load that directory&#x27;s stdlib/</p>
+<p>modules, the same trust level as running ./kshana or a</p>
+<p>relative import from there. Resolved targets must stay inside</p>
+<p>the candidate stdlib directory (symlink containment checked).</p></body></html>

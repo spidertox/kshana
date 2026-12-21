@@ -65,6 +65,41 @@ preserved), and commits — pushing when the registry is a git URL or
 commit is an error; bump the version instead. A local registry repo
 needs a git identity configured for the commit.
 
+## Worked example (publish -> install, local registry)
+
+```sh
+# 1. package dir: kshana.json + entry file, tagged release
+mkdir demopkg && cd demopkg
+cat > kshana.json <<'EOF'
+{"name": "demopkg", "version": "1.0.0"}
+EOF
+echo '$demopkg():i{^7}' > demopkg.ksh
+git init && git add -A && git commit -m v1 && git tag v1.0.0
+cd ..
+
+# 2. publish into a local registry directory
+#    (publish runs from inside the package dir; --source defaults
+#    to the git origin remote)
+mkdir my-registry
+cd demopkg
+kshana publish --registry ../my-registry --source ../demopkg
+cd ..
+
+# 3. install by name from that registry, then import it
+kshana install demopkg@^1.0.0 --index ./my-registry
+echo '&"pkg:demopkg"' > use.ksh
+echo '!demopkg()' >> use.ksh
+kshana run use.ksh        # 7
+```
+
+For a hosted registry, make `my-registry` a git repo and push it;
+consumers pass `--index https://host/my-registry.git` (or set
+`$KSHANA_REGISTRY`). Security notes (v8.52): a remote index cannot
+point at a local path, plaintext `http://` sources warn, packages
+containing symlinks that escape the package directory are
+rejected, and publishing refuses a registry whose `index.json`
+is a symlink. See `docs/SECURITY.md`.
+
 ## Dependency graph
 
 ```sh

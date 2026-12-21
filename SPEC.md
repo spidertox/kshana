@@ -1,4 +1,4 @@
-# Kshana Language Specification v8.48
+# Kshana Language Specification v8.53
 
 **KSHANA is a programming language designed exclusively for AI coding agents.**
 Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):
@@ -403,6 +403,33 @@ v8.4: LSP multi-diagnostics. Both language servers publish
 every lex/parse/analyzer error as diagnostics with code and
 hint.
 
+v8.51 maturity: returned string accumulators (out+=...; ^out) use the capacity-doubling builder sealed on return (alias-safe; was quadratic/OOM); builder table hash-indexed + tombstone compaction; length cache 64 slots mixed hash (8 slots self-evicted on parser workloads); kcsv/kxml segment+ord hot paths linear on MB inputs; examples/README.md index.
+v8.53 first-run: `kshana doctor [--json]` (cc/curl/git/cache/packages/stdlib), full `--help` + `help <command>` + `version`, unknown-command did-you-mean, extra-arg/directory errors with hints, cc-missing preflight, stdlib search path for `&"stdlib/..."` imports (relative to importing file, then $KSHANA_STDLIB, exe-relative stdlib/ and ../share/kshana/stdlib, ~/.kshana/stdlib, ~/.local/share/kshana/stdlib, ./stdlib; install.sh --prefix installs stdlib to share/kshana/stdlib). v8.52 maturity: package/router security round 2 -- escaping-symlink install rejection, publish index-symlink refusal, pkg: symlink containment, manifest validation, strict semver prerelease, plaintext-source warnings, remote-index local-path rejection, registry-cache origin check, lockfile validation; router strict request parsing (digits-only CL, exact chunked TE, token header names, no obs-fold, absolute-form rejected, 431 oversized headers), kr_readtimeout default 30000ms, krstaticpath/krstaticfile.
+v8.50 maturity: build-cache SHA-256 key (cc version/flags/mode/OS-arch) + per-user ~/.cache/kshana; string length cache (s[i]/ord/slice/|s| no longer O(n^2)); WS deflate inflated cap kw_maxmsg.
+v8.50: pure-KSHANA stdlib khkdf (HKDF RFC 5869
+extract+expand, HMAC-SHA-256/SHA-512 over byte arrays,
+kjwt/kotp machinery reused; khkdf/khkdfx/khkdf512,
+khkdfextract(x)/khkdfexpand(x), khkdfstr/khkdfhex(512),
+khkdfhashlen/khkdfmaxlen/khkdfvalidalgo; empty salt =
+HashLen zero bytes, empty info allowed, len
+1..255*HashLen = 8160/16320, SHA1 not offered, programmer
+errors throw "khkdf: ..."; no entropy added, no work
+factor — ikm must already be strong, passwords via kpass).
+v8.49: CSPRNG builtin. csprng(n):ai / csprnghex(n):s /
+csprngb64(n):s, n 1..1048576, draw from the OS secure
+source only: getrandom(2) on Linux/Android (/dev/urandom
+fallback if the syscall is unavailable), getentropy on
+macOS/BSD, /dev/urandom on other POSIX, BCryptGenRandom
+on Windows (bcrypt.dll via runtime load, system-preferred
+RNG), WASI random_get. Invalid n or an unavailable source
+is error-as-value ([]/"" + fe()); there is NO weak fallback
+(rnd/time/xorshift are never substituted). hush(true)
+suppresses ([]/"" + fe()). The JS playground interpreter
+reports them unsupported; the WASM build uses random_get.
+Stdlib secret helpers: kpassnewsalt/kpasshashnew,
+kotpnewsecret/kotpnewsecretx, kjwtnewsecret (throw if the
+CSPRNG is unavailable). This closes the "no CSPRNG builtin"
+limitation carried by kjwt/kotp/kpass.
 v8.48: pure-KSHANA stdlib kpass (PBKDF2-HMAC-SHA256
 password hashing, RFC 8018: kjwt byte-array SHA-256/HMAC
 machinery reused, HMAC-midstate + byte-XOR-table fast

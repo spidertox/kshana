@@ -154,6 +154,16 @@ jobs:
         run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v847_tests.py
       - name: v8.48 suite (kpass PBKDF2 password hashing)
         run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v848_tests.py
+      - name: v8.49 suite (CSPRNG builtin)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v849_tests.py
+      - name: v8.50 suite (khkdf HKDF RFC 5869)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v850_tests.py
+      - name: v8.51 suite (string/stdlib perf round 2)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v851_tests.py
+      - name: v8.52 suite (package/router security round 2)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v852_tests.py
+      - name: v8.53 suite (first-run experience: doctor/help/stdlib path)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v853_tests.py
       - name: Benchmark regression gate (thresholds in bench/baseline.json)
         run: python3 bench/regression.py --runs 3
       - name: Self-hosted compiler suites + emit-c parity

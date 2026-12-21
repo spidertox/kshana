@@ -9,12 +9,15 @@ table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
 nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
 h1,h2,h3{color:#16213e}
 </style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>KSHANA Cheatsheet (one page)</h1>
-<p>Canonical syntax, v8.48.0 — for AI agents generating KSHANA.</p>
+<p>Canonical syntax, v8.53.0 — for AI agents generating KSHANA.</p>
 <p>Symbols in depth: <a href="symbols.html">SYMBOLS.md</a> · Learn it: <a href="tutorial.html">TUTORIAL.md</a> ·</p>
 <p>Full spec: <code>SPEC.md</code> in the repo (github.com/spidertox/kshana).</p>
 <pre><code class="language-kshana">$fib(n){?n&lt;2{^n}^fib(n-1)+fib(n-2)}t:=0;@i:1..10{t+=fib(i)}!t</code></pre>
 <h2>CLI</h2>
-<pre><code class="language-bash">kshana run file.ksh [-- args...]     # compile + run (args() sees args after --)
+<pre><code class="language-bash">kshana doctor [--json]               # check cc/curl/git/cache/stdlib install
+kshana --help / help &lt;command&gt;       # all commands / one command
+kshana version                       # Kshana 8.53.0
+kshana run file.ksh [-- args...]     # compile + run (args() sees args after --)
 kshana build file.ksh [-o name]      # native binary (needs cc/gcc/clang)
 kshana check --canonical file.ksh    # static verifier, one spelling enforced
 kshana check --json-errors file.ksh  # machine-readable error {code,line,col,hint,...}
@@ -133,6 +136,7 @@ tasks:aTask:=[Task{&quot;a&quot;,true}]   # array of structs
 <tr><th>UTF-8</th><th><code>ulen(s):i</code> codepoints (not bytes) <code>uat(s,i):s</code> <code>ucode(s,i):i</code> (-1 OOB) <code>uchr(cp):s</code> <code>uslice(s,lo,hi):s</code> <code>uvalid(s):b</code> — Hindi text counts correctly</th></tr>
 <tr><th>Dry-run</th><th><code>hush(b):b</code> suppress <code>!</code>/<code>out</code>/<code>err</code> + side-effect builtins no-op; returns previous (REPL replay uses it)</th></tr>
 <tr><th>Crypto</th><th><code>sha1(s):s</code> hex digest (legacy, websocket accept) · <code>sha256/md5</code></th></tr>
+<tr><th>CSPRNG</th><th><code>csprng(n):ai</code> OS secure random bytes · <code>csprnghex(n):s</code> · <code>csprngb64(n):s</code> — n 1..1048576, getrandom/getentropy/<code>/dev/urandom</code>/BCryptGenRandom/WASI random_get, <code>[]</code>/<code>&quot;&quot;</code>+<code>fe()</code> on failure, NO weak fallback; <code>hush(true)</code> suppresses. Secrets: <code>kpassnewsalt()</code> <code>kotpnewsecret()</code> <code>kjwtnewsecret()</code></th></tr>
 <tr><th>Raw bytes</th><th><code>tcpsendb(fd,bytes:ai):i</code> <code>tcprecvb(fd,max):ai</code> <code>tlssendb/tlsrecvb</code> — 0-255 byte arrays, NUL-safe (websocket frames)</th></tr>
 <tr><th>Compress</th><th><code>zdef(bytes:ai):ai</code> <code>zinf(bytes:ai):ai</code> raw DEFLATE (dlopen libz, <code>[]</code>+<code>fe()</code> on error) · <code>zdefl(bytes,sync:b)</code> sync-flush · <code>zinfl(bytes,partial:b)</code> partial inflate (websocket permessage-deflate)</th></tr>
 <tr><th>Memory</th><th><code>memmark():i</code> arena mark · <code>memreset(mark):i</code> free chunks after mark, freed bytes/-1 (no live pointers from after the mark, no concurrent allocators) · <code>memstat():s</code> JSON stats; <code>KSHANA_MEM_REPORT=1</code> prints leak report JSON to stderr at exit · <code>memcheck():s</code> arena debug JSON; <code>KSHANA_MEM_DEBUG=1</code> = header magic + tail canary + registry, <code>memreset</code> poisons freed bytes 0xDD</th></tr>
@@ -204,8 +208,9 @@ n:=kjparse(&quot;{\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&q
 <p>(lowercase/spaces/hyphens/optional padding),</p>
 <p><code>kotpb32dec/enc/valid</code>, <code>kotpurl</code>/<code>kotpurlhotp</code> otpauth://</p>
 <p>provisioning URLs; pure-KSHANA SHA-1/SHA-512 + kjwt SHA-256</p>
-<p>over byte arrays, caller-supplied <code>now</code>; no secret generation</p>
-<p>— no CSPRNG builtin, encode caller bytes);</p>
+<p>over byte arrays, caller-supplied <code>now</code>;</p>
+<p><code>kotpnewsecret()</code>/<code>kotpnewsecretx(n)</code> generate secrets via</p>
+<p>the csprng builtin);</p>
 <p><code>kpass</code> password hashing (<code>kpasshash(password,saltbytes,iters)</code></p>
 <p>/ <code>kpasshashx(...,dklen)</code> -&gt; PHC-style</p>
 <p><code>$pbkdf2-sha256$i=&lt;iters&gt;$&lt;salt-b64&gt;$&lt;hash-b64&gt;</code> standard</p>
@@ -216,9 +221,23 @@ n:=kjparse(&quot;{\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&q
 <p>PBKDF2-HMAC-SHA256 (RFC 8018, kjwt SHA-256/HMAC byte</p>
 <p>machinery + midstate/byte-XOR fast path ~0.12ms/iter);</p>
 <p><code>kpasscalibrate(sample,elapsedms,targetms)</code> caller-timed /</p>
-<p><code>kpassmeasure(targetms)</code> floor 1000; salt caller-supplied</p>
-<p>16+ CSPRNG bytes — no CSPRNG builtin; OWASP 600k iters is</p>
+<p><code>kpassmeasure(targetms)</code> floor 1000;</p>
+<p><code>kpassnewsalt()</code>/<code>kpasshashnew(pw,iters)</code> fresh salt via</p>
+<p>csprng builtin; OWASP 600k iters is</p>
 <p>~a minute at pure-KSHANA speed, calibrate instead);</p>
+<p>v8.51 perf: <code>out+=...; ^out</code> accumulators are linear builders</p>
+<p>v8.53 first-run: <code>kshana doctor [--json]</code>, full <code>--help</code>/<code>help &lt;command&gt;</code>/<code>version</code>, unknown-command did-you-mean, stdlib search path (<code>&amp;&quot;stdlib/...&quot;</code>: relative, <code>$KSHANA_STDLIB</code>, exe <code>stdlib/</code>+<code>../share/kshana/stdlib</code>, <code>~/.kshana/stdlib</code>, <code>~/.local/share/kshana/stdlib</code>, <code>./stdlib</code>); v8.52 security: package installs reject escaping symlinks (meta/index symlink writes blocked), manifest name/version/entry validated, strict semver, plaintext http/git sources warn, remote index cannot use local paths; router strict parsing (digits-only CL, exact chunked TE, token headers, 30s default kr_readtimeout), krstaticpath/krstaticfile contained static files.</p>
+<p>(sealed on return, alias-safe) — write them naturally;</p>
+<p>kcsv/kxml parse MB inputs linearly;</p>
+<p><code>khkdf</code> HKDF key derivation RFC 5869</p>
+<p>(<code>khkdf(ikm,salt,info,n)</code> SHA-256 / <code>khkdfx(algo,...)</code> /</p>
+<p><code>khkdf512(...)</code> byte arrays, <code>khkdfextract(x)</code> PRK +</p>
+<p><code>khkdfexpand(x)</code> for info domain separation,</p>
+<p><code>khkdfstr</code>/<code>khkdfhex</code>/<code>khkdfhex512</code> text wrappers,</p>
+<p><code>khkdfhashlen</code>/<code>khkdfmaxlen</code>/<code>khkdfvalidalgo</code>; empty salt =</p>
+<p>HashLen zeros, empty info ok, len 1..8160/16320, SHA1 not</p>
+<p>offered, throws <code>khkdf: ...</code>; no entropy/work factor — ikm</p>
+<p>must be strong, passwords via kpass);</p>
 <p><code>kmsgpack</code> MessagePack (<code>kmenc/kmdec</code> over byte arrays <code>ai</code> — strings cannot hold NUL; <code>KMsg</code> tree, kmnil/kmbool/kmint/kmfloat/kmfloat32/kmstr/kmbin/kmarr/kmmap/kmext, <code>kmget/kmkeys/kmhex/kmunhex/kmdeclen</code>; uint64 &gt; int64 max and non-string map keys are error-as-value);</p>
 <p><code>korm</code> query builder + ORM-lite (`kqselect/kqwhere/kqorder/kqlimit/</p>
 <p>kqrun<code> raw tab-joined rows, v8.40 </code>kqrunm` exact-value maps,</p>
@@ -246,7 +265,7 @@ n:=kjparse(&quot;{\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&q
 <p>Warnings: <code>W201</code> unused var · <code>W202</code> unused function · <code>W203</code> missing return ·</p>
 <p><code>W204</code> unreachable · <code>W205</code> shadows global · <code>W206</code> duplicate match case ·</p>
 <p><code>W207</code> constant condition · <code>W208</code> self-assignment · <code>W209</code> no-op <code>+=0</code>/<code>*=1</code> · <code>W210</code> deprecated spelling (legacy Hinglish/<code>sach</code>/<code>jhooth</code>; <code>kshana migrate --write</code> auto-fix).</p>
-<h2>Honest limitations (v8.48.0)</h2>
+<h2>Honest limitations (v8.53.0)</h2>
 <p>No classes/class inheritance (embedding + interfaces instead) or</p>
 <p>lambdas. Sockets are TCP (POSIX + Winsock2 on Windows since v7.5,</p>
 <p>compile-verified via zig, not yet run on real Windows), bool prints <code>true</code>/<code>false</code> (<code>sach</code>/<code>jhooth</code> input still accepted);</p>

@@ -35,6 +35,8 @@
 #     otpauth://totp/... provisioning URL (QR-code payload)
 #   kotpurlhotp(issuer,account,secret,counter,digits,algo):s
 #   kotpb32dec(s):ai / kotpb32enc(bytes):s / kotpb32valid(s):b
+#   kotpnewsecret():s   fresh 20-byte secret, base32 (v8.49)
+#   kotpnewsecretx(n):s fresh n-byte secret (16..64), base32
 #   kotpsha1hex(s):s / kotpsha512hex(s):s  pure-KSHANA digests
 # The caller supplies `now` (epoch seconds) so verification
 # is deterministic and testable; pass now() at the call site.
@@ -44,10 +46,10 @@
 # code comparison scans the whole window without early exit.
 # `window` is steps accepted on each side of now (0..10);
 # 1 is the usual clock-skew allowance. Secrets should be at
-# least 16 random bytes (128 bits, RFC 4226 s4) from a CSPRNG
-# outside KSHANA — there is no CSPRNG builtin, so this module
-# deliberately does not generate secrets; encode caller bytes
-# with kotpb32enc. Pure-KSHANA SHA-512 is the slowest path
+# least 16 random bytes (128 bits, RFC 4226 s4): generate one
+# with kotpnewsecret() (csprng builtin, v8.49) or encode
+# caller bytes with kotpb32enc. Pure-KSHANA SHA-512 is the
+# slowest path
 # (hi/lo pairs); SHA1/SHA256 are fine for login-time checks.
 &"kjwt.ksh"
 &"kurl.ksh"
@@ -440,3 +442,15 @@ $kotpurlhotp(issuer:s,account:s,secret:s,counter:i,digits:i,algo:s):s{
 ?counter<0{thr("kotp: counter must be >= 0")}
 ^ko_url("hotp",issuer,account,secret,digits,algo,"&counter="+ts(counter))
 }
+
+# fresh secret from the OS CSPRNG (v8.49 csprng builtin);
+# throws if the OS secure source is unavailable (never falls
+# back to rnd()). 20 bytes = 160 bits, the common authenticator
+# secret size; kotpnewsecretx allows 16..64 bytes.
+$kotpnewsecretx(n:i):s{
+?n<16||n>64{thr("kotp: secret size must be 16..64 bytes")}
+b:=csprng(n)
+?|b|!=n{thr("kotp: CSPRNG unavailable: "+fe())}
+^kotpb32enc(b)
+}
+$kotpnewsecret():s{^kotpnewsecretx(20)}

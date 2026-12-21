@@ -168,7 +168,7 @@
     },
     "builtin": {
       "name": "support.function.builtin.kshana",
-      "match": "\\b(abs|min|max|sqrt|pow|floor|ceil|sort|rev|sum|pop|sp|jn|ti|tf|ts|rd|rdi|rdf|eof|args|err|ord|chr|alp|dig|aln|spc|sys|pid|cwd|env|js|jget|jnum|jarr|jkeys|jesc|jobj|hget|hpost|hcode|h2get|h2post|h2req|h2ver|h2last|tlslistenh2|tlsconnecth2|tlsconnecth2i|tlsalpn|now|today|date|clock|rnd|rndi|seed|rxm|rxf|rxr|sh|shc|ls|mkd|rm|cp|mv|isd|base|dir|ext|fr|fw|fa|fx|fe|up|lo|tr|has|pre|suf|rep|idx|map|flt|red)(?=\\s*\\()"
+      "match": "\\b(abs|min|max|sqrt|pow|floor|ceil|sort|rev|sum|pop|sp|jn|ti|tf|ts|rd|rdi|rdf|eof|args|err|ord|chr|alp|dig|aln|spc|sys|pid|cwd|env|js|jget|jnum|jarr|jkeys|jesc|jobj|hget|hpost|hcode|h2get|h2post|h2req|h2ver|h2last|tlslistenh2|tlsconnecth2|tlsconnecth2i|tlsalpn|csprng|csprnghex|csprngb64|now|today|date|clock|rnd|rndi|seed|rxm|rxf|rxr|sh|shc|ls|mkd|rm|cp|mv|isd|base|dir|ext|fr|fw|fa|fx|fe|up|lo|tr|has|pre|suf|rep|idx|map|flt|red)(?=\\s*\\()"
     },
     "type": {
       "patterns": [

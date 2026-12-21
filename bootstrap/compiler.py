@@ -11,6 +11,8 @@ checks -> C code generator -> gcc -O2 -> native binary.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import platform
 import difflib
 import json
 import math
@@ -24,7 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-VERSION = "8.48.0"
+VERSION = "8.53.0"
 # Deeply nested (but valid) programs recurse in parser/analyzer/codegen;
 # CPython frames are heap-allocated, so a generous limit is safe and
 # matches the self-hosted compiler, which handles thousands of levels.
@@ -157,7 +159,9 @@ BUILTINS = {"abs": (1, 1), "min": (2, 2), "max": (2, 2), "sqrt": (1, 1),
             "h2ver": (1, 1), "h2last": (0, 0),
             # v8.44: TLS ALPN (opt-in h2/http1.1 negotiation)
             "tlslistenh2": (3, 3), "tlsconnecth2": (2, 2),
-            "tlsconnecth2i": (2, 2), "tlsalpn": (1, 1)}
+            "tlsconnecth2i": (2, 2), "tlsalpn": (1, 1),
+            # v8.49: CSPRNG (OS secure random, error-as-value)
+            "csprng": (1, 1), "csprnghex": (1, 1), "csprngb64": (1, 1)}
 # Math constants (predefined float names, shadowable): pi, tau, eu.
 CONSTANTS = {"pi": "3.141592653589793", "tau": "6.283185307179586",
              "eu": "2.718281828459045"}
@@ -186,7 +190,7 @@ def _classify_error(message: str) -> tuple[str, str]:
     """Map a human message to a stable machine code + agent-actionable hint."""
     m = message.lower()
     rules = [
-        ("c compiler", "E900", "The generated C failed to compile; report this as a compiler bug."),
+        ("c compiler", "E900", "Check the C compiler works (kshana doctor); if it does, report this as a compiler bug."),
         ("index sirf", "E203", "Index/slice bounds must be int: a[0], s[1:3]."),
         ("array nahi hai", "E203", "Only arrays (ai/af/as/ab/aai/...), maps (mi/ms/...) and strings can be indexed or iterated; push needs an array."),
         ("map nahi hai", "E203", "Maps are mi/ms/mai/... (string keys): m[\"k\"], |m|, @k:m{...}, mhas/mdel/mkeys/mget."),
@@ -214,7 +218,7 @@ def _classify_error(message: str) -> tuple[str, str]:
         ("do baar define", "E205", "Rename or remove the duplicate definition."),
         ("duplicate parameter", "E205", "Give each parameter a unique name."),
         ("khaali hai", "E103", "A block needs at least one statement."),
-        ("c compiler", "E900", "The generated C failed to compile; report this as a compiler bug."),
+        ("c compiler", "E900", "Check the C compiler works (kshana doctor); if it does, report this as a compiler bug."),
         ("file nahi mili", "E901", "Check the source file path."),
         ("struct", "E203", "Structs: %Name{field:type} defines, Name{v,...} constructs, p.field reads."),
         ("import", "E206", "Import with &\"path.ksh\" relative to the importing file; cycles are rejected."),
@@ -1729,7 +1733,7 @@ class Analyzer:
     def _did_you_mean(self, name, scope) -> str:
         candidates = list(scope) + list(self.global_types) + \
             list(self.functions) + list(BUILTINS)
-        close = difflib.get_close_matches(name, candidates, n=1, cutoff=0.6)
+        close = difflib.get_close_matches(name, candidates, n=1, cutoff=0.7)
         return close[0] if close else ""
 
     # scope collection ------------------------------------------------------
@@ -2259,7 +2263,7 @@ class Analyzer:
             return "float" if arg_t and arg_t[0] == "af" else "int"
         if name == "pop":
             return self.elem_of(arg_t[0]) if arg_t else "unknown"
-        if name in ("tcprecvb", "tlsrecvb", "zdef", "zinf", "zdefl", "zinfl"):
+        if name in ("tcprecvb", "tlsrecvb", "zdef", "zinf", "zdefl", "zinfl", "csprng"):
             return "ai"
         if name in ("sp", "args", "jarr", "jkeys", "ls"):
             return "as"
@@ -2271,7 +2275,8 @@ class Analyzer:
                     "rpt", "hgeth", "hposth", "rln", "rdb", "chrecvs",
                     "tcprecv", "tcprecvt", "tlsrecvt", "tcperr", "uat", "uchr", "uslice", "awaits", "memstat", "tlsget", "sha1", "memcheck",
                     "futsrace", "hreq", "tlsrecv", "tlserr", "sqlerr",
-                    "h2get", "h2post", "h2req", "h2ver", "h2last", "tlsalpn"):
+                    "h2get", "h2post", "h2req", "h2ver", "h2last", "tlsalpn",
+                    "csprnghex", "csprngb64"):
             return "string"
         if name in ("rdi", "ti", "len", "ord", "sys", "pid", "hcode", "now",
                     "rndi", "shc", "cnt", "fsz", "fmtm", "sgn", "join",
@@ -2705,6 +2710,12 @@ class Analyzer:
             need(arg_t[0] in ("int", "bool"), "seed(int) chahiye")
         elif name == "rndi":
             need(all(t in ("int", "bool") for t in arg_t), "rndi(int lo, int hi) chahiye")
+        elif name in ("csprng", "csprnghex", "csprngb64"):
+            need(arg_t[0] in ("int", "bool"), f"{name}(int n) chahiye")
+        elif name in ("csprng", "csprnghex", "csprngb64"):
+            need(arg_t[0] in ("int", "bool"), f"{name}(int n) chahiye")
+        elif name in ("csprng", "csprnghex", "csprngb64"):
+            need(arg_t[0] in ("int", "bool"), f"{name}(int n) chahiye")
         elif name == "clamp":
             need(all(t in ("int", "float") for t in arg_t),
                  "clamp(number, lo, hi) chahiye")
@@ -3128,7 +3139,7 @@ class Analyzer:
         if isinstance(expr, StructLit):
             sd = self.structs.get(expr.name)
             if sd is None:
-                sug = difflib.get_close_matches(expr.name, list(self.structs), n=1, cutoff=0.6)
+                sug = difflib.get_close_matches(expr.name, list(self.structs), n=1, cutoff=0.7)
                 self.error(f"struct '{expr.name}' define nahi hai",
                            expr, hint=f"Did you mean '{sug[0]}'?" if sug else
                            "Define it first: %Name{field:type,...}")
@@ -3163,7 +3174,7 @@ class Analyzer:
                 + self.embeds_of(bt)
             if expr.field_name not in fnames:
                 sug = difflib.get_close_matches(expr.field_name,
-                                                fnames, n=1, cutoff=0.6)
+                                                fnames, n=1, cutoff=0.7)
                 self.error(f"struct '{bt}' mein field '{expr.field_name}' nahi hai",
                            expr, hint=f"Did you mean '{sug[0]}'?" if sug else "")
         elif isinstance(expr, Name):
@@ -3640,6 +3651,35 @@ class CodeGen:
         e('   reuses the same pages instead of malloc/free churn. */')
         e('static void *kshana_rt_chunk_cache[8];')
         e('static int kshana_rt_chunk_cache_n = 0;')
+        e('/* String length cache (v8.50): s[i]/ord(s,i)/s[a:b]/|s| each strlen()d')
+        e('   the whole string, so char loops over a large input were O(n^2)')
+        e('   (kjson parse of 50k strings: seconds). 64-entry thread-local cache')
+        e('   keyed by pointer, VALIDATED on hit (s[n]==0 and s[n-1]!=0, strings')
+        e('   carry no embedded NUL) so builder appends / pointer reuse after')
+        e('   memreset are detected and recomputed; memreset and str_append also')
+        e('   (v8.51: 8 slots collided constantly -- a parser alternating')
+        e('   ord(bigsrc) with ord(small) evicted bigsrc every call and')
+        e('   re-strlened megabytes per char; 64 slots + mixed hash fix it.)')
+        e('   invalidate explicitly. Length only -- content is never cached. */')
+        e('static _Thread_local const char *kshana_slen_ptr[64];')
+        e('static _Thread_local long long kshana_slen_len[64];')
+        e('static long long kshana_slen(const char *s) {')
+        e('    unsigned k = (unsigned)((((uintptr_t)s >> 4) ^ ((uintptr_t)s >> 10)) & 63);')
+        e('    if (kshana_slen_ptr[k] == s) {')
+        e('        long long n = kshana_slen_len[k];')
+        e('        if (s[n] == 0 && (n == 0 || s[n - 1] != 0)) return n;')
+        e('    }')
+        e('    long long n = (long long)strlen(s);')
+        e('    kshana_slen_ptr[k] = s; kshana_slen_len[k] = n;')
+        e('    return n;')
+        e('}')
+        e('static void kshana_slen_invalidate_all(void) {')
+        e('    for (int k = 0; k < 64; k++) kshana_slen_ptr[k] = NULL;')
+        e('}')
+        e('static void kshana_slen_invalidate(const char *s) {')
+        e('    unsigned k = (unsigned)((((uintptr_t)s >> 4) ^ ((uintptr_t)s >> 10)) & 63);')
+        e('    if (kshana_slen_ptr[k] == s) kshana_slen_ptr[k] = NULL;')
+        e('}')
         e('/* Arena debug (v7.4): KSHANA_MEM_DEBUG=1 enables per-allocation')
         e('   header magic + tail canary + registry, and memreset() poisons')
         e('   freed arena bytes with 0xDD so use-after-reset reads garbage')
@@ -3702,6 +3742,59 @@ class CodeGen:
         e('typedef struct { char *buf; size_t len; size_t cap; } kshana_strb;')
         e('static kshana_strb kshana_strb_table[1024];')
         e('static pthread_mutex_t kshana_strb_mu = PTHREAD_MUTEX_INITIALIZER;')
+        e('/* v8.51: builder table is hash-indexed by buffer pointer (open')
+        e('   addressing, tombstone deletes). It was a 1024-entry linear scan')
+        e('   per append/seal: once returned accumulators became builders,')
+        e('   parsers doing 100k small appends paid 100M slot checks. */')
+        e('#define kshana_strb_tomb ((char *)(uintptr_t)-1)')
+        e('static int kshana_strb_live = 0;')
+        e('static int kshana_strb_tombs = 0;')
+        e('static unsigned kshana_strb_hash(const char *p) {')
+        e('    return (unsigned)((((uintptr_t)p >> 4) ^ ((uintptr_t)p >> 10)) & 1023);')
+        e('}')
+        e('static int kshana_strb_find(const char *a) {')
+        e('    unsigned h = kshana_strb_hash(a);')
+        e('    for (int k = 0; k < 1024; k++) {')
+        e('        char *b = kshana_strb_table[(h + k) & 1023].buf;')
+        e('        if (b == a) return (int)((h + k) & 1023);')
+        e('        if (!b) return -1;')
+        e('    }')
+        e('    return -1;')
+        e('}')
+        e('static void kshana_strb_insert(char *buf, size_t len, size_t cap) {')
+        e('    unsigned h = kshana_strb_hash(buf);')
+        e('    for (int k = 0; k < 1024; k++) {')
+        e('        kshana_strb *s = &kshana_strb_table[(h + k) & 1023];')
+        e('        if (!s->buf || s->buf == kshana_strb_tomb) {')
+        e('            if (s->buf == kshana_strb_tomb) kshana_strb_tombs--;')
+        e('            s->buf = buf; s->len = len; s->cap = cap;')
+        e('            kshana_strb_live++;')
+        e('            return;')
+        e('        }')
+        e('    }')
+        e('}')
+        e('static void kshana_strb_remove(const char *a) {')
+        e('    int slot = kshana_strb_find(a);')
+        e('    if (slot < 0) return;')
+        e('    kshana_strb_table[slot].buf = kshana_strb_tomb;')
+        e('    kshana_strb_table[slot].len = 0;')
+        e('    kshana_strb_table[slot].cap = 0;')
+        e('    kshana_strb_live--;')
+        e('    kshana_strb_tombs++;')
+        e('    if (kshana_strb_tombs > 512) {')
+        e('        /* compact: tombstones otherwise lengthen every probe */')
+        e('        kshana_strb keep[1024];')
+        e('        int n = 0;')
+        e('        for (int k = 0; k < 1024; k++)')
+        e('            if (kshana_strb_table[k].buf && kshana_strb_table[k].buf != kshana_strb_tomb)')
+        e('                keep[n++] = kshana_strb_table[k];')
+        e('        for (int k = 0; k < 1024; k++) kshana_strb_table[k].buf = NULL;')
+        e('        kshana_strb_live = 0;')
+        e('        kshana_strb_tombs = 0;')
+        e('        for (int k = 0; k < n; k++)')
+        e('            kshana_strb_insert(keep[k].buf, keep[k].len, keep[k].cap);')
+        e('    }')
+        e('}')
         e('typedef struct { void *ptr; long long seq; size_t bytes; } kshana_owned;')
         e('static kshana_owned *kshana_owned_list = NULL;')
         e('static size_t kshana_owned_n = 0; static size_t kshana_owned_cap = 0;')
@@ -3807,7 +3900,8 @@ class CodeGen:
         e('            freed += (long long)kshana_owned_list[k].bytes;')
         e('            for (int s = 0; s < 1024; s++)')
         e('                if (kshana_strb_table[s].buf == (char *)kshana_owned_list[k].ptr) {')
-        e('                    kshana_strb_table[s].buf = NULL;')
+        e('                    kshana_strb_table[s].buf = kshana_strb_tomb;')
+        e('                    kshana_strb_live--; kshana_strb_tombs++;')
         e('                    kshana_strb_table[s].len = 0;')
         e('                    kshana_strb_table[s].cap = 0;')
         e('                }')
@@ -3873,6 +3967,7 @@ class CodeGen:
         e('}')
         e('static long long kshana_memreset(long long h) {')
         e('    if (kshana_hush_flag) return 0;')
+        e('    kshana_slen_invalidate_all();')
         e('    if (h < 1 || h > 64) return -1;')
         e('    pthread_mutex_lock(&kshana_rt_alloc_mu);')
         e('    kshana_mark *m = &kshana_marks[h - 1];')
@@ -4093,13 +4188,13 @@ class CodeGen:
             e()
         # string helpers
         e("static const char *kshana_str_at(const char *s, long long idx, int line) {")
-        e("long long len = (long long)strlen(s);", 1)
+        e("long long len = kshana_slen(s);", 1)
         e("long long j = kshana_norm(idx, len, line);", 1)
         e("char *r = (char *)kshana_alloc_raw(2); r[0] = s[j]; r[1] = 0; return r;", 1)
         e("}")
         e("static const char *kshana_str_slice(const char *s, long long lo, int has_lo,"
           " long long hi, int has_hi) {")
-        e("long long len = (long long)strlen(s); long long x, y;", 1)
+        e("long long len = kshana_slen(s); long long x, y;", 1)
         e("kshana_slice_bounds(len, lo, has_lo, hi, has_hi, &x, &y);", 1)
         e("char *r = (char *)kshana_alloc_raw((size_t)(y - x) + 1);", 1)
         e("memcpy(r, s + x, (size_t)(y - x)); r[y - x] = 0; return r;", 1)
@@ -4258,7 +4353,7 @@ class CodeGen:
         e("}")
         e("static void kshana_err(const char *s) { if (!kshana_hush_flag) fprintf(stderr, \"%s\\n\", s); }")
         e("static long long kshana_ord(const char *s, long long idx, int line) {")
-        e("long long len = (long long)strlen(s);", 1)
+        e("long long len = kshana_slen(s);", 1)
         e("return (unsigned char)s[kshana_norm(idx, len, line)];", 1)
         e("}")
         e("static const char *kshana_chr(long long code) {")
@@ -4718,6 +4813,129 @@ class CodeGen:
         e('    if (hi < lo) { long long t = lo; lo = hi; hi = t; }')
         e('    unsigned long long span = (unsigned long long)(hi - lo) + 1;')
         e('    return lo + (long long)(kshana_rng_next() % span);')
+        e('}')
+        e('/* ---- CSPRNG (v8.49): OS secure random, NO weak fallback ---- */')
+        e('/* csprng(n):ai / csprnghex(n):s / csprngb64(n):s, n in 1..1048576.')
+        e('   Linux/Android: getrandom(2) syscall, /dev/urandom if the')
+        e('   syscall is unavailable. macOS/BSD: getentropy(2), then')
+        e('   /dev/urandom. Other POSIX: /dev/urandom. Windows:')
+        e('   BCryptGenRandom from bcrypt.dll (loaded at runtime, system-')
+        e('   preferred RNG, no link dependency). WASI: random_get.')
+        e('   Failure is error-as-value ([]/"" + fe()); rand/time/xorshift')
+        e('   are NEVER substituted. hush(true) suppresses (dry-run). */')
+        e('#if defined(__wasi__)')
+        e('__attribute__((import_module("wasi_snapshot_preview1"), import_name("random_get"))) int kshana_wasi_random_get(void *buf, size_t len);')
+        e('#endif')
+        e('static int kshana_csprng_fill(unsigned char *buf, size_t n) {')
+        e('#ifdef _WIN32')
+        e('    typedef long (*kshana_bcrypt_fn)(void *, unsigned char *, unsigned long, unsigned long);')
+        e('    static kshana_bcrypt_fn fn = NULL;')
+        e('    static int tried = 0;')
+        e('    if (!tried) {')
+        e('        tried = 1;')
+        e('        HMODULE h = LoadLibraryA("bcrypt.dll");')
+        e('        if (h) fn = (kshana_bcrypt_fn)(void *)GetProcAddress(h, "BCryptGenRandom");')
+        e('    }')
+        e('    if (!fn) return 0;')
+        e('    return fn(NULL, buf, (unsigned long)n, 2) == 0;')
+        e('#elif defined(__wasi__)')
+        e('    return kshana_wasi_random_get(buf, n) == 0;')
+        e('#else')
+        e('    size_t done = 0;')
+        e('#if defined(__linux__) || defined(__ANDROID__)')
+        e('    while (done < n) {')
+        e('        long r = syscall(SYS_getrandom, buf + done, n - done, 0);')
+        e('        if (r > 0) { done += (size_t)r; continue; }')
+        e('        if (r < 0 && errno == EINTR) continue;')
+        e('        break;')
+        e('    }')
+        e('    if (done == n) return 1;')
+        e('    done = 0;')
+        e('#elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)')
+        e('    while (done < n) {')
+        e('        size_t chunk = n - done;')
+        e('        if (chunk > 256) chunk = 256;')
+        e('        if (getentropy(buf + done, chunk) != 0) break;')
+        e('        done += chunk;')
+        e('    }')
+        e('    if (done == n) return 1;')
+        e('    done = 0;')
+        e('#endif')
+        e('    {')
+        e('        int fd = open("/dev/urandom", O_RDONLY')
+        e('#ifdef O_CLOEXEC')
+        e('            | O_CLOEXEC')
+        e('#endif')
+        e('        );')
+        e('        if (fd < 0) return 0;')
+        e('        while (done < n) {')
+        e('            ssize_t r = read(fd, buf + done, n - done);')
+        e('            if (r > 0) { done += (size_t)r; continue; }')
+        e('            if (r < 0 && errno == EINTR) continue;')
+        e('            close(fd);')
+        e('            return 0;')
+        e('        }')
+        e('        close(fd);')
+        e('        return 1;')
+        e('    }')
+        e('#endif')
+        e('}')
+        e('static unsigned char *kshana_csprng_bytes(long long n) {')
+        e('    if (kshana_hush_flag) {')
+        e('        kshana_rt_file_err = "hush: csprng suppressed (dry-run)";')
+        e('        return NULL;')
+        e('    }')
+        e('    if (n < 1 || n > 1048576) {')
+        e('        kshana_rt_file_err = "csprng: n must be 1..1048576";')
+        e('        return NULL;')
+        e('    }')
+        e('    unsigned char *buf = (unsigned char *)kshana_alloc_raw((size_t)n);')
+        e('    if (!kshana_csprng_fill(buf, (size_t)n)) {')
+        e('        memset(buf, 0, (size_t)n);')
+        e('        kshana_rt_file_err = "csprng: OS secure random source unavailable";')
+        e('        return NULL;')
+        e('    }')
+        e('    kshana_rt_file_err = "";')
+        e('    return buf;')
+        e('}')
+        e('static kshana_arr_i *kshana_csprng(long long n) {')
+        e('    kshana_arr_i *out = kshana_arr_i_new();')
+        e('    unsigned char *b = kshana_csprng_bytes(n);')
+        e('    if (!b) return out;')
+        e('    for (long long k = 0; k < n; k++) kshana_push_i(out, (long long)b[k]);')
+        e('    return out;')
+        e('}')
+        e('static const char *kshana_csprnghex(long long n) {')
+        e('    unsigned char *b = kshana_csprng_bytes(n);')
+        e('    if (!b) return "";')
+        e('    static const char *hd = "0123456789abcdef";')
+        e('    char *r = (char *)kshana_alloc_raw((size_t)n * 2 + 1);')
+        e('    for (long long k = 0; k < n; k++) {')
+        e('        r[2 * k] = hd[b[k] >> 4];')
+        e('        r[2 * k + 1] = hd[b[k] & 15];')
+        e('    }')
+        e('    r[2 * n] = 0;')
+        e('    return r;')
+        e('}')
+        e('static const char *kshana_csprngb64(long long n) {')
+        e('    unsigned char *b = kshana_csprng_bytes(n);')
+        e('    if (!b) return "";')
+        e('    static const char *bd = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";')
+        e('    size_t olen = ((size_t)n + 2) / 3 * 4;')
+        e('    char *r = (char *)kshana_alloc_raw(olen + 1);')
+        e('    size_t o = 0;')
+        e('    for (long long k = 0; k < n; k += 3) {')
+        e('        unsigned int v = (unsigned int)b[k] << 16;')
+        e('        int rem = (int)(n - k);')
+        e('        if (rem > 1) v |= (unsigned int)b[k + 1] << 8;')
+        e('        if (rem > 2) v |= (unsigned int)b[k + 2];')
+        e('        r[o++] = bd[(v >> 18) & 63];')
+        e('        r[o++] = bd[(v >> 12) & 63];')
+        e('        r[o++] = rem > 1 ? bd[(v >> 6) & 63] : 61;')
+        e('        r[o++] = rem > 2 ? bd[v & 63] : 61;')
+        e('    }')
+        e('    r[o] = 0;')
+        e('    return r;')
         e('}')
         e('/* ---- Regex: POSIX ERE via regcomp, own engine on Windows (v7.7) ---- */')
         e('#if !defined(_WIN32) && !defined(__wasi__) && !defined(KSHANA_OWN_REGEX)')
@@ -7309,6 +7527,11 @@ class CodeGen:
         e('        if (zs.avail_out != 0) break;')
         e('        {')
         e('            size_t used = zs.total_out;')
+        e('            if (cap > (size_t)134217728) {')
+        e('                ks_inflateEnd(&zs);')
+        e('                kshana_rt_file_err = "inflate output too large (256 MiB cap)";')
+        e('                return empty;')
+        e('            }')
         e('            size_t ncap = cap * 2;')
         e('            unsigned char *nout = (unsigned char *)kshana_alloc_raw(ncap);')
         e('            memcpy(nout, out, used);')
@@ -7943,27 +8166,37 @@ class CodeGen:
         e('   and tracked in a table; growth frees the old buffer. */')
         e('/* strb table defined with the owned-buffer registry (v8.3) */')
         e('static const char *kshana_str_append(const char *a, const char *b) {')
+        e('    kshana_slen_invalidate(a);')
         e('    size_t bl = strlen(b);')
         e('    pthread_mutex_lock(&kshana_strb_mu);')
-        e('    for (int k = 0; k < 1024; k++) {')
-        e('        if (kshana_strb_table[k].buf && kshana_strb_table[k].buf == a) {')
-        e('            kshana_strb *s = &kshana_strb_table[k];')
-        e('            if (s->len + bl + 1 > s->cap) {')
-        e('                size_t ncap = s->cap ? s->cap : 64;')
-        e('                while (ncap < s->len + bl + 1) ncap *= 2;')
-        e('                char *nb = (char *)malloc(ncap);')
-        e('                if (!nb) { pthread_mutex_unlock(&kshana_strb_mu); kshana_oom(); }')
-        e('                memcpy(nb, s->buf, s->len + 1);')
-        e('                kshana_owned_register(s->buf, nb, ncap);')
-        e('                free(s->buf);')
-        e('                s->buf = nb; s->cap = ncap;')
+        e('    int slot = kshana_strb_find(a);')
+        e('    if (slot >= 0) {')
+        e('        kshana_strb *s = &kshana_strb_table[slot];')
+        e('        if (s->len + bl + 1 > s->cap) {')
+        e('            size_t ncap = s->cap ? s->cap : 64;')
+        e('            while (ncap < s->len + bl + 1) ncap *= 2;')
+        e('            char *nb = (char *)malloc(ncap);')
+        e('            if (!nb) { pthread_mutex_unlock(&kshana_strb_mu); kshana_oom(); }')
+        e('            memcpy(nb, s->buf, s->len + 1);')
+        e('            kshana_owned_register(s->buf, nb, ncap);')
+        e('            free(s->buf);')
+        e('            size_t len = s->len;')
+        e('            s->buf = kshana_strb_tomb; s->len = 0; s->cap = 0;')
+        e('            kshana_strb_live--; kshana_strb_tombs++;')
+        e('            kshana_strb_insert(nb, len, ncap);')
+        e('            slot = kshana_strb_find(nb);')
+        e('            s = slot >= 0 ? &kshana_strb_table[slot] : NULL;')
+        e('            if (!s) {')
+        e('                memcpy(nb + len, b, bl + 1);')
+        e('                pthread_mutex_unlock(&kshana_strb_mu);')
+        e('                return nb;')
         e('            }')
-        e('            memcpy(s->buf + s->len, b, bl + 1);')
-        e('            s->len += bl;')
-        e('            const char *r = s->buf;')
-        e('            pthread_mutex_unlock(&kshana_strb_mu);')
-        e('            return r;')
         e('        }')
+        e('        memcpy(s->buf + s->len, b, bl + 1);')
+        e('        s->len += bl;')
+        e('        const char *r = s->buf;')
+        e('        pthread_mutex_unlock(&kshana_strb_mu);')
+        e('        return r;')
         e('    }')
         e('    size_t al = strlen(a);')
         e('    size_t cap = 64;')
@@ -7973,16 +8206,19 @@ class CodeGen:
         e('    memcpy(buf, a, al);')
         e('    memcpy(buf + al, b, bl + 1);')
         e('    kshana_owned_register(NULL, buf, cap);')
-        e('    for (int k = 0; k < 1024; k++) {')
-        e('        if (!kshana_strb_table[k].buf) {')
-        e('            kshana_strb_table[k].buf = buf;')
-        e('            kshana_strb_table[k].len = al + bl;')
-        e('            kshana_strb_table[k].cap = cap;')
-        e('            break;')
-        e('        }')
-        e('    }')
+        e('    kshana_strb_insert(buf, al + bl, cap);')
         e('    pthread_mutex_unlock(&kshana_strb_mu);')
         e('    return buf;')
+        e('}')
+        e('/* v8.51: seal a builder buffer on return: drop its table entry so')
+        e('   the caller treats it as foreign and copies on first append --')
+        e('   the returned string can never be mutated through an alias, and')
+        e('   the table slot is freed for the next accumulator. */')
+        e('static void kshana_str_seal(const char *a) {')
+        e('    if (!a) return;')
+        e('    pthread_mutex_lock(&kshana_strb_mu);')
+        e('    kshana_strb_remove(a);')
+        e('    pthread_mutex_unlock(&kshana_strb_mu);')
         e('}')
         e('static long long kshana_add_chk(long long a, long long b, int line) {')
         e('    long long r;')
@@ -8219,6 +8455,15 @@ class CodeGen:
         self.emit("#endif")
         self.emit("#include <pthread.h>")
         self.emit("#include <signal.h>")
+        self.emit("#if !defined(_WIN32)")
+        self.emit("#include <fcntl.h>")
+        self.emit("#endif")
+        self.emit("#if defined(__linux__) || defined(__ANDROID__)")
+        self.emit("#include <sys/syscall.h>")
+        self.emit("#endif")
+        self.emit("#if defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)")
+        self.emit("#include <sys/random.h>")
+        self.emit("#endif")
         self.emit("/* WASI (v7.8): browser/playground build. No subprocesses, sockets,")
         self.emit("   signals or dlopen in WASI preview1; those builtins degrade to")
         self.emit("   error-as-value. setjmp/longjmp has no zig-musl runtime, so")
@@ -8893,9 +9138,12 @@ class CodeGen:
 
     def _owned_string_vars(self):
         """String vars whose += may use the capacity-doubling builder:
-        the var must never alias (no copy in/out, no return, no store
-        into containers, no non-read-only call argument, not a param,
-        not a loop var, not global-referenced from another function)."""
+        the var must never alias (no copy in/out, no store into
+        containers, no non-read-only call argument, not a param, not a
+        loop var, not global-referenced from another function).
+        Returning it is allowed (v8.51): codegen seals the builder
+        buffer at the return, so the caller copies on first append
+        and can never mutate it through an alias."""
         SAFE = {"len", "ts", "has", "pre", "suf", "up", "lo", "tr",
                 "ord", "ulen", "uat", "ucode", "uslice", "uvalid",
                 "cnt", "idx", "js", "jesc", "sha256", "md5", "b64e",
@@ -8932,9 +9180,6 @@ class CodeGen:
                 if node.op == "=" and isinstance(node.value, Name):
                     sc["unsafe"].add(node.value.id)
                     sc["unsafe"].add(node.name)
-            elif isinstance(node, Return):
-                if isinstance(node.value, Name):
-                    sc["unsafe"].add(node.value.id)
             elif isinstance(node, Call):
                 if node.func not in SAFE:
                     for a in node.args:
@@ -9499,6 +9744,24 @@ class CodeGen:
                 self.emit(f"kshana_ret = "
                           f"{self.gen_typed(stmt.value, self.ret_type)};",
                           indent)
+                # v8.51: seal owned builder buffers named in the return
+                # expression (frame is dead after return; caller copies)
+                seen = set()
+                stack = [stmt.value]
+                while stack:
+                    nd = stack.pop()
+                    if isinstance(nd, Name) and nd.id not in seen:
+                        seen.add(nd.id)
+                        if ((self.cur_fn, nd.id) in self.owned_str
+                                and self.scope.get(nd.id) == "string"):
+                            self.emit(f"kshana_str_seal(ku_{nd.id});", indent)
+                    for v in vars(nd).values() if hasattr(nd, "__dict__") else []:
+                        if isinstance(v, Node):
+                            stack.append(v)
+                        elif isinstance(v, list):
+                            stack.extend(x for x in v if isinstance(x, Node))
+                        elif isinstance(v, tuple):
+                            stack.extend(x for x in v if isinstance(x, Node))
             if self.fn_has_try:
                 self.emit("kshana_try_depth = kshana_try_save;", indent)
             if self.track:
@@ -9634,7 +9897,7 @@ class CodeGen:
             bt = self.an.type_of(expr.operand, self.scope)
             code = self.gen_expr(expr.operand)
             if bt == "string":
-                return f"((long long)strlen({code}))"
+                return f"kshana_slen({code})"
             return f"({code} ? {code}->len : 0)"
         if isinstance(expr, BinOp):
             lt = self.an.type_of(expr.left, self.scope)
@@ -9777,7 +10040,7 @@ class CodeGen:
         if name == "len":
             bt = arg_t[0]
             if bt == "string":
-                return f"((long long)strlen({args[0]}))"
+                return f"kshana_slen({args[0]})"
             return f"({args[0]} ? {args[0]}->len : 0)"
         if name in ("mhas", "mdel", "mkeys"):
             return f"kshana_{name}_{self.arr_code(arg_t[0])}({', '.join(args)})"
@@ -9861,7 +10124,7 @@ class CodeGen:
             path = args[1] if len(args) > 1 else '""'
             return f"kshana_jkeys({args[0]}, {path})"
         if name in ("fr", "fw", "fa", "fx", "up", "lo", "tr", "has",
-                    "pre", "suf", "rep", "js", "jget", "jnum", "jarr", "jesc", "jobj", "hget", "hpost", "hcode", "now", "today", "date", "clock", "rnd", "rndi", "seed", "rxm", "rxf", "rxr", "sh", "shc", "ls", "mkd", "rm", "cp", "mv", "isd", "base", "dir", "ext", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "log", "log10", "exp", "sinh", "cosh", "tanh", "hypot", "sgn", "padl", "padr", "rpt", "rvs", "cap", "ttl", "cnt", "fsz", "fmtm", "apth", "home", "tmpd", "exe", "slp", "hgeth", "hposth", "hhead", "sha256", "md5", "sha1", "b64e", "b64d", "hex", "unhex", "uuid", "thr", "ex", "nproc", "rln", "tty", "out", "rdb", "h2get", "h2post", "h2req", "h2ver", "h2last"):
+                    "pre", "suf", "rep", "js", "jget", "jnum", "jarr", "jesc", "jobj", "hget", "hpost", "hcode", "now", "today", "date", "clock", "rnd", "rndi", "seed", "rxm", "rxf", "rxr", "sh", "shc", "ls", "mkd", "rm", "cp", "mv", "isd", "base", "dir", "ext", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "log", "log10", "exp", "sinh", "cosh", "tanh", "hypot", "sgn", "padl", "padr", "rpt", "rvs", "cap", "ttl", "cnt", "fsz", "fmtm", "apth", "home", "tmpd", "exe", "slp", "hgeth", "hposth", "hhead", "sha256", "md5", "sha1", "b64e", "b64d", "hex", "unhex", "uuid", "thr", "ex", "nproc", "rln", "tty", "out", "rdb", "h2get", "h2post", "h2req", "h2ver", "h2last", "csprng", "csprnghex", "csprngb64"):
             return f"kshana_{name}({', '.join(args)})"
         if name == "clamp":
             suffix = "f" if "float" in arg_t else "i"
@@ -10112,21 +10375,76 @@ def _read_source(path) -> str:
 
 def _pkg_entry(name: str):
     home = os.environ.get("HOME", "")
-    if not home:
+    if not home or not _valid_pkg_name(name):
         return None
-    base = Path(home) / ".kshana" / "packages" / name
+    root = (Path(home) / ".kshana" / "packages").resolve()
+    base = root / name
     for cand in (f"{name}.ksh", "main.ksh", "lib.ksh", "index.ksh"):
-        if (base / cand).is_file():
-            return base / cand
+        f = base / cand
+        # entry symlink must stay inside the package dir (v8.52:
+        # a planted entry symlink used to import code from anywhere)
+        if f.is_file() and f.resolve().parent == base:
+            return f
     return None
 
 
 _PKG_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_PKG_RESERVED = {"con", "prn", "aux", "nul"} | \
+    {f"com{i}" for i in range(1, 10)} | {f"lpt{i}" for i in range(1, 10)}
 
 
 def _valid_pkg_name(name: str) -> bool:
-    return bool(_PKG_NAME_RE.match(name or "")) and ".." not in name
+    if not name or len(name) > 128 or ".." in name:
+        return False
+    if name.split(".")[0].lower() in _PKG_RESERVED:
+        return False
+    return bool(_PKG_NAME_RE.match(name))
 
+
+
+def _stdlib_dirs():
+    """v8.53 first-run audit: &"stdlib/kjson.ksh" used to resolve
+    ONLY relative to the importing file, so a program outside the
+    repo root (or an installed binary with stdlib in
+    share/kshana/stdlib, e.g. Termux) could not import any stdlib
+    module. Relative path still wins; then $KSHANA_STDLIB,
+    exe-relative stdlib/ and ../share/kshana/stdlib,
+    ~/.kshana/stdlib, ~/.local/share/kshana/stdlib, ./stdlib.
+    Same order in self/cli.ksh stdlibdirs()."""
+    out = []
+    env_dir = os.environ.get("KSHANA_STDLIB", "")
+    if env_dir:
+        out.append(Path(env_dir))
+    exe = Path(sys.argv[0]) if sys.argv and sys.argv[0] else Path("kshana")
+    if "/" not in str(exe):
+        found = shutil.which(str(exe))
+        exe = Path(found) if found else Path.cwd() / exe
+    exe_dir = exe.resolve().parent
+    # bootstrap/compiler.py run directly: repo root is two levels up
+    out += [exe_dir / "stdlib",
+            exe_dir.parent / "share" / "kshana" / "stdlib",
+            exe_dir.parent / "stdlib",
+            exe_dir.parent.parent / "stdlib"]
+    home = Path.home()
+    if str(home) and str(home) != ".":
+        out += [home / ".kshana" / "stdlib",
+                home / ".local" / "share" / "kshana" / "stdlib"]
+    out.append(Path.cwd() / "stdlib")
+    seen, uniq = set(), []
+    for d in out:
+        if str(d) not in seen:
+            seen.add(str(d)); uniq.append(d)
+    return uniq
+
+
+def _stdlib_dir():
+    for d in _stdlib_dirs():
+        try:
+            if d.is_dir() and any(d.glob("*.ksh")):
+                return d
+        except OSError:
+            continue
+    return None
 
 def _resolve_import(path: str, base: Path):
     if path.startswith("pkg:"):
@@ -10148,8 +10466,21 @@ def _resolve_import(path: str, base: Path):
         entry = _pkg_entry(name)
         if entry is not None:
             return entry
-        return pkg_root / name / f"{name}.ksh"
-    return (base / path).resolve()
+        cand = pkg_root / name / f"{name}.ksh"
+        if cand.exists() and cand.resolve().parent != pkg_root / name:
+            return pkg_root / "__invalid_pkg_name__"
+        return cand
+    rel = (base / path).resolve()
+    if rel.is_file():
+        return rel
+    if path.startswith("stdlib/"):
+        rest = path[7:]
+        if rest and "\\" not in rest:
+            for d in _stdlib_dirs():
+                target = (d / rest).resolve()
+                if target.is_file() and d.resolve() in target.parents:
+                    return target
+    return rel
 
 
 def _expand_imports(program: Program, filename: str,
@@ -10172,9 +10503,17 @@ def _expand_imports(program: Program, filename: str,
             if target in seen:
                 continue
             if not target.is_file():
-                hint = ("Install it first: kshana install <user/repo>, "
-                        "then &\"pkg:name\"." if stmt.path.startswith("pkg:")
-                        else "Path is relative to the importing .ksh file.")
+                if stmt.path.startswith("pkg:"):
+                    hint = ("Install it first: kshana install <user/repo>, "
+                            "then &\"pkg:name\".")
+                elif stmt.path.startswith("stdlib/"):
+                    hint = ("Stdlib module not found in the search path. "
+                            "Run 'kshana doctor' to see where stdlib was "
+                            "looked for, reinstall with ./install.sh "
+                            "--prefix ~/.local, or set KSHANA_STDLIB to "
+                            "the stdlib directory.")
+                else:
+                    hint = "Path is relative to the importing .ksh file."
                 raise KshanaError(f"import file nahi mili: {stmt.path}",
                                   stmt.line, stmt.col, filename, code="E901",
                                   hint=hint)
@@ -10228,6 +10567,9 @@ _GENERIC_BUILTIN_RET = {
     "h2get": "string", "h2post": "string", "h2req": "string",
     "h2ver": "string", "h2last": "string", "tlsalpn": "string",
     "assert": "bool", "assertm": "bool",
+    "csprng": "ai", "csprnghex": "string", "csprngb64": "string",
+    "csprng": "ai", "csprnghex": "string", "csprngb64": "string",
+    "csprng": "ai", "csprnghex": "string", "csprngb64": "string",
 }
 
 
@@ -11160,16 +11502,25 @@ def default_cc() -> str:
     for cand in ("cc", "gcc", "clang"):
         if shutil.which(cand):
             return cand
-    return "cc"
+    return ""
 
 
 # --- Binary cache + incremental (runtime-object) compilation ---------------
-# Cache key = hash of the generated C (imports are already expanded into it,
-# so any source/module change changes the key) + C compiler + version.
-# Unchanged program -> cached binary is reused, no C compile at all.
-# Changed program -> only the user-code translation unit is recompiled; the
-# ~1000-line runtime is compiled once into a cached object file and relinked.
-# Disable with --no-cache or KSHANA_NO_CACHE=1; move with KSHANA_CACHE_DIR.
+# Cache key = SHA-256 of the generated C (imports are already expanded
+# into it, so any source/module change changes the key) + C compiler
+# name AND --version fingerprint + exact CC flags + mode tags
+# (debug/fast/prof/coverage/check-overflow/release) + OS/arch +
+# version (v8.50 cache audit: previously a dual-polynomial hash over
+# C+cc-name+version+fast only, so a compiler upgrade under the same
+# name, a different arch sharing the cache dir, or a crafted hash
+# collision could serve a stale/wrong binary). Unchanged program ->
+# cached binary is reused, no C compile at all. Changed program ->
+# only the user-code translation unit is recompiled; the ~1000-line
+# runtime is compiled once into a cached object file and relinked.
+# Default dir is per-user ~/.cache/kshana (0700), NOT shared
+# $TMPDIR/kshana-cache, so another local user cannot pre-plant a
+# binary for you to execute (v8.50). Disable with --no-cache or
+# KSHANA_NO_CACHE=1; move with KSHANA_CACHE_DIR.
 RUNTIME_MARKER = "/* kshana:runtime-end */"
 CC_FLAGS = ["-O2", "-fwrapv", "-fno-omit-frame-pointer",
             "-fno-optimize-sibling-calls", "-std=c11",
@@ -11189,20 +11540,36 @@ CC_FLAGS_FAST = ["-O2", "-fwrapv", "-std=c11",
 
 
 def _hashkey(text: str) -> str:
-    """Same algorithm in self/cli.ksh so both compilers share one cache."""
-    h1, h2 = 5381, 52711
-    for line in text.split("\n"):
-        for b in line.encode("utf-8"):
-            h1 = (h1 * 131 + b) % 1000000007
-            h2 = (h2 * 137 + b) % 998244353
-        h1 = (h1 * 131 + 10) % 1000000007
-        h2 = (h2 * 137 + 10) % 998244353
-    return f"{h1}-{h2}-{len(text.encode('utf-8'))}"
+    """SHA-256; self/cli.ksh uses the sha256() builtin, same key."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _cc_fingerprint(cc: str) -> str:
+    """First line of `cc --version`: a compiler upgrade under the
+    same name must not serve binaries built by the old compiler."""
+    try:
+        r = subprocess.run([cc, "--version"], capture_output=True,
+                           text=True, timeout=10)
+        out = (r.stdout or r.stderr or "").strip().split("\n")
+        return out[0].strip() if out else ""
+    except Exception:
+        return ""
+
+
+def _platform_tag() -> str:
+    # Same construction in self/cli.ksh (env on Windows, uname else)
+    if os.environ.get("OS"):
+        return (os.environ["OS"] + "-"
+                + os.environ.get("PROCESSOR_ARCHITECTURE", ""))
+    return platform.system() + "-" + platform.machine()
 
 
 def _cache_dir() -> Path:
     if os.environ.get("KSHANA_CACHE_DIR"):
         return Path(os.environ["KSHANA_CACHE_DIR"])
+    home = Path.home()
+    if str(home) and str(home) != ".":
+        return home / ".cache" / "kshana"
     return Path(tempfile.gettempdir()) / "kshana-cache"
 
 
@@ -11274,6 +11641,14 @@ def build(source_path: Path, output: Optional[Path] = None,
           cov: bool = False, chkof: bool = False,
           release: bool = False) -> Path:
     cc = cc or default_cc()
+    if not cc or (" " not in cc and not shutil.which(cc)
+                  and not Path(cc).is_file()):
+        raise KshanaError(
+            "C compiler nahi mila (cc/gcc/clang) -- kshana compiles via C",
+            code="E900",
+            hint="Install a C compiler (apt install gcc / pkg install "
+                 "clang / xcode-select --install), or set CC / pass "
+                 "--cc <compiler>. Run 'kshana doctor' to verify.")
     flags = CC_FLAGS_FAST if fast else CC_FLAGS
     source = _read_source(source_path)
     c_code = compile_to_c(source, str(source_path), debug=debug, fast=fast,
@@ -11288,13 +11663,19 @@ def build(source_path: Path, output: Optional[Path] = None,
         output.with_suffix(".c").write_text(c_code, encoding="utf-8")
     cache_on = use_cache and not os.environ.get("KSHANA_NO_CACHE")
     cache_bin = None
+    cc_fp = _cc_fingerprint(cc) if cache_on else ""
+    mode_tag = "".join("|" + name for name, on in
+                       (("debug", debug), ("fast", fast),
+                        ("prof", prof), ("cov", cov),
+                        ("chkof", chkof), ("release", release)) if on)
     if cache_on:
         cache_dir = _cache_dir()
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        cache_bin = cache_dir / ("bin-" + _hashkey(c_code + "|" + cc + "|" + VERSION
-                                                   + ("|fast" if fast else ""))
-                                 + (".exe" if os.environ.get("OS") == "Windows_NT" else ""))
-        if cache_bin.is_file():
+        cache_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        cache_bin = cache_dir / ("bin-" + _hashkey(
+            c_code + "|" + cc + "|" + cc_fp + "|" + " ".join(sorted(set(flags)))
+            + "|" + _platform_tag() + "|" + VERSION + mode_tag)
+            + (".exe" if os.environ.get("OS") == "Windows_NT" else ""))
+        if cache_bin.is_file() and cache_bin.stat().st_size > 0:
             shutil.copyfile(cache_bin, output)
             os.chmod(output, 0o755)
             return output
@@ -11304,9 +11685,10 @@ def build(source_path: Path, output: Optional[Path] = None,
         if cache_on and runtime is not None:
             # Incremental: reuse the cached runtime object, compile only
             # the user translation unit, then link.
-            rt_obj = _cache_dir() / ("rt-" + _hashkey(runtime + "|" + cc
-                                                      + ("|fast" if fast else "")) + ".o")
-            if not rt_obj.is_file():
+            rt_obj = _cache_dir() / ("rt-" + _hashkey(
+                runtime + "|" + cc + "|" + cc_fp + "|"
+                + " ".join(sorted(set(flags))) + "|" + _platform_tag()) + ".o")
+            if not rt_obj.is_file() or rt_obj.stat().st_size == 0:
                 rt_c = td / "runtime.c"
                 rt_c.write_text(_runtime_c(runtime), encoding="utf-8")
                 tmp_obj = _cache_dir() / f"rt-tmp-{os.getpid()}.o"
@@ -11580,6 +11962,9 @@ LSP_BUILTIN_DOCS = [
     ('tlsconnecth2', 'tlsconnecth2(host,port):i — TLS connect offering ALPN h2/http1.1, CA+hostname verify'),
     ('tlsconnecth2i', 'tlsconnecth2i(host,port):i — ALPN TLS connect WITHOUT cert verify (explicit insecure, self-signed dev only)'),
     ('tlsalpn', 'tlsalpn(h):s — negotiated ALPN protocol "h2"/"http/1.1", "" if none'),
+    ('csprng', 'csprng(n):ai — n OS secure random bytes 0-255 (getrandom/getentropy//dev/urandom/BCryptGenRandom/WASI random_get), [] + fe() on failure, never weak fallback; n 1..1048576; hush suppresses'),
+    ('csprnghex', 'csprnghex(n):s — n secure random bytes as 2n lowercase hex chars, "" + fe() on failure (see csprng)'),
+    ('csprngb64', 'csprngb64(n):s — n secure random bytes as standard base64 with padding, "" + fe() on failure (see csprng)'),
 ]
 
 # --------------------------------------------------------------------------
@@ -12342,14 +12727,24 @@ def _pkg_dir() -> Path:
 #           "versions":["1.0.0"] or {"1.0.0":{"ref":"v1.0.0"}}}}}
 
 def _semver(text):
-    """'v1.2.3-rc1' -> ((1,2,3), 'rc1') or None."""
+    """'v1.2.3-rc1' -> ((1,2,3), 'rc1') or None. Strict (v8.52):
+    prerelease is dot-separated [0-9A-Za-z-] identifiers, numeric
+    parts <= 9 digits (self compiler ti() parity); a version like
+    1.0.0-../../evil or with spaces is not semver."""
     t = str(text).strip()
     if t[:1] in ("v", "V"):
         t = t[1:]
-    core, _, pre = t.partition("-")
+    core, dash, pre = t.partition("-")
     parts = core.split(".")
-    if not 1 <= len(parts) <= 3 or not all(x.isdigit() for x in parts):
+    if not 1 <= len(parts) <= 3 or not all(
+            x.isdigit() and len(x) <= 9 for x in parts):
         return None
+    if dash:
+        if not pre or len(pre) > 128 or not all(
+                seg and all(c.isalnum() and c.isascii() or c == "-"
+                            for c in seg)
+                for seg in pre.split(".")):
+            return None
     nums = [int(x) for x in parts] + [0] * (3 - len(parts))
     return (tuple(nums), pre, len(parts))
 
@@ -12457,6 +12852,24 @@ def _pkg_manifest_of(dest):
     return _read_json_file(Path(dest) / "kshana.json") or {}
 
 
+_INDEX_REMOTE = False      # index came from http(s)/git, not a local file
+_INDEX_MAX = 4 * 1024 * 1024
+
+
+def _plaintext_warn(url):
+    """http:// / git:// package or index source = MITM can swap the
+    code being installed. Warn loudly (localhost exempt); https/ssh
+    stay silent. Rejecting would break intranet registries."""
+    low = str(url).lower()
+    if low.startswith(("http://", "git://")):
+        host = low.split("://", 1)[1].split("/")[0].split("@")[-1]
+        host = host.split(":")[0].strip("[]")
+        if host not in ("localhost", "127.0.0.1", "::1"):
+            print(f"warning: plaintext source {url} -- network "
+                  f"attacker can substitute package code; "
+                  f"https/ssh use karo", file=sys.stderr)
+
+
 def _registry_cache_dir(url):
     import hashlib
     key = hashlib.sha256(url.encode()).hexdigest()[:16]
@@ -12468,16 +12881,25 @@ def _fetch_index(spec):
     local file, an http(s) URL to index.json, or a git URL / local git
     repo containing index.json at its root (cloned/pulled into
     ~/.kshana/registry/<hash>). Returns packages dict or None."""
+    global _INDEX_REMOTE
     if not spec:
         return None
     spec = str(spec)
     if spec.startswith(("http://", "https://")) and \
             not spec.endswith(".git"):
+        _plaintext_warn(spec)
         try:
             import urllib.request
             with urllib.request.urlopen(spec, timeout=15) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
+                _plaintext_warn(resp.geturl())   # https->http redirect
+                raw = resp.read(_INDEX_MAX + 1)
+            if len(raw) > _INDEX_MAX:
+                print("warning: registry index 4MiB se bada hai, "
+                      "ignore kiya", file=sys.stderr)
+                return None
+            data = json.loads(raw.decode("utf-8"))
             if isinstance(data, dict):
+                _INDEX_REMOTE = True
                 return data.get("packages", data)
         except Exception:
             return None
@@ -12485,8 +12907,20 @@ def _fetch_index(spec):
     if spec.endswith(".git") or spec.startswith("git@"):
         if not _valid_git_url(spec):
             return None
+        _plaintext_warn(spec)
         cache = _registry_cache_dir(spec)
+        # cache poisoning guard: planted symlink / foreign repo in
+        # the cache slot must not be pulled or read as this registry
+        if cache.is_symlink():
+            return None
         if (cache / ".git").exists():
+            origin = subprocess.run(
+                ["git", "-C", str(cache), "remote", "get-url", "origin"],
+                capture_output=True, text=True).stdout.strip()
+            if origin != spec:
+                print("warning: registry cache origin match nahi "
+                      "karta, ignore kiya", file=sys.stderr)
+                return None
             subprocess.run(["git", "-C", str(cache), "pull", "-q",
                             "--ff-only"], capture_output=True, text=True)
         else:
@@ -12498,6 +12932,7 @@ def _fetch_index(spec):
                 return None
         data = _read_json_file(cache / "index.json")
         if isinstance(data, dict):
+            _INDEX_REMOTE = True
             return data.get("packages", data)
         return None
     data = _read_json_file(Path(spec).expanduser())
@@ -12511,6 +12946,8 @@ def _fetch_index(spec):
 
 
 def _load_index(index_path=None):
+    global _INDEX_REMOTE
+    _INDEX_REMOTE = False
     cands = [index_path, os.environ.get("KSHANA_INDEX"),
              os.environ.get("KSHANA_REGISTRY"),
              str(Path.cwd() / "kshana-index.json"),
@@ -12530,7 +12967,11 @@ def _valid_git_url(url: str) -> bool:
     # non-allowlisted schemes. Local paths and scp-style git@host:path ok.
     if not url or url.startswith("-"):
         return False
+    if any(ord(c) <= 32 or ord(c) == 127 for c in url):
+        return False        # whitespace/control: no smuggled options
     low = url.lower()
+    if "::" in url.split("://")[0]:
+        return False        # ext::/fd::/any command transport
     if low.startswith(("ext::", "fd::")):
         return False
     if "://" in url:
@@ -12589,6 +13030,39 @@ def _resolve_version(source, url, constraint, index_entry):
     return best, tags[best], ""
 
 
+def _remove_dest(dest):
+    """Remove a package dir without following a planted symlink."""
+    dest = Path(dest)
+    if dest.is_symlink() or dest.is_file():
+        dest.unlink()
+    elif dest.is_dir():
+        shutil.rmtree(dest)
+
+
+def _escaping_symlink(dest):
+    """First symlink inside dest resolving outside dest, or None.
+    A package must not smuggle links to ~/.ssh etc into the
+    packages tree (meta write / later imports would follow them)."""
+    dest = Path(dest)
+    real = dest.resolve()
+    for dirpath, dirnames, filenames in os.walk(dest):
+        for entry in dirnames + filenames:
+            p = Path(dirpath) / entry
+            if p.is_symlink():
+                target = p.resolve()
+                if target != real and real not in target.parents:
+                    return p
+    return None
+
+
+def _valid_entry_path(entry):
+    """Manifest entry: relative .ksh path inside the package."""
+    return bool(entry) and not entry.startswith(("/", "\\")) \
+        and "\\" not in entry \
+        and ".." not in entry.split("/") \
+        and all(ord(c) > 32 for c in entry)
+
+
 def _install_one(name, source, constraint, branch, index_entry,
                  force=False, locked=None):
     """Install a single package (no deps). Returns (info, error)."""
@@ -12618,6 +13092,8 @@ def _install_one(name, source, constraint, branch, index_entry,
                       "local directory, ya registry index ka naam")
     if url and not _valid_git_url(url):
         return None, f"unsafe git url: {url}"
+    if url:
+        _plaintext_warn(url)
     version, ref = "", branch
     if locked:
         version, ref = locked.get("version", ""), locked.get("ref", "")
@@ -12641,7 +13117,7 @@ def _install_one(name, source, constraint, branch, index_entry,
             return None, (f"'{name}' already installed at {dest} "
                           f"(use --force to reinstall)")
         if not satisfied or force:
-            shutil.rmtree(dest)
+            _remove_dest(dest)
         else:
             return {"name": name, "source": source, "version": cur,
                     "ref": meta.get("ref", ref),
@@ -12649,7 +13125,10 @@ def _install_one(name, source, constraint, branch, index_entry,
                     "constraint": constraint, "already": True}, ""
     dest.parent.mkdir(parents=True, exist_ok=True)
     if is_local:
-        shutil.copytree(local, dest,
+        # symlinks=True: preserve links so the escape scan below can
+        # reject them; default copytree silently copied the TARGET
+        # content (e.g. a link to a secret file) into the package.
+        shutil.copytree(local, dest, symlinks=True,
                         ignore=shutil.ignore_patterns(".git", "__pycache__"))
     else:
         if ref and not _valid_ref(ref):
@@ -12661,17 +13140,17 @@ def _install_one(name, source, constraint, branch, index_entry,
         result = subprocess.run(cmd, capture_output=True, text=True)
         if result.returncode != 0 and ref.startswith("v"):
             # index guessed a v-prefixed tag; try the bare version tag
-            shutil.rmtree(dest, ignore_errors=True)
+            _remove_dest(dest)
             cmd[cmd.index(ref)] = ref[1:]
             result = subprocess.run(cmd, capture_output=True, text=True)
             if result.returncode == 0:
                 ref = ref[1:]
         if result.returncode != 0:
-            shutil.rmtree(dest, ignore_errors=True)
+            _remove_dest(dest)
             return None, f"git clone fail hua:\n{result.stderr.strip()}"
         if locked and locked.get("commit") and \
                 not re.fullmatch(r"[0-9a-fA-F]{7,64}", locked["commit"]):
-            shutil.rmtree(dest, ignore_errors=True)
+            _remove_dest(dest)
             return None, "locked commit hex nahi hai"
         if locked and locked.get("commit"):
             head = subprocess.run(["git", "-C", str(dest), "rev-parse", "HEAD"],
@@ -12686,16 +13165,34 @@ def _install_one(name, source, constraint, branch, index_entry,
                 if co.returncode != 0:
                     return None, (f"locked commit {locked['commit']} "
                                   f"checkout fail hua")
+    bad_link = _escaping_symlink(dest)
+    if bad_link is not None:
+        _remove_dest(dest)
+        return None, (f"'{name}' mein package ke bahar jaane wala "
+                      f"symlink hai ({bad_link.name}); install roka")
     manifest = _pkg_manifest_of(dest)
+    mname = str(manifest.get("name", ""))
+    if mname and mname != name:
+        _remove_dest(dest)
+        return None, (f"manifest name '{mname}' requested '{name}' "
+                      f"se match nahi karta; install roka")
+    mver = str(manifest.get("version", ""))
+    if mver and _semver(mver) is None:
+        _remove_dest(dest)
+        return None, f"'{name}' manifest version semver nahi hai: {mver!r}"
+    mentry = str(manifest.get("entry", ""))
+    if mentry and not _valid_entry_path(mentry):
+        _remove_dest(dest)
+        return None, f"'{name}' manifest entry path unsafe hai: {mentry!r}"
     if not version:
-        version = str(manifest.get("version", ""))
+        version = mver
     if constraint and not branch:
         if not version:
-            shutil.rmtree(dest, ignore_errors=True)
+            _remove_dest(dest)
             return None, (f"'{name}' ke kshana.json mein version nahi hai; "
                           f"constraint '{constraint}' verify nahi ho sakta")
         if not _constraint_ok(constraint, version):
-            shutil.rmtree(dest, ignore_errors=True)
+            _remove_dest(dest)
             return None, (f"'{name}' version {version} constraint "
                           f"'{constraint}' satisfy nahi karta")
     commit = ""
@@ -12704,7 +13201,10 @@ def _install_one(name, source, constraint, branch, index_entry,
                                 capture_output=True, text=True).stdout.strip()
     info = {"name": name, "source": source, "version": version,
             "ref": ref, "commit": commit, "constraint": constraint}
-    (dest / ".kshana-meta.json").write_text(
+    meta_path = dest / ".kshana-meta.json"
+    if meta_path.is_symlink():
+        meta_path.unlink()   # never write through a planted link
+    meta_path.write_text(
         json.dumps(info, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return info, ""
 
@@ -12736,9 +13236,19 @@ def _install_with_deps(specs, index, force=False, locked_map=None):
                                    f"hai (kshana-index.json / --index / "
                                    f"$KSHANA_INDEX dekho)")
             name = source
-            source = index_entry.get("source", "")
+            if not isinstance(index_entry, dict):
+                return installed, f"index entry '{name}' object nahi hai"
+            source = str(index_entry.get("source", ""))
             if not source:
                 return installed, f"index entry '{name}' mein source nahi hai"
+            if _INDEX_REMOTE and "://" not in source \
+                    and not source.startswith("git@") \
+                    and (source.count("/") != 1
+                         or Path(source).expanduser().is_dir()):
+                # a remote index must not point at a local path:
+                # that copies arbitrary local dirs into packages
+                return installed, (f"remote registry index ka source "
+                                   f"local path nahi ho sakta: {source!r}")
         if not name:
             name = _pkg_name_of(source)
         if not _valid_pkg_name(name):
@@ -12777,6 +13287,10 @@ def _install_with_deps(specs, index, force=False, locked_map=None):
         deps = _pkg_manifest_of(_pkg_dir() / name).get("dependencies", {})
         if isinstance(deps, dict):
             for dep_name, dep_spec in deps.items():
+                if not _valid_pkg_name(str(dep_name)) \
+                        or not isinstance(dep_spec, str):
+                    return installed, (f"'{name}' ki dependency "
+                                       f"invalid hai: {dep_name!r}")
                 if dep_name not in installed or \
                         not _constraint_ok(
                             ",".join(constraints.get(dep_name, []) +
@@ -12790,6 +13304,10 @@ def _write_lock(installed):
     lock_path = Path.cwd() / "kshana.lock"
     old = _read_json_file(lock_path) or {}
     packages = old.get("packages", {}) if isinstance(old, dict) else {}
+    if not isinstance(packages, dict):
+        packages = {}
+    packages = {k: v for k, v in packages.items()
+                if _valid_pkg_name(str(k)) and isinstance(v, dict)}
     for name, info in installed.items():
         packages[name] = {k: info.get(k, "") for k in
                           ("source", "version", "ref", "commit", "constraint")}
@@ -12809,6 +13327,22 @@ def pkg_install(spec=None, force=False, index_path=None, locked=False,
             print("error: kshana.lock nahi mila (--locked ke liye chahiye)",
                   file=sys.stderr)
             return 1
+        if not isinstance(lock["packages"], dict):
+            print("error: kshana.lock packages object nahi hai",
+                  file=sys.stderr)
+            return 1
+        for lname, info in lock["packages"].items():
+            if not _valid_pkg_name(str(lname)) \
+                    or not isinstance(info, dict) \
+                    or not isinstance(info.get("source", ""), str) \
+                    or (info.get("ref") and not _valid_ref(str(info["ref"]))) \
+                    or (info.get("commit") and not re.fullmatch(
+                        r"[0-9a-fA-F]{7,64}", str(info["commit"]))) \
+                    or (info.get("version")
+                        and _semver(str(info["version"])) is None):
+                print(f"error: kshana.lock entry invalid hai: {lname!r}",
+                      file=sys.stderr)
+                return 1
         specs = {name: info.get("source", name)
                  for name, info in lock["packages"].items()}
         _installed, err = _install_with_deps(specs, index, force=force,
@@ -12825,8 +13359,13 @@ def pkg_install(spec=None, force=False, index_path=None, locked=False,
                   "(ya spec do: kshana install user/repo[@^1.2.0])",
                   file=sys.stderr)
             return 1
+        if not isinstance(deps, dict) or not all(
+                isinstance(v, str) for v in deps.values()):
+            print("error: kshana.json dependencies invalid hain",
+                  file=sys.stderr)
+            return 1
         installed, err = _install_with_deps(
-            {k: str(v) for k, v in deps.items()}, index, force=force)
+            dict(deps), index, force=force)
         if err:
             print(f"error: {err}", file=sys.stderr)
             return 1
@@ -12929,10 +13468,10 @@ def pkg_remove(name: str) -> int:
         print(f"error: bad package name {name!r}", file=sys.stderr)
         return 1
     dest = _pkg_dir() / name
-    if not dest.is_dir():
+    if not dest.is_dir() and not dest.is_symlink():
         print(f"error: '{name}' installed nahi hai", file=sys.stderr)
         return 1
-    shutil.rmtree(dest)
+    _remove_dest(dest)
     manifest_path = Path.cwd() / "kshana.json"
     manifest = _read_json_file(manifest_path)
     if manifest and name in manifest.get("dependencies", {}):
@@ -12977,6 +13516,10 @@ def pkg_publish(registry=None, dry_run=False, source=None, push=False):
               file=sys.stderr)
         return 1
     entry = manifest.get("entry") or ""
+    if entry and not _valid_entry_path(str(entry)):
+        print(f"error: kshana.json entry path unsafe hai: {entry!r}",
+              file=sys.stderr)
+        return 1
     cands = [entry] if entry else [f"{name}.ksh", "main.ksh", "lib.ksh",
                                    "index.ksh"]
     if not any((Path.cwd() / c).is_file() for c in cands if c):
@@ -12992,6 +13535,7 @@ def pkg_publish(registry=None, dry_run=False, source=None, push=False):
     if not _valid_git_url(source):
         print(f"error: unsafe git url: {source}", file=sys.stderr)
         return 1
+    _plaintext_warn(source)
     commit = _git_out(["rev-parse", "HEAD"])
     ref = "v" + version
     entry_json = {"source": source,
@@ -13011,6 +13555,7 @@ def pkg_publish(registry=None, dry_run=False, source=None, push=False):
         if not _valid_git_url(registry):
             print(f"error: unsafe git url: {registry}", file=sys.stderr)
             return 1
+        _plaintext_warn(registry)
         tmp = tempfile.mkdtemp(prefix="kshana-registry-")
         r = subprocess.run(["git", "clone", "-q", "--", registry,
                             tmp + "/reg"], capture_output=True, text=True)
@@ -13025,6 +13570,12 @@ def pkg_publish(registry=None, dry_run=False, source=None, push=False):
         reg_dir.mkdir(parents=True, exist_ok=True)
     try:
         index_path = reg_dir / "index.json"
+        if index_path.is_symlink():
+            # writing through a planted index.json symlink would
+            # overwrite an arbitrary file with registry JSON
+            print("error: registry index.json symlink hai; publish roka",
+                  file=sys.stderr)
+            return 1
         index = _read_json_file(index_path) or {"version": 1,
                                                 "packages": {}}
         packages = index.setdefault("packages", {})
@@ -13242,6 +13793,171 @@ def run_tests(path: str, json_out: bool = False) -> int:
     return 0 if failed == 0 and passed > 0 else 1
 
 
+
+# --- first-run CLI (v8.53): doctor / help topics / did-you-mean ---
+_COMMANDS = [
+    ("run", "compile + run a .ksh file"),
+    ("build", "compile to a native binary (-o name)"),
+    ("check", "static verifier (syntax/type/canonical)"),
+    ("fmt", "rewrite to canonical symbol form (-w in place)"),
+    ("migrate", "migrate legacy syntax to canonical (--check/--write)"),
+    ("repl", "interactive REPL (:q quit)"),
+    ("debug", "interactive debugger (b/c/s/n/p/bt)"),
+    ("test", "run *_test.ksh tests"),
+    ("prof", "profile per-function calls+ms"),
+    ("emit-c", "print generated C"),
+    ("lsp", "language server (stdio JSON-RPC)"),
+    ("install", "install a package (user/repo@^1.2.0, or manifest deps)"),
+    ("update", "re-resolve installed packages"),
+    ("list", "list installed packages"),
+    ("remove", "remove an installed package"),
+    ("publish", "publish to a registry (docs/REGISTRY.md)"),
+    ("graph", "dependency graph (--dot/--json)"),
+    ("doctor", "check this installation (cc/curl/git/cache/stdlib)"),
+    ("version", "print version"),
+    ("help", "this help (help <command> for one command)"),
+]
+_HELP_EXTRA = {
+    "run": ["  usage: kshana run file.ksh [-- program-args...]",
+            "  options: --json --fast --debug --break <line|fn> "
+            "--no-cache --cc <cc>"],
+    "build": ["  usage: kshana build file.ksh [-o name] [--keep-c] [--json]"],
+    "check": ["  usage: kshana check [--canonical] [--strict] "
+              "[--json-errors] file.ksh"],
+    "install": ["  usage: kshana install [user/repo[@^1.2.0]] "
+                "[--index <registry>] [--locked] [--save]",
+                "  no spec: install kshana.json manifest deps and "
+                "write kshana.lock"],
+    "doctor": ["  usage: kshana doctor [--json]",
+               "  checks version, C compiler, curl, git, cache dir, "
+               "packages, stdlib search path"],
+    "test": ["  usage: kshana test [file|dir] [--json]"],
+}
+
+
+def _cmd_suggest(cmd: str) -> str:
+    names = [n for n, _ in _COMMANDS]
+    close = difflib.get_close_matches(cmd, names, n=1, cutoff=0.5)
+    if close:
+        return close[0]
+    for n in names:
+        if n.startswith(cmd) or cmd.startswith(n):
+            return n
+    return ""
+
+
+def print_help(topic: str = "") -> int:
+    if topic:
+        descs = dict(_COMMANDS)
+        if topic not in descs:
+            print(f"unknown command: {topic}", file=sys.stderr)
+            sug = _cmd_suggest(topic)
+            if sug:
+                print(f"  did you mean 'kshana {sug}'?", file=sys.stderr)
+            print("  run 'kshana --help' for all commands",
+                  file=sys.stderr)
+            return 2
+        print(f"kshana {topic} -- {descs[topic]}")
+        for line in _HELP_EXTRA.get(
+                topic, [f"  usage: kshana {topic} [file.ksh] [options]"
+                        "  (see docs/CHEATSHEET.md)"]):
+            print(line)
+        return 0
+    print(f"KSHANA {VERSION} -- a programming language designed "
+          "exclusively for AI coding agents")
+    print("usage: kshana <command> [file.ksh] [options] "
+          "[-- program-args...]")
+    print()
+    print("commands:")
+    for name, desc in _COMMANDS:
+        print(f"  {name:<9}{desc}")
+    print()
+    print("global options: --json-errors --canonical --strict "
+          "--strict-canonical --debug --fast --prof --coverage "
+          "--check-overflow --release --break <line|fn> --version")
+    print()
+    print("first run:")
+    print("  echo '!\"hello\",40+2' > hello.ksh")
+    print("  kshana run hello.ksh        # hello 42")
+    print("  kshana doctor               # is this installation healthy?")
+    print("  kshana check --canonical --json-errors hello.ksh")
+    return 0
+
+
+def run_doctor(json_out: bool = False) -> int:
+    cc = default_cc()
+    cc_path = shutil.which(cc) if cc and " " not in cc else None
+    if cc and Path(cc).is_file():
+        cc_path = cc
+    cc_ver = _cc_fingerprint(cc) if cc_path else ""
+    curl_path = shutil.which("curl") or ""
+    git_path = shutil.which("git") or ""
+    cache = _cache_dir()
+    cache_ok = any(os.access(d, os.W_OK)
+                   for d in [cache, *cache.parents] if d.is_dir())
+    sdir = _stdlib_dir()
+    scount = len(list(sdir.glob("*.ksh"))) if sdir else 0
+    pkg_dir = _pkg_dir()
+    pcount = (sum(1 for d in pkg_dir.iterdir() if d.is_dir())
+              if pkg_dir.is_dir() else 0)
+    exe = Path(sys.argv[0]).resolve() if sys.argv and sys.argv[0] \
+        else Path("kshana")
+    ok = bool(cc_path) and cache_ok
+    warnings = []
+    if not curl_path:
+        warnings.append("curl not found: hget/hpost/h2* HTTP builtins "
+                        "will fail (install curl)")
+    if not git_path:
+        warnings.append("git not found: kshana install/publish of git "
+                        "packages will fail (install git)")
+    if not sdir:
+        warnings.append("stdlib not found: &\"stdlib/...\" imports will "
+                        "fail (reinstall with ./install.sh --prefix "
+                        "~/.local or set KSHANA_STDLIB)")
+    if json_out:
+        print(json.dumps({
+            "ok": ok, "version": VERSION, "exe": str(exe),
+            "platform": _platform_tag(),
+            "cc": {"name": cc, "path": cc_path or "",
+                   "version": cc_ver, "ok": bool(cc_path)},
+            "curl": curl_path, "git": git_path,
+            "cache_dir": str(cache), "cache_ok": cache_ok,
+            "packages_dir": str(pkg_dir), "packages": pcount,
+            "stdlib_dir": str(sdir) if sdir else "",
+            "stdlib_modules": scount,
+            "home": str(Path.home()),
+            "tmp_dir": tempfile.gettempdir(),
+            "warnings": warnings}))
+        return 0 if ok else 1
+    print(f"kshana {VERSION} ({_platform_tag()})")
+    print(f"  exe:      {exe}")
+    if cc_path:
+        print(f"  ok   cc:  {cc_path} ({cc_ver})")
+    else:
+        print("  FAIL cc:  no C compiler found (cc/gcc/clang) -- "
+              "install one, e.g. apt install gcc / pkg install clang "
+              "/ xcode-select --install; kshana compiles via C")
+    print(f"  ok   curl: {curl_path}" if curl_path else
+          "  warn curl: not found (hget/hpost/h2* need it)")
+    print(f"  ok   git:  {git_path}" if git_path else
+          "  warn git:  not found (package install/publish need it)")
+    print(f"  ok   cache: {cache}" if cache_ok else
+          f"  FAIL cache: {cache} is not writable "
+          "(set KSHANA_CACHE_DIR to a writable dir)")
+    print(f"  packages: {pkg_dir} ({pcount} installed)")
+    print(f"  ok   stdlib: {sdir} ({scount} modules)" if sdir else
+          "  warn stdlib: not found in search path (reinstall: "
+          "./install.sh --prefix ~/.local, or set KSHANA_STDLIB)")
+    for w in warnings:
+        print(f"  warn: {w}", file=sys.stderr)
+    if ok:
+        print("doctor: ok -- try: kshana run examples/agent.ksh")
+        return 0
+    print("doctor: problems found (see FAIL lines above)",
+          file=sys.stderr)
+    return 1
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         prog="kshana",
@@ -13297,9 +14013,12 @@ def main(argv=None) -> int:
                             ("list", "installed packages dikhao"),
                             ("remove", "package hatao"),
                             ("publish", "package registry mein publish karo"),
-                            ("graph", "dependency graph dikhao")]:
+                            ("graph", "dependency graph dikhao"),
+                            ("doctor", "installation check (cc/curl/git/cache/stdlib)"),
+                            ("version", "version dikhao"),
+                            ("help", "help dikhao (help <command>)")]:
         p = sub.add_parser(name, help=help_text)
-        p.add_argument("file", nargs="?" if name in ("repl", "list", "install", "update", "lsp", "test", "publish", "graph") else None,
+        p.add_argument("file", nargs="?" if name in ("repl", "list", "install", "update", "lsp", "test", "publish", "graph", "doctor", "version", "help") else None,
                        help=".ksh source file / package spec")
         p.add_argument("--json-errors", action="store_true", default=argparse.SUPPRESS,
                        help="errors JSON mein do")
@@ -13379,6 +14098,9 @@ def main(argv=None) -> int:
                            help="entry JSON dikhao, likho mat")
             p.add_argument("--push", action="store_true",
                            help="local registry repo ko push bhi karo")
+        if name == "doctor":
+            p.add_argument("--json", action="store_true",
+                           help="structured doctor report")
         if name == "graph":
             p.add_argument("--json", action="store_true",
                            help="JSON graph")
@@ -13393,11 +14115,49 @@ def main(argv=None) -> int:
     if "--" in argv:
         cut = list(argv).index("--")
         prog_args, argv = list(argv)[cut + 1:], list(argv)[:cut]
+    # unknown command: friendly did-you-mean instead of argparse dump
+    _known = {n for n, _ in _COMMANDS}
+    _skip_next = False
+    for _tok in argv:
+        if _skip_next:
+            _skip_next = False
+            continue
+        if _tok == "--break":
+            _skip_next = True
+            continue
+        if _tok.startswith("-"):
+            continue
+        if _tok not in _known:
+            print(f"unknown command: {_tok}", file=sys.stderr)
+            _sug = _cmd_suggest(_tok)
+            if _sug:
+                print(f"  did you mean 'kshana {_sug}'?",
+                      file=sys.stderr)
+            print("  run 'kshana --help' for all commands",
+                  file=sys.stderr)
+            return 2
+        break
+    if argv and argv[0] in ("-h", "--help"):
+        return print_help(argv[1] if len(argv) > 1
+                          and not argv[1].startswith("-") else "")
     args = parser.parse_args(argv)
     args.prog_args = prog_args
     if not args.command:
-        parser.print_help()
+        print("usage: kshana <command> [file.ksh] [options]",
+              file=sys.stderr)
+        print("  try: kshana --help   (all commands)   "
+              "kshana doctor   (check installation)", file=sys.stderr)
         return 2
+    if args.command == "help":
+        return print_help(args.file or "")
+    if args.command == "version":
+        print(f"Kshana {VERSION}")
+        return 0
+    if args.command == "doctor":
+        if args.file:
+            print("usage: kshana doctor [--json]", file=sys.stderr)
+            return 2
+        return run_doctor(json_out=getattr(args, "json", False))
     json_errors = getattr(args, "json_errors", False) or getattr(args, "json", False)
     if args.command == "repl":
         return run_repl(json_errors=json_errors)
@@ -13438,9 +14198,22 @@ def main(argv=None) -> int:
             "dot" if getattr(args, "dot", False) else "tree"
         return pkg_graph(fmt)
     source_path = Path(args.file)
+    if source_path.is_dir():
+        _emit_error(KshanaError(
+            f"directory hai, .ksh file chahiye: {source_path}",
+            filename=str(source_path), code="E901",
+            hint=f"Pass a .ksh file, e.g. kshana run "
+                 f"{source_path}/main.ksh -- or 'kshana test "
+                 f"{source_path}' to run tests in a directory."),
+            json_errors)
+        return 1
     if not source_path.is_file():
-        _emit_error(KshanaError(f"file nahi mili: {source_path}",
-                                filename=str(source_path)), json_errors)
+        _emit_error(KshanaError(
+            f"file nahi mili: {source_path}",
+            filename=str(source_path), code="E901",
+            hint=f"Check the path (relative to the current directory "
+                 f"{Path.cwd()}); create it first or run "
+                 f"'kshana --help'."), json_errors)
         return 1
     try:
         source = _read_source(source_path)

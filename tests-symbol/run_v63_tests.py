@@ -75,7 +75,7 @@ def lsp_suite(label, cmd, td):
               caps["hoverProvider"] and caps["documentSymbolProvider"]
               and caps["documentFormattingProvider"]
               and caps["textDocumentSync"] == 2
-              and init["result"]["serverInfo"]["version"] == "8.48.0",
+              and init["result"]["serverInfo"]["version"] == "8.53.0",
               json.dumps(init)[:300])
         lsp.send({"jsonrpc": "2.0", "method": "initialized", "params": {}})
         lsp.send({"jsonrpc": "2.0", "method": "textDocument/didOpen",
@@ -243,7 +243,7 @@ def platform_suite(label, cmd, td):
     c_code = r.stdout
     guards = ["#ifndef _WIN32", "kshana_mkdir1", "_fullpath", "USERPROFILE",
               "NUMBER_OF_PROCESSORS",
-              "regex unavailable on Windows", "kshana_dbg_prompt"]
+              "Own ERE regex engine", "kshana_dbg_prompt"]
     check(f"{label}-platform-windows-guards",
           all(g in c_code for g in guards),
           "missing: " + ",".join(g for g in guards if g not in c_code))

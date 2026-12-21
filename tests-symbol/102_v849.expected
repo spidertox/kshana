@@ -1,0 +1,8 @@
+16 32 24 true
+1 1048576
+[] csprng: n must be 1..1048576
+[] csprng: n must be 1..1048576
+0 hush: csprng suppressed (dry-run)
+16 32 64
+true false
+true

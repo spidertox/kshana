@@ -47,11 +47,11 @@
 # API:
 #   kpasshash(password,salt,iters):s
 #     salt is a byte array (ai 0-255), 16+ bytes recommended.
-#     There is NO CSPRNG builtin, so the caller supplies the
-#     salt from a CSPRNG outside KSHANA (OS / platform);
-#     this module deliberately does not invent randomness
-#     (rnd() is not suitable). Encode/decode salt bytes for
-#     transport with kpassb64enc/kpassb64dec.
+#     Use kpassnewsalt() (csprng builtin, v8.49) for a fresh
+#     16-byte salt, or kpasshashnew(password,iters) to hash
+#     with a fresh salt in one call; rnd() is NOT suitable.
+#     Encode/decode salt bytes for transport with
+#     kpassb64enc/kpassb64dec.
 #   kpasshashx(password,salt,iters,dklen):s   dklen 16..64
 #   kpassderive(password,salt,iters,dklen):ai raw PBKDF2
 #     primitive (salt 1..64 bytes, dklen 1..64; the record
@@ -297,6 +297,15 @@ dk:=kpassderive(password,salt,iters,dklen)
 ^"$pbkdf2-sha256$i="+ts(iters)+"$"+kpassb64enc(salt)+"$"+kpassb64enc(dk)
 }
 $kpasshash(password:s,salt:ai,iters:i):s{^kpasshashx(password,salt,iters,32)}
+# fresh 16-byte salt from the OS CSPRNG (v8.49 csprng builtin);
+# throws if the OS secure source is unavailable (never falls
+# back to rnd())
+$kpassnewsalt():ai{
+s:=csprng(16)
+?|s|!=16{thr("kpass: CSPRNG unavailable: "+fe())}
+^s
+}
+$kpasshashnew(password:s,iters:i):s{^kpasshash(password,kpassnewsalt(),iters)}
 $kp_fail(msg:s):Kpass{^Kpass{false,0,[],[],"kpass: "+msg}}
 $kpassparse(encoded:s):Kpass{
 parts:=sp(encoded,"$")

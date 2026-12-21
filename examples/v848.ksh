@@ -1,7 +1,7 @@
 # v848.ksh — v8.48 demo: kpass PBKDF2 password hashing.
 # Deterministic: fixed salt bytes so this prints the same on
 # every run. In real code the salt MUST be 16+ fresh bytes
-# from a CSPRNG outside KSHANA (there is no CSPRNG builtin),
+# from the OS CSPRNG (kpassnewsalt()/kpasshashnew(), v8.49),
 # and the iteration count should come from kpassmeasure(250)
 # on the target device instead of a copied constant.
 &"../stdlib/kpass.ksh"

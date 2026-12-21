@@ -60,7 +60,11 @@
 #                                 ws client offering subprotocols
 #                                 (comma list) + deflate; wss forms
 #                                 kwconnectsp / kwconnectspi
-# Limits: permessage-deflate needs libz at runtime (zdef/zinf);
+# Limits: inflated permessage-deflate messages are capped at
+# kw_maxmsg too (v8.50: a 1 MiB compressed frame could otherwise
+# inflate to the 256 MiB zinf cap and reach the handler; server
+# closes 1009, client recv returns ""). permessage-deflate
+# needs libz at runtime (zdef/zinf);
 # without it negotiation still succeeds but frames go uncompressed
 # only when the peer also sends plain — a compressed peer frame
 # then fails the connection. Text payloads not UTF-8 validated.
@@ -352,6 +356,7 @@ msg:=frag
 ?fragdefl{
 msg:=kw_inflate_msg(frag)
 ?|msg|==0&&|frag|>0{kwtsend(cli,tls,kwframe(8,[3,234]));!!}
+?|msg|>kw_maxmsg{kwtsend(cli,tls,kwframe(8,[3,241]));!!}
 }
 reply:=h.onmsg(kwstr(msg))
 handled+=1
@@ -500,6 +505,7 @@ cb:=kw_deflate_msg(kwbytes(msg))
 $kwcsend(fd:i,msg:s):i{^kwcsend2(fd,false,msg)}
 $kwcsends(fd:i,msg:s):i{^kwcsend2(fd,true,msg)}
 $kwcrecv2(fd:i,tls:b):s{
+*kw_maxmsg
 raw:ai:=kwrestget("kwcrest")
 frag:ai:=[]
 fragdefl:=false
@@ -522,9 +528,14 @@ kwtsend(fd,tls,kwframem(10,p[6:],[rndi(0,255),rndi(0,255),rndi(0,255),rndi(0,255
 :{
 ?p[2]!=0{fragdefl:=p[5]==1}
 @x:p[6:]{frag<<x}
+?|frag|>kw_maxmsg{kwrestset("kwcrest",[]);^""}
 ?p[1]==1{
 kwrestset("kwcrest",raw)
-?fragdefl{^kwstr(kw_inflate_msg(frag))}
+?fragdefl{
+msg:=kw_inflate_msg(frag)
+?|msg|>kw_maxmsg{^""}
+^kwstr(msg)
+}
 ^kwstr(frag)
 }
 }

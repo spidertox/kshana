@@ -10,6 +10,115 @@ before that), so early entries summarize what those documents record
 rather than quoting per-commit history. Dates are given only where the
 project record states them.
 
+## [8.53.0] - 2026-12-21
+
+First-run experience (ecosystem maturity): simulated new-user
+audit (fresh install ~13-17s, cold first run ~3.7s, warm ~18ms)
+found stdlib imports broken outside the repo root
+(&"stdlib/..." resolved only relative to the importing file;
+installed/Termux share/kshana/stdlib never searched) -- now a
+stdlib search path ($KSHANA_STDLIB, exe-relative stdlib/ and
+../share/kshana/stdlib, ~/.kshana/stdlib,
+~/.local/share/kshana/stdlib, ./stdlib) and install.sh --prefix
+installs stdlib modules. New kshana doctor [--json] (version,
+cc+version, curl, git, cache, packages, stdlib), full --help +
+help <command> + version subcommand, unknown-command
+did-you-mean, extra-argument/directory errors with hints,
+cc-missing preflight with install instructions (was "report
+this as a compiler bug"), data.ksh empty-stdin guard, README
+quickstart + REGISTRY worked example re-verified by running
+them (registry example ran publish from the wrong directory),
+did-you-mean threshold raised (prnt no longer suggests csprng).
+Regression suite run_v853_tests.py (12 checks per compiler +
+install.sh prefix simulation).
+
+## [8.52.0] - 2026-12-21
+
+Production-grade security round 2: deep audit of the package
+install/publish path and the HTTP router; every finding
+reproduced on v8.51, fixed in both compilers, regression-tested
+(run_v852_tests.py, 14 checks per compiler). Packages:
+escaping symlinks reject installs (local copy no longer copies
+link-target content; planted .kshana-meta.json symlink cannot
+overwrite arbitrary files), publish refuses index.json
+symlinks, pkg: entry/subpath symlink containment, manifest
+name/version/entry validation, strict semver prerelease,
+git-URL whitespace/:: rejection, plaintext http/git source
+warnings, remote-index local-path rejection, registry-cache
+origin verification, 4 MiB http index cap, lockfile entry
+validation, random self-compiler temp names. Router: strict
+request line (absolute-form rejected), token header names, no
+obs-fold/space-before-colon/control values, digits-only
+Content-Length, exact chunked Transfer-Encoding (duplicates/
+unknown -> 400), validated chunk trailers, header-count cap,
+431 oversized headers, kr_readtimeout default 30000 ms
+(slowloris), krstaticpath/krstaticfile contained static
+serving. REGISTRY.md worked publish->install example.
+Docs/Termux/Intelli plugin synced (plugin v1.61.0).
+
+## [8.51.0] - 2026-12-21
+
+String/stdlib performance round 2 (maturity priority 2):
+large workloads measured first (kcsv/kxml/kconf/kjson/
+split-join-replace/sort on the dev machine), slowest spots
+fixed. Returned string accumulators (out+=...; ^out) now use
+the capacity-doubling builder, sealed on return so callers
+copy on first append and can never mutate through an alias
+(20k-row report 2699ms -> 3ms; kcsvwrite 20k rows was
+OOM-killed, now 13ms). Builder table hash-indexed with
+tombstone compaction (was 1024-entry linear scan per
+append/seal). String length cache 8 -> 64 slots, mixed hash
+(8 slots self-evicted on parser workloads: kxml 1.08MB parse
+2767ms -> ~50ms). kcsvparse segment/ord hot path (200k-char
+quoted field OOM -> 1ms; 20k-row parse 105ms -> 31ms),
+kcsvwrite joins parts once. kxml ord()+cached-length hot
+path, kxstringify/kxtext join parts (stringify 186ms ->
+44ms). Already fast, unchanged: TOML/YAML 2k sections
+~18ms, kjson 20k objects ~110ms, split/join/replace/count
+0.5MB ~0-2ms, sort 500k ints 109ms. No API changes.
+examples/README.md categorized index added. Docs/Termux/
+Intelli plugin synced (plugin v1.60.0).
+
+## [8.50.0] - 2026-12-21
+
+Pure-KSHANA stdlib khkdf: HKDF key derivation (RFC 5869)
+extract+expand with HMAC-SHA-256/SHA-512 over byte arrays,
+reusing kjwt/kotp machinery; khkdf/khkdfx/khkdf512,
+khkdfextract(x)/khkdfexpand(x), text wrappers
+khkdfstr/khkdfhex/khkdfhex512, khkdfhashlen/khkdfmaxlen/
+khkdfvalidalgo. Empty salt = HashLen zero bytes, empty info
+allowed (RFC defaults); len 1..255*HashLen (8160/16320);
+SHA1 not offered; programmer errors throw "khkdf: ...".
+HKDF adds no entropy and has no work factor — ikm must
+already be strong, passwords go through kpass. Verified
+against RFC 5869 SHA-256 vectors + Python hmac/hashlib
+oracle on both compilers. Docs/Termux/Intelli plugin
+synced (plugin v1.59.0). Maturity audit fixes: build-cache
+SHA-256 key (cc version fingerprint + flags + mode tags +
+OS/arch), per-user ~/.cache/kshana default (0700), --keep-c
+on cache hits, empty-entry rebuild; string length cache
+(s[i]/ord/slice/|s| were O(n^2) on large inputs) + kjson
+hot-path rewrite (50k-string parse 4.8s -> 0.03s); WS
+permessage-deflate inflated-size cap at kw_maxmsg (zip
+bomb), zinf cap checked before allocating.
+
+## [8.49.0] - 2026-12-21
+
+CSPRNG builtin: csprng(n):ai / csprnghex(n):s /
+csprngb64(n):s (n 1..1048576) from the OS secure source
+only — getrandom(2) Linux/Android (/dev/urandom fallback
+if the syscall is unavailable), getentropy macOS/BSD,
+/dev/urandom other POSIX, BCryptGenRandom Windows
+(bcrypt.dll runtime-loaded), WASI random_get. Failure is
+error-as-value ([]/"" + fe()) with NO weak fallback;
+hush(true) suppresses. Closes the "no CSPRNG builtin"
+limitation from kjwt/kotp/kpass; stdlib helpers
+kpassnewsalt/kpasshashnew, kotpnewsecret/kotpnewsecretx,
+kjwtnewsecret generate salts/secrets and throw if the
+CSPRNG is unavailable. Playground JS interpreter lists the
+builtins unsupported (WASM build has them). Docs/Termux/
+Intelli plugin synced (plugin v1.58.0).
+
 ## [8.48.0] - 2026-12-21
 
 Pure-KSHANA stdlib kpass: PBKDF2-HMAC-SHA256 password

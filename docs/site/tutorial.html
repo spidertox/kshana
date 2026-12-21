@@ -13,9 +13,13 @@ h1,h2,h3{color:#16213e}
 <p>symbol-dense ASCII syntax, one spelling per construct, structured JSON</p>
 <p>errors, and native speed (source → C → <code>gcc -O2</code> binary). This tutorial is</p>
 <p>progressive: each example builds on the previous one, and **every example</p>
-<p>was run against the v6.2.0 binary** — the output shown is the real output.</p>
+<p>was run against the v6.2.0 binary** (first-run path re-verified</p>
+<p>in the v8.53 audit) — the output shown is the real output.</p>
 <p>You need: the <code>kshana</code> binary and any C compiler (<code>cc</code>/<code>gcc</code>/<code>clang</code>).</p>
-<pre><code class="language-bash">kshana run hello.ksh                          # compile + run
+<p><code>kshana doctor</code> checks your whole installation (compiler, curl, git,</p>
+<p>cache, stdlib) in one command; <code>kshana --help</code> lists every command.</p>
+<pre><code class="language-bash">kshana doctor                                 # is this installation healthy?
+kshana run hello.ksh                          # compile + run
 kshana check --canonical --json-errors x.ksh  # verify before running
 kshana build x.ksh -o x &amp;&amp; ./x                # native binary
 kshana repl                                   # interactive session (:q quit)
@@ -769,9 +773,9 @@ secret:=env(&quot;TOTP_SECRET&quot;)
 <p>period is configurable (<code>kotptotpx</code>/<code>kotpverifyx</code>), and</p>
 <p><code>kotpurl</code>/<code>kotpurlhotp</code> build the <code>otpauth://</code> provisioning</p>
 <p>URL behind the enrollment QR code. Secrets should be 16+</p>
-<p>random bytes from a CSPRNG outside KSHANA (there is no</p>
-<p>CSPRNG builtin, so kotp deliberately does not generate</p>
-<p>secrets); encode caller bytes with <code>kotpb32enc</code>. Demo:</p>
+<p>random bytes: <code>kotpnewsecret()</code> generates a fresh 20-byte</p>
+<p>secret with the <code>csprng</code> builtin (v8.49), or encode caller</p>
+<p>bytes with <code>kotpb32enc</code>. Demo:</p>
 <p><code>examples/v847.ksh</code>.</p>
 <h2>v8.48: kpass password hashing (PBKDF2-HMAC-SHA256)</h2>
 <p><code>&amp;&quot;stdlib/kpass.ksh&quot;</code> hashes passwords with PBKDF2-HMAC-SHA256</p>
@@ -780,9 +784,9 @@ secret:=env(&quot;TOTP_SECRET&quot;)
 <p>HMAC — strings truncate at NUL). Records are PHC-style:</p>
 <p><code>$pbkdf2-sha256$i=&lt;iters&gt;$&lt;salt-b64&gt;$&lt;hash-b64&gt;</code>.</p>
 <pre><code class="language-kshana">&amp;&quot;stdlib/kpass.ksh&quot;
-# salt: 16+ fresh bytes from a CSPRNG outside KSHANA
-# (no CSPRNG builtin); iters calibrated to the device
-enc:=kpasshash(password,salt,kpassmeasure(250))
+# fresh 16-byte salt from the OS CSPRNG (csprng builtin);
+# iters calibrated to the device
+enc:=kpasshashnew(password,kpassmeasure(250))
 ?kpassverify(password,enc){!&quot;welcome&quot;}:{!&quot;bad password&quot;}
 ?kpassneedsrehash(enc,10000){!&quot;rehash at next login&quot;}</code></pre>
 <p><code>kpassverify</code> compares in constant time and never throws —</p>
@@ -799,4 +803,84 @@ enc:=kpasshash(password,salt,kpassmeasure(250))
 <p>minute — calibrate to ~250–500 ms on the target device,</p>
 <p>and prefer a native argon2id/bcrypt/PBKDF2 for high-value</p>
 <p>password storage when the platform offers one. Demo:</p>
-<p><code>examples/v848.ksh</code>.</p></body></html>
+<p><code>examples/v848.ksh</code>.</p>
+<h2>v8.49: CSPRNG builtin (secure random)</h2>
+<p><code>csprng(n):ai</code> returns n bytes from the operating system&#x27;s</p>
+<p>secure random source, <code>csprnghex(n):s</code> and <code>csprngb64(n):s</code></p>
+<p>the same bytes as text. Use these for salts, secrets and</p>
+<p>tokens — never <code>rnd()</code>/<code>rndi()</code>/<code>seed()</code>, which are a seeded</p>
+<p>xorshift for simulations and games.</p>
+<pre><code class="language-kshana">salt:=csprng(16)          # ai of 16 bytes 0-255
+token:=csprnghex(32)      # 64 hex chars
+?token==&quot;&quot;{!fe()}         # error-as-value on failure</code></pre>
+<p>n must be 1..1048576. Sources per platform: <code>getrandom(2)</code></p>
+<p>on Linux/Android (<code>/dev/urandom</code> if the syscall is</p>
+<p>unavailable), <code>getentropy</code> on macOS/BSD, <code>/dev/urandom</code> on</p>
+<p>other POSIX, <code>BCryptGenRandom</code> on Windows, WASI</p>
+<p><code>random_get</code> in the WASM build. If no secure source is</p>
+<p>available the result is <code>[]</code>/<code>&quot;&quot;</code> with <code>fe()</code> set — KSHANA</p>
+<p>never substitutes a weak generator. Under <code>hush(true)</code></p>
+<p>(dry-run / REPL replay) the builtins are suppressed the</p>
+<p>same way. Stdlib helpers built on it: <code>kpassnewsalt()</code> /</p>
+<p><code>kpasshashnew(password,iters)</code>, <code>kotpnewsecret()</code> /</p>
+<p><code>kotpnewsecretx(n)</code>, <code>kjwtnewsecret()</code>. Demo:</p>
+<p><code>examples/v849.ksh</code>.</p>
+<h2>v8.50: khkdf HKDF key derivation (RFC 5869)</h2>
+<p><code>&amp;&quot;stdlib/khkdf.ksh&quot;</code> derives independent subkeys from one</p>
+<p>strong input keying material. Distinct <code>info</code> strings give</p>
+<p>independent keys (domain separation) from the same secret:</p>
+<pre><code class="language-kshana">&amp;&quot;stdlib/khkdf.ksh&quot;
+shared:=csprng(32)        # or an ECDH shared secret
+empty:ai:=[]
+enc:=khkdf(shared,empty,kjw_bytes(&quot;myapp enc v1&quot;),32)
+mac:=khkdf(shared,empty,kjw_bytes(&quot;myapp mac v1&quot;),32)</code></pre>
+<p><code>khkdf</code> is HMAC-SHA-256; <code>khkdf512</code> / <code>khkdfx(algo,...)</code></p>
+<p>select SHA-512. <code>khkdfextract</code> + <code>khkdfexpand</code> expose the</p>
+<p>PRK so many info strings can share one extract. Empty salt</p>
+<p>means HashLen zero bytes and empty info is allowed (the</p>
+<p>RFC 5869 defaults); <code>len</code> is 1..8160 (SHA-256) or 1..16320</p>
+<p>(SHA-512). Text wrappers: <code>khkdfhex(ikm,salt,info,n)</code>.</p>
+<p>HKDF adds no entropy and has no work factor — never feed it</p>
+<p>a password directly, use kpass for passwords. Demo:</p>
+<p><code>examples/v850.ksh</code>.</p>
+<h2>v8.51: building big strings and parsing big files</h2>
+<p>The accumulator pattern is linear — no need for parts+join</p>
+<p>tricks in your own code:</p>
+<pre><code class="language-kshana">$report(n:i):s{
+out:=&quot;&quot;
+@i:0..n-1{out+=&quot;row&quot;+ts(i)+&quot;\n&quot;}
+^out
+}
+r:=report(20000)   # ~3ms; the result is sealed, aliases safe
+y:=r
+r+=&quot;tail&quot;          # y does not change</code></pre>
+<p><code>kcsvparse</code>/<code>kcsvwrite</code> and <code>kxparse</code>/<code>kxstringify</code> handle</p>
+<p>megabyte inputs in linear time (20k CSV rows, 10k XML items:</p>
+<p>tens of ms). Finding the right example: <code>examples/README.md</code></p>
+<p>indexes start-here programs, real apps, and every per-version</p>
+<p>demo. Demo: <code>examples/v851.ksh</code>.</p>
+<h2>v8.52: package and router security defaults</h2>
+<p>Installing a package that contains a symlink pointing outside the</p>
+<p>package now fails instead of copying the target&#x27;s content, and</p>
+<p>publishing refuses a registry whose <code>index.json</code> is a symlink.</p>
+<p>Plaintext <code>http://</code> package sources print a warning. The router</p>
+<p>parses requests strictly (digits-only <code>Content-Length</code>, exact</p>
+<p><code>Transfer-Encoding: chunked</code>, token header names) and drops</p>
+<p>slowloris clients after <code>kr_readtimeout</code> (default 30000 ms per</p>
+<p>read). Serve files safely with <code>krstaticfile(&quot;www&quot;, req[&quot;path&quot;])</code></p>
+<p>-- traversal and symlink escapes return 404. See</p>
+<p><code>docs/REGISTRY.md</code> for a worked publish-&gt;install example and</p>
+<p><code>docs/SECURITY.md</code> for the full v8.52 audit disposition.</p>
+<h2>v8.53: first-run experience</h2>
+<p><code>kshana doctor [--json]</code> verifies the installation (version, C</p>
+<p>compiler, curl, git, cache dir, packages, stdlib). <code>--help</code> lists</p>
+<p>all commands with a first-run path, <code>kshana help &lt;command&gt;</code></p>
+<p>explains one, <code>kshana version</code> prints the version, and unknown</p>
+<p>commands suggest the intended one. Stdlib imports</p>
+<p>(<code>&amp;&quot;stdlib/kjson.ksh&quot;</code>) now resolve through a search path —</p>
+<p>relative to your file, then <code>$KSHANA_STDLIB</code>, exe-relative</p>
+<p><code>stdlib/</code> and <code>../share/kshana/stdlib</code> (where</p>
+<p><code>./install.sh --prefix ~/.local</code> installs them),</p>
+<p><code>~/.kshana/stdlib</code>, <code>~/.local/share/kshana/stdlib</code>, <code>./stdlib</code> —</p>
+<p>so tutorial examples work from any directory, not just the repo</p>
+<p>root. Demo: <code>examples/v853.ksh</code>.</p></body></html>

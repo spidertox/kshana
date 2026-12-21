@@ -28,6 +28,7 @@ the audience.
 
 ```kshana
 $fib(n){?n<2{^n}^fib(n-1)+fib(n-2)}t:=0;@i:1..10{t+=fib(i)}!t
+# stdin: numbers, one per line (e.g. printf '3\n1\n2\n' | kshana run file.ksh)
 a:af:=[];~!eof(){a<<rdf()}sort(a);!a,sum(a)/|a|,a[0],a[-1]
 ```
 
@@ -35,7 +36,8 @@ The same Fibonacci program in the legacy keyword syntax is 139 characters;
 in canonical KSHANA it is 61 — less than half.
 
 Structs, modules, pattern matching and file I/O (v4) look like this
-(full program in `examples/app.ksh`):
+(full program in `examples/app.ksh`; all 87 examples are
+indexed by category in [`examples/README.md`](examples/README.md)):
 
 ```kshana
 &"mod/store.ksh"
@@ -135,6 +137,112 @@ else is quoted/escaped.
 Legacy keyword syntax (Hinglish, English, and Unicode aliases) still
 compiles for backward compatibility, but it is non-canonical; `kshana fmt`
 rewrites any alias form into the canonical symbol form.
+
+## What's new in v8.53.0
+
+First-run experience (ecosystem maturity): a simulated new user's
+first 10 minutes — fresh-directory `./install.sh` (~13-17s), first
+program (cold run ~3.7s while the runtime object compiles, warm
+~18ms, `--no-cache` ~0.3s), a typo, a package install, copy-pasting
+docs examples — found and fixed: **stdlib imports broke outside the
+repo root** (`&"stdlib/kjson.ksh"` resolved only relative to the
+importing file; installed binaries and Termux's
+`share/kshana/stdlib` were never searched). Now there is a stdlib
+search path: relative path first, then `$KSHANA_STDLIB`, exe-relative
+`stdlib/` and `../share/kshana/stdlib`, `~/.kshana/stdlib`,
+`~/.local/share/kshana/stdlib`, `./stdlib`; `install.sh --prefix`
+installs the stdlib modules alongside the binary. New
+**`kshana doctor [--json]`** checks version, C compiler (+version),
+curl, git, cache dir writability, packages and the stdlib search
+path in one place. `--help` lists every command with a first-run
+path, `kshana help <command>` explains one command, `kshana version`
+works, unknown commands suggest the intended one (`rn` -> `run`),
+extra arguments and directory-as-file are clear errors with hints,
+and a missing C compiler now says how to install one instead of
+"report this as a compiler bug". `examples/data.ksh` no longer
+crashes on empty stdin, the README quickstart and
+`docs/REGISTRY.md` worked example were re-verified by running them
+(the registry example previously ran `publish` from the wrong
+directory), and did-you-mean no longer suggests `csprng` for
+`prnt`. Full notes: `docs/releases/v8.53.0.md`.
+
+## What's new in v8.52.0
+
+Production-grade security round 2 (maturity priority): a deep audit of
+the package install/publish path and the HTTP router, every finding
+reproduced on v8.51 first, then fixed in both compilers with
+regression tests (`tests-symbol/run_v852_tests.py`, 14 checks per
+compiler). **Packages:** a symlink inside a package that resolves
+outside it now rejects the install — before, a local install silently
+copied the link target's content (e.g. a secret file) into the
+package, and a git package could plant `.kshana-meta.json` as a
+symlink so the installer's meta write overwrote an arbitrary file;
+`publish` likewise refuses a planted registry `index.json` symlink.
+`&"pkg:name"` entry and subpath imports are symlink-contained.
+Manifest name/version/entry are validated on install (name must
+match, version must be strict semver — `1.0.0-../../evil` no longer
+publishes — entry must be a relative in-package path). Git URLs with
+whitespace/control or any `::` command transport are rejected;
+plaintext `http://`/`git://` package/index sources warn loudly
+(localhost exempt); a remote registry index cannot point at a local
+path; the registry git cache verifies its origin before pulling
+(cache-poisoning guard); http indexes are capped at 4 MiB; lockfile
+entries are validated before `--locked` installs. **Router:**
+request parsing is strict — exactly `METHOD /path HTTP/1.0|1.1`
+(absolute-form rejected), token header names, no obs-fold or
+space-before-colon, no control bytes in values, digits-only
+`Content-Length` (`5abc`/`0x5`/`5, 5` were accepted as 5/0/5),
+`Transfer-Encoding` must be exactly `chunked` (duplicates and
+unknown codings -> 400; `xchunked` was treated as chunked), chunk
+trailers validated, >100 headers -> 400, oversized header block ->
+431, and `kr_readtimeout` now defaults to 30000 ms per read
+(slowloris; was off). New `krstaticpath(root,path)` /
+`krstaticfile(root,path)` give contained static-file serving
+(decoded dot-segments + symlink containment). Already safe and
+kept: chunked+CL -> 400, duplicate differing CL -> 400, body caps,
+chunk extensions, and `X-HTTP-Method-Override` is not honored.
+`docs/REGISTRY.md` gained a worked publish->install example.
+Full notes: `docs/releases/v8.52.0.md`.
+
+## What's new in v8.51.0
+
+String/stdlib performance round 2 (maturity priority 2, measured on
+large workloads first, then the slowest spots fixed). The natural
+accumulator pattern `out+="..."; ^out` was quadratic: returning a
+string disqualified it from the capacity-doubling builder, so every
+append copied the whole string (20k-row report: 2699ms; `kcsvwrite`
+of 20k rows was OOM-killed). Returned accumulators now use the
+builder and are **sealed on return** — the caller copies on first
+append, so a returned string can never be mutated through an alias
+(20k rows: 3ms, `kcsvwrite` 20k rows: 13ms). The builder table is
+hash-indexed with tombstone compaction (was a 1024-entry linear
+scan per append/seal). The v8.50 string length cache grew from 8
+to 64 slots with a mixed hash: parser workloads alternating
+`ord(bigsrc)` with `ord(small)` evicted the big input every call
+and re-`strlen`ed megabytes per char. `kcsvparse` is segment/`ord`
+based (a 200k-char quoted field went from OOM to 1ms; 20k-row
+1.09MB parse 105ms -> 31ms), `kxml` got the same hot-path treatment
+(10k-item 1.08MB parse 2767ms -> ~50ms, stringify 186ms -> 44ms),
+and `kcsvwrite`/`kxstringify`/`kxtext` join parts once. Already
+fast and unchanged: TOML/YAML (2k sections ~18ms), kjson (20k
+objects ~110ms), split/join/replace/count on 0.5MB (~0-2ms), sort
+(500k ints 109ms). No API changes. Also new: `examples/README.md`,
+a categorized index of all examples (start-here, real programs,
+per-version demos) so a new user finds the right example fast.
+Full notes: `docs/releases/v8.51.0.md`.
+
+## What's new in v8.50.0
+
+`stdlib/khkdf.ksh` — HKDF key derivation (RFC 5869) in pure KSHANA: extract+expand with HMAC-SHA-256 (default) or HMAC-SHA-512 over byte arrays, reusing the kjwt/kotp byte machinery (kjwt SHA-256/HMAC, kotp SHA-512 hi/lo pairs + `ko_hmac` dispatch). `khkdf(ikm,salt,info,n)`, `khkdfx(algo,...)`, `khkdf512`, `khkdfextract(x)`/`khkdfexpand(x)` for PRK reuse across info strings, text wrappers `khkdfstr`/`khkdfhex`/`khkdfhex512`, `khkdfhashlen`/`khkdfmaxlen`/`khkdfvalidalgo`. Empty salt means HashLen zero bytes and empty info is allowed, exactly as RFC 5869 prescribes; `n` is 1..255*HashLen (8160 SHA-256, 16320 SHA-512, one-byte expand counter); SHA1 is deliberately not offered. Programmer errors throw `khkdf: ...` (empty ikm, unknown algo, byte out of range, n out of range, PRK shorter than HashLen). Honest limits: HKDF adds no entropy and has no work factor — ikm must already be strong (`csprng(32)`, ECDH shared secret); passwords go through kpass/PBKDF2. Distinct `info` strings give independent subkeys from one PRK — that domain separation is the point, use it. Verified byte-for-byte against the RFC 5869 SHA-256 vectors and a Python `hmac`/`hashlib` oracle (both hashes, empty salt/info, L boundaries) on both compilers.
+Maturity audit fixes in the same release (user assessment: core is solid, maturity is the gap): **build cache** — SHA-256 key over generated C + cc name/`--version` fingerprint + exact flags + mode tags + OS/arch + version (was a dual-polynomial hash over C+cc-name+version+fast, so a compiler upgrade or a shared cache dir across arches could serve a stale/wrong binary), default dir moved from shared `$TMPDIR/kshana-cache` to per-user `~/.cache/kshana` (0700, another local user cannot pre-plant a binary), `--keep-c` on a cache hit now writes the `.c` (self compiler bug, reproduced), empty/corrupt entries are rebuilt; source/module changes were already safe because imports expand into the keyed C. **String performance** — `s[i]`/`ord(s,i)`/`s[a:b]`/`|s|` each `strlen()`d the whole string, making char loops over large inputs O(n^2); a validated thread-local length cache (invalidated on `memreset`/builder append) plus a kjson hot-path rewrite (`ord()` + cached length + slice segments) takes kjson parsing 50k strings from 4.8s to 0.03s and a 5k-object parse from 1.60s to 0.014s on the dev machine. **WebSocket security** — permessage-deflate inflated messages are now capped at `kw_maxmsg` (server closes 1009; a 1 MiB compressed frame could previously inflate toward the 256 MiB `zinf` cap and reach the handler), client recv caps fragment+inflated size, and `zinf` checks its cap before allocating. Full disposition in `docs/SECURITY.md` (v8.50 maturity audit).
+Full notes:
+`docs/releases/v8.50.0.md`.
+
+## What's new in v8.49.0
+
+CSPRNG builtin — the limitation repeated since kjwt/kotp/kpass ("no CSPRNG builtin, bring your own salt/secret") is closed. `csprng(n):ai` returns n OS secure random bytes, `csprnghex(n):s` / `csprngb64(n):s` the same bytes as hex/base64 text (n 1..1048576). Sources: `getrandom(2)` on Linux/Android (falling back to `/dev/urandom` only if the syscall is unavailable), `getentropy` on macOS/BSD, `/dev/urandom` on other POSIX, `BCryptGenRandom` on Windows (bcrypt.dll loaded at runtime, system-preferred RNG, no link dependency), WASI `random_get` in the playground/WASM build. Failure is error-as-value (`[]`/`""` + `fe()`) — there is deliberately **no weak fallback**: `rnd()`/time/xorshift are never substituted. `hush(true)` suppresses it like other side-effect builtins (`[]`/`""` + `fe()`). Stdlib helpers now generate what they used to ask for: `kpassnewsalt()`/`kpasshashnew(password,iters)`, `kotpnewsecret()`/`kotpnewsecretx(n)`, `kjwtnewsecret()`. The JS playground interpreter lists the three builtins as unsupported (the WASM compiler build has them via WASI `random_get`). Tests check shape/contract and that repeated draws differ; entropy quality is the OS CSPRNG's job and is not measured here.
+Full notes:
+`docs/releases/v8.49.0.md`.
 
 ## What's new in v8.48.0
 
@@ -1173,15 +1281,24 @@ a:=spn(sq,7);b:=spn(sq,8);!join(a),join(b)
 Requirements: any C compiler (`cc`/`gcc`/`clang`). **Python is not needed** —
 the compiler ships as a single generated C file, `release/kshana.c`
 (the KSHANA-written compiler from `self/`, emitted as C), and one command
-builds the native `kshana-bin` (484 KB on linux-x86_64):
+builds the native `kshana-bin` (~0.8 MB on linux-x86_64, first build
+~13-17s). Every command below was run verbatim in the v8.53 first-run
+audit:
 
 ```bash
 ./install.sh                          # build ./kshana-bin, no Python
-./kshana-bin run examples/data.ksh    # compile + run immediately
-./install.sh --prefix ~/.local        # optional: install as ~/.local/bin/kshana
+./kshana-bin doctor                   # check cc/curl/git/cache/stdlib
+./kshana-bin run examples/agent.ksh   # first program: prints 6765
+echo '!"hello",40+2' > hello.ksh
+./kshana-bin run hello.ksh            # hello 42
+./kshana-bin check --canonical --json-errors hello.ksh   # verifier, JSON errors
+./install.sh --prefix ~/.local        # optional: ~/.local/bin/kshana + stdlib
+kshana doctor                         # same check for the installed binary
+kshana --help                         # all commands; kshana help run for one
+kshana version                        # Kshana 8.53.0
+printf '3\n1\n2\n' | ./kshana-bin run examples/data.ksh   # stdin stats demo
 ./kshana build demo.ksh               # build a native binary (./demo)
 ./kshana build demo.ksh -o myapp      # choose the binary name
-./kshana check --canonical --json-errors file.ksh   # verifier, JSON errors
 ./kshana run --json file.ksh          # structured output + exit code
 ./kshana run --no-cache file.ksh      # binary cache band (default: cache on)
 ./kshana fmt file.ksh                 # rewrite to canonical form (-w in place)
@@ -1198,6 +1315,14 @@ builds the native `kshana-bin` (484 KB on linux-x86_64):
 ./kshana run examples/app.ksh         # structs + modules + file I/O demo
 ./demo                                # run the binary directly, no Python needed
 ```
+
+Stdlib modules import from anywhere (v8.53): `&"stdlib/kjson.ksh"`
+resolves relative to your file first, then `$KSHANA_STDLIB`,
+exe-relative `stdlib/` and `../share/kshana/stdlib` (where
+`install.sh --prefix` puts them), `~/.kshana/stdlib`,
+`~/.local/share/kshana/stdlib`, and `./stdlib`. `kshana doctor`
+shows which directory was found. Start-here examples, in order, are
+indexed in [`examples/README.md`](examples/README.md).
 
 Once built, the binary is a real native executable: running it needs
 neither Python nor KSHANA, only the operating system. The `./kshana`
@@ -1346,9 +1471,9 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 ```
 
 Every test program is compiled to a native binary and verified against its
-expected output. Latest run (v8.48.0): **8/8 legacy, 101/101 canonical,
-109/109 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
-48/50 v6.3 LSP/debugger/platform + 2 mingw skips (both compilers),
+expected output. Latest run (v8.53.0): **8/8 legacy, 106/106 canonical,
+114/114 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
+50/50 v6.3 LSP/debugger/platform (both compilers),
 70/70 v6.4 fuzz-regression/security/memory (both compilers),
 44/44 v6.6, 41/41 v6.7, 42/42 v6.8, 44/44 v6.9, 18/18 v7.0,
 12/12 v7.1, 12/12 v7.2, 26/26 v7.3, 76/76 v7.4, 40/40 v7.5,
@@ -1373,10 +1498,29 @@ multi-diagnostics (both compilers), 5/5 v8.5 playground,
 (RFC 4226/6238 vectors + Python hashlib/hmac oracle, offline),
 8/8 v8.48 kpass PBKDF2 password hashing per compiler
 (published vectors + Python hashlib.pbkdf2_hmac oracle, offline),
-fixpoint identical
-(Python/stage1/stage2 emit byte-identical C, 28,841 lines),
-381/381 under the self-compiler with emit-c byte-identical
-267/267, playground 49/49 under node,
+12/12 v8.49 CSPRNG builtin per compiler (shape/contract +
+distinctness sanity, offline),
+15/15 v8.50 khkdf HKDF + cache/string-perf/WS-deflate
+maturity fixes per compiler (RFC 5869 vectors + Python
+hmac/hashlib oracle, cache regression, slen/kjson
+correctness, WS zip-bomb cap, offline),
+6/6 v8.51 string/stdlib perf round 2 per compiler
+(accumulator alias-safety probes, Python csv oracle, kxml
+oracle/entities/errors, loose perf-smoke thresholds,
+offline),
+14/14 v8.52 package/router security round 2 per compiler
+(symlink-escape installs, publish index symlink, remote-index
+local source, cache poisoning, lockfile tamper, 20-case strict
+router parsing over real sockets, slowloris, krstaticfile
+containment, offline),
+12/12 v8.53 first-run experience per compiler + install.sh
+prefix simulation (doctor/help/version, did-you-mean, stdlib
+search path, cc-missing, registry worked example, offline),
+75/75 suites total, fixpoint identical
+(Python/stage1/stage2 emit byte-identical C, 30,152 lines),
+397/397 under the self-compiler with emit-c byte-identical
+278/278, lexer 283/283, expr 23/23, AST 283/283,
+playground 49/49 under node,
 version check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through
 the Python compiler, 2,400 through the self-hosted compiler under
 ASan/UBSan, zero crashes/hangs; v6.6.0 smoke re-run 3,000 + 200x3,
@@ -1391,7 +1535,7 @@ module change changes the key) plus the C compiler and version: an
 unchanged program reuses the cached binary with no C compile at all, and a
 changed program recompiles only the user-code translation unit while the
 ~1000-line runtime is reused as a cached object file. Cache lives in
-`$KSHANA_CACHE_DIR` or `$TMPDIR/kshana-cache`; disable with `--no-cache` or
+`$KSHANA_CACHE_DIR` or per-user `~/.cache/kshana` (0700, v8.50; was `$TMPDIR/kshana-cache`); disable with `--no-cache` or
 `KSHANA_NO_CACHE=1`. Measured on the development machine (small program):
 cold 2.77s (one-time runtime object build), cache hit 0.016s, changed file
 0.32s vs 0.48s with `--no-cache`; compiling the KSHANA compiler itself
