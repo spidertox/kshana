@@ -941,6 +941,17 @@ r:=krbnew(3.0,1.0)
 @i:0..4{!&quot;t=0 allow:&quot;,r.allow(0.0)}
 !&quot;t=2 allow:&quot;,r.allow(2.0),&quot;tokens:&quot;,r.tokens(2.0)
 </code></pre>
+<h2>v838.ksh</h2>
+<p>v838.ksh — v8.38 demo: kret retry + circuit breaker in pure KSHANA.</p>
+<pre><code># v838.ksh — v8.38 demo: kret retry + circuit breaker in pure KSHANA.
+&amp;&quot;../stdlib/kret.ksh&quot;
+r:=krtnew(4,0.5,2.0,3.0,1)
+@i:1..4{!&quot;retry&quot;,i,&quot;delay:&quot;,r.delayfor(i)}
+b:=kbrnew(2,10.0)
+b.recordfail(0.0)
+b.recordfail(1.0)
+!&quot;breaker:&quot;,b.mode(5.0),&quot;allow:&quot;,b.allowcall(5.0),&quot;probe at 11:&quot;,b.allowcall(11.0)
+</code></pre>
 <h2>v84.ksh</h2>
 <p>v84.ksh — v8.4 demo: LSP publishes every lex/parse/analyzer</p>
 <pre><code># v84.ksh — v8.4 demo: LSP publishes every lex/parse/analyzer

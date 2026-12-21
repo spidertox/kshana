@@ -1,6 +1,6 @@
 # KSHANA Cheatsheet (one page)
 
-Canonical syntax, v8.37.0 — for AI agents generating KSHANA.
+Canonical syntax, v8.38.0 — for AI agents generating KSHANA.
 Symbols in depth: [SYMBOLS.md](SYMBOLS.md) · Learn it: [TUTORIAL.md](TUTORIAL.md) ·
 Full spec: `SPEC.md` in the repo (github.com/spidertox/kshana).
 
@@ -232,7 +232,7 @@ Warnings: `W201` unused var · `W202` unused function · `W203` missing return �
 `W204` unreachable · `W205` shadows global · `W206` duplicate match case ·
 `W207` constant condition · `W208` self-assignment · `W209` no-op `+=0`/`*=1` · `W210` deprecated spelling (legacy Hinglish/`sach`/`jhooth`; `kshana migrate --write` auto-fix).
 
-## Honest limitations (v8.37.0)
+## Honest limitations (v8.38.0)
 
 No classes/class inheritance (embedding + interfaces instead) or
 lambdas. Sockets are TCP (POSIX + Winsock2 on Windows since v7.5,

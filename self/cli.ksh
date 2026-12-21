@@ -5,7 +5,7 @@
 &"analyze.ksh"
 &"codegen.ksh"
 &"fmtlib.ksh"
-VERSION:s:="8.37.0"
+VERSION:s:="8.38.0"
 clifile:s:=""
 jsonerr:b:=false
 $classify(msg:s):as{

@@ -10,6 +10,11 @@ before that), so early entries summarize what those documents record
 rather than quoting per-commit history. Dates are given only where the
 project record states them.
 
+## [8.38.0] - 2026-12-21
+
+Pure-KSHANA stdlib kret: retry policy + circuit breaker.
+Docs/Termux/Intelli plugin synced (plugin v1.47.0).
+
 ## [8.37.0] - 2026-12-21
 
 Pure-KSHANA stdlib krate: token bucket.

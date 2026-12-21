@@ -944,3 +944,8 @@ Demo: `examples/v836.ksh`.
 
 `&"stdlib/krate.ksh"` — rate limiter with caller-supplied time (allow/allowcost/tokens), deterministic and testable.
 Demo: `examples/v837.ksh`.
+
+## v8.38: kret retry + circuit breaker
+
+`&"stdlib/kret.ksh"` — retry policy + circuit breaker in pure KSHANA: exponential backoff with deterministic seeded jitter and a closed/open/half-open breaker, caller-supplied time (delayfor/recordfail/shouldretry/nextdelay, allowcall/mode/waituntil).
+Demo: `examples/v838.ksh`.

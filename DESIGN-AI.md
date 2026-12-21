@@ -352,6 +352,10 @@ spellings visible in `check`/`--strict` first. Property testing is
 stdlib-only with its own seeded LCG (global `rnd()` untouched, so a
 reported seed reproduces the failure) and verified shrinking.
 
+## v8.38 additions (kret retry + circuit breaker)
+
+retry policy + circuit breaker in pure KSHANA: exponential backoff with deterministic seeded jitter and a closed/open/half-open breaker, caller-supplied time (delayfor/recordfail/shouldretry/nextdelay, allowcall/mode/waituntil).
+
 ## v8.37 additions (krate token bucket)
 
 rate limiter with caller-supplied time (allow/allowcost/tokens), deterministic and testable.
