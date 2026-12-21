@@ -134,6 +134,8 @@ jobs:
         run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v837_tests.py
       - name: v8.38 suite (kret retry + circuit breaker)
         run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v838_tests.py
+      - name: v8.39 suite (LSP URI canonicalization)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v839_tests.py
       - name: Benchmark regression gate (thresholds in bench/baseline.json)
         run: python3 bench/regression.py --runs 3
       - name: Self-hosted compiler suites + emit-c parity

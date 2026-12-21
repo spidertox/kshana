@@ -132,6 +132,16 @@ Legacy keyword syntax (Hinglish, English, and Unicode aliases) still
 compiles for backward compatibility, but it is non-canonical; `kshana fmt`
 rewrites any alias form into the canonical symbol form.
 
+## What's new in v8.39.0
+
+LSP file-URI canonicalization in both language servers: RFC 3986
+percent-encoding/decoding (space, `#`, `?`, `%`, `+`, `:`, Hindi
+UTF-8 paths), `file://localhost` authority, Windows drive URIs
+(`file:///C:/...`), invalid `%` sequences kept literal, and
+open-document override matching the workspace scan even when the
+client sends a non-canonical URI. Remote/UNC authorities remain
+unsupported. Full notes: `docs/releases/v8.39.0.md`.
+
 ## What's new in v8.38.0
 
 `stdlib/kret.ksh` — retry policy + circuit breaker in pure KSHANA: exponential backoff with deterministic seeded jitter and a closed/open/half-open breaker, caller-supplied time (delayfor/recordfail/shouldretry/nextdelay, allowcall/mode/waituntil).
@@ -1196,8 +1206,8 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 ```
 
 Every test program is compiled to a native binary and verified against its
-expected output. Latest run (v8.38.0): **8/8 legacy, 91/91 canonical,
-99/99 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
+expected output. Latest run (v8.39.0): **8/8 legacy, 92/92 canonical,
+100/100 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
 48/50 v6.3 LSP/debugger/platform + 2 mingw skips (both compilers),
 70/70 v6.4 fuzz-regression/security/memory (both compilers),
 44/44 v6.6, 41/41 v6.7, 42/42 v6.8, 44/44 v6.9, 18/18 v7.0,
@@ -1207,10 +1217,11 @@ compiler, 8/8 v7.9 recvt/kweb-stream/binary/slowloris, 6/6
 v8.0 bigint fuzz, 10/10 v8.1 lexer multi-error, 14/14 v8.2 parse multi-error, 4/4 v8.3 owned-buffer registry, 8/8 v8.4 LSP
 multi-diagnostics (both compilers), 5/5 v8.5 playground,
 6/6 each v8.6-v8.24 and v8.26-v8.38 stdlib suites, 7/7 v8.25,
+22/22 v8.39 LSP URI canonicalization (both compilers),
 fixpoint identical
-(Python/stage1/stage2 emit byte-identical C, 28,388 lines),
-346/346 under the self-compiler with emit-c byte-identical
-242/242, playground 49/49 under node,
+(Python/stage1/stage2 emit byte-identical C, 28,475 lines),
+349/349 under the self-compiler with emit-c byte-identical
+244/244, playground 49/49 under node,
 version check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through
 the Python compiler, 2,400 through the self-hosted compiler under
 ASan/UBSan, zero crashes/hangs; v6.6.0 smoke re-run 3,000 + 200x3,

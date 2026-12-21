@@ -2,14 +2,14 @@
 <html lang="en"><head><meta charset="utf-8"><title>Cheatsheet — KSHANA</title><style>
 body{font-family:system-ui,sans-serif;max-width:860px;margin:2rem auto;
 padding:0 1rem;line-height:1.55;color:#1a1a2e;background:#fafafa}
-a{color:#0b7285} code{background:#e9ecef;padding:.1em .3em;border-radius:4px}
+a{color:#b45309} code{background:#e9ecef;padding:.1em .3em;border-radius:4px}
 pre{background:#1a1a2e;color:#e6e6fa;padding:1rem;border-radius:8px;
 overflow-x:auto} pre code{background:none;color:inherit;padding:0}
 table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
 nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
 h1,h2,h3{color:#16213e}
 </style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>KSHANA Cheatsheet (one page)</h1>
-<p>Canonical syntax, v8.38.0 — for AI agents generating KSHANA.</p>
+<p>Canonical syntax, v8.39.0 — for AI agents generating KSHANA.</p>
 <p>Symbols in depth: <a href="symbols.html">SYMBOLS.md</a> · Learn it: <a href="tutorial.html">TUTORIAL.md</a> ·</p>
 <p>Full spec: <code>SPEC.md</code> in the repo (github.com/spidertox/kshana).</p>
 <pre><code class="language-kshana">$fib(n){?n&lt;2{^n}^fib(n-1)+fib(n-2)}t:=0;@i:1..10{t+=fib(i)}!t</code></pre>
@@ -198,7 +198,7 @@ n:=kjparse(&quot;{\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&q
 <p>Warnings: <code>W201</code> unused var · <code>W202</code> unused function · <code>W203</code> missing return ·</p>
 <p><code>W204</code> unreachable · <code>W205</code> shadows global · <code>W206</code> duplicate match case ·</p>
 <p><code>W207</code> constant condition · <code>W208</code> self-assignment · <code>W209</code> no-op <code>+=0</code>/<code>*=1</code> · <code>W210</code> deprecated spelling (legacy Hinglish/<code>sach</code>/<code>jhooth</code>; <code>kshana migrate --write</code> auto-fix).</p>
-<h2>Honest limitations (v8.38.0)</h2>
+<h2>Honest limitations (v8.39.0)</h2>
 <p>No classes/class inheritance (embedding + interfaces instead) or</p>
 <p>lambdas. Sockets are TCP (POSIX + Winsock2 on Windows since v7.5,</p>
 <p>compile-verified via zig, not yet run on real Windows), bool prints <code>true</code>/<code>false</code> (<code>sach</code>/<code>jhooth</code> input still accepted);</p>
@@ -254,8 +254,11 @@ n:=kjparse(&quot;{\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&q
 <p>optimize tail calls (exact traces) — deep recursion ends in <code>R110</code>,</p>
 <p>while <code>--fast</code> tail-calls in constant stack with approximate traces.</p>
 <p>LSP positions are byte offsets; incremental sync, definition,</p>
-<p>references and rename are document-local (imports are not followed;</p>
-<p>rename skips strings/comments and rejects builtin/keyword names). Debugger</p>
+<p>references and rename are workspace-wide (imports are not followed;</p>
+<p>rename skips strings/comments and rejects builtin/keyword names).</p>
+<p>File URIs are canonicalized RFC 3986-style in both servers</p>
+<p>(percent-encoding, localhost authority, Windows drive colon);</p>
+<p>remote/UNC authorities are unsupported. Debugger</p>
 <p>commands share stdin with the program; <code>p</code> shows scalars fully,</p>
 <p>arrays/maps as <code>&lt;ai len=N&gt;</code>, structs/interfaces/Results as <code>&lt;Type&gt;</code>.</p>
 <p>macOS/Windows are untested (audit + guards only; see README matrix);</p>

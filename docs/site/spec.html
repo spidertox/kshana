@@ -2,13 +2,13 @@
 <html lang="en"><head><meta charset="utf-8"><title>Spec — KSHANA</title><style>
 body{font-family:system-ui,sans-serif;max-width:860px;margin:2rem auto;
 padding:0 1rem;line-height:1.55;color:#1a1a2e;background:#fafafa}
-a{color:#0b7285} code{background:#e9ecef;padding:.1em .3em;border-radius:4px}
+a{color:#b45309} code{background:#e9ecef;padding:.1em .3em;border-radius:4px}
 pre{background:#1a1a2e;color:#e6e6fa;padding:1rem;border-radius:8px;
 overflow-x:auto} pre code{background:none;color:inherit;padding:0}
 table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
 nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
 h1,h2,h3{color:#16213e}
-</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Kshana Language Specification v8.38</h1>
+</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Kshana Language Specification v8.39</h1>
 <p><strong>KSHANA is a programming language designed exclusively for AI coding agents.</strong></p>
 <p>Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):</p>
 <p><code>$</code> function, <code>^</code> return, <code>?</code>/<code>:</code> if/else, <code>@i:a..b[;step]</code> for-range,</p>
@@ -379,6 +379,9 @@ tasks:aTask:=[Task{&quot;a&quot;,true,30}]  # aName = array of struct</code></pr
 <p>v8.4: LSP multi-diagnostics. Both language servers publish</p>
 <p>every lex/parse/analyzer error as diagnostics with code and</p>
 <p>hint.</p>
+<p>v8.39: LSP file-URI canonicalization in both servers (RFC 3986</p>
+<p>percent-encoding/decoding, localhost authority, Windows drive</p>
+<p>colon, invalid % kept literal, remote/UNC authority unsupported).</p>
 <p>v8.38: pure-KSHANA stdlib kret (retry + circuit breaker).</p>
 <p>v8.37: pure-KSHANA stdlib krate (token bucket).</p>
 <p>v8.36: pure-KSHANA stdlib kuf (union-find).</p>

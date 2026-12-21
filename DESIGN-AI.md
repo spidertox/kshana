@@ -352,6 +352,15 @@ spellings visible in `check`/`--strict` first. Property testing is
 stdlib-only with its own seeded LCG (global `rnd()` untouched, so a
 reported seed reproduces the failure) and verified shrinking.
 
+## v8.39 additions (LSP URI canonicalization)
+
+Both language servers share one canonical file-URI form: path ->
+URI percent-encodes every byte except unreserved, "/" and the
+Windows drive ":"; URI -> path percent-decodes byte-wise with
+invalid "%" kept literal; "file://localhost" is local, other
+authorities (UNC/remote) unsupported. Client URIs are canonicalized
+at intake so open documents match workspace-scan URIs.
+
 ## v8.38 additions (kret retry + circuit breaker)
 
 retry policy + circuit breaker in pure KSHANA: exponential backoff with deterministic seeded jitter and a closed/open/half-open breaker, caller-supplied time (delayfor/recordfail/shouldretry/nextdelay, allowcall/mode/waituntil).

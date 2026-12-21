@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><title>Design-Ai — KSHANA</title><style>
 body{font-family:system-ui,sans-serif;max-width:860px;margin:2rem auto;
 padding:0 1rem;line-height:1.55;color:#1a1a2e;background:#fafafa}
-a{color:#0b7285} code{background:#e9ecef;padding:.1em .3em;border-radius:4px}
+a{color:#b45309} code{background:#e9ecef;padding:.1em .3em;border-radius:4px}
 pre{background:#1a1a2e;color:#e6e6fa;padding:1rem;border-radius:8px;
 overflow-x:auto} pre code{background:none;color:inherit;padding:0}
 table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
@@ -341,6 +341,13 @@ h1,h2,h3{color:#16213e}
 <p>spellings visible in <code>check</code>/<code>--strict</code> first. Property testing is</p>
 <p>stdlib-only with its own seeded LCG (global <code>rnd()</code> untouched, so a</p>
 <p>reported seed reproduces the failure) and verified shrinking.</p>
+<h2>v8.39 additions (LSP URI canonicalization)</h2>
+<p>Both language servers share one canonical file-URI form: path -&gt;</p>
+<p>URI percent-encodes every byte except unreserved, &quot;/&quot; and the</p>
+<p>Windows drive &quot;:&quot;; URI -&gt; path percent-decodes byte-wise with</p>
+<p>invalid &quot;%&quot; kept literal; &quot;file://localhost&quot; is local, other</p>
+<p>authorities (UNC/remote) unsupported. Client URIs are canonicalized</p>
+<p>at intake so open documents match workspace-scan URIs.</p>
 <h2>v8.38 additions (kret retry + circuit breaker)</h2>
 <p>retry policy + circuit breaker in pure KSHANA: exponential backoff with deterministic seeded jitter and a closed/open/half-open breaker, caller-supplied time (delayfor/recordfail/shouldretry/nextdelay, allowcall/mode/waituntil).</p>
 <h2>v8.37 additions (krate token bucket)</h2>

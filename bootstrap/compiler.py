@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-VERSION = "8.38.0"
+VERSION = "8.39.0"
 # Deeply nested (but valid) programs recurse in parser/analyzer/codegen;
 # CPython frames are heap-allocated, so a generous limit is safe and
 # matches the self-hosted compiler, which handles thousands of levels.
@@ -11416,14 +11416,109 @@ LSP_SNIPPETS = [
 ]
 
 
+# LSP file-URI conversion (v8.39): one canonical form in both
+# compilers. Path -> URI percent-encodes every byte except unreserved
+# (A-Za-z0-9-._~), "/" and the Windows drive ":" (RFC 3986, UTF-8
+# bytes, uppercase hex). URI -> path percent-decodes byte-wise;
+# invalid "%" sequences stay literal and invalid UTF-8 bytes survive
+# via surrogateescape, matching the self-hosted byte strings.
+# "file://localhost/..." is local; any other authority (UNC/remote)
+# returns "" (unsupported). Mirror of self/cli.ksh lsp_uripath /
+# lsp_pathuri / lsp_canonuri -- keep byte-identical.
+_LSP_ALPHA = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+_LSP_KEEP = _LSP_ALPHA + "0123456789/._-~"
+
+
+def _lsp_isdrive(path: str) -> bool:
+    return len(path) >= 2 and path[0] in _LSP_ALPHA and path[1] == ":"
+
+
+def _lsp_normpath(path: str) -> str:
+    # Same lexical algorithm as self/cli.ksh normpath.
+    absp = path.startswith("/")
+    out = []
+    for part in path.split("/"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            if out and out[-1] != "..":
+                out.pop()
+            elif not absp:
+                out.append(part)
+        else:
+            out.append(part)
+    r = "/".join(out)
+    if absp:
+        r = "/" + r
+    return r or "."
+
+
 def _lsp_uripath(uri: str) -> str:
-    if not uri.startswith("file://"):
+    if not uri.lower().startswith("file:"):
         return ""
-    from urllib.parse import unquote
-    path = unquote(uri[7:])
-    if len(path) > 2 and path[2] == ":":
+    rest = uri[5:]
+    if rest.startswith("//"):
+        rest = rest[2:]
+        if rest.startswith("/"):
+            rest_path = rest
+        else:
+            slash = rest.find("/")
+            auth = rest if slash < 0 else rest[:slash]
+            if auth.lower() != "localhost":
+                return ""
+            rest_path = "/" if slash < 0 else rest[slash:]
+    else:
+        rest_path = rest
+    raw = bytearray()
+    i = 0
+    while i < len(rest_path):
+        ch = rest_path[i]
+        if ch == "%" and i + 2 <= len(rest_path) - 1:
+            try:
+                raw.append(int(rest_path[i + 1:i + 3], 16))
+                i += 3
+                continue
+            except ValueError:
+                pass
+        raw.extend(ch.encode("utf-8", "surrogateescape"))
+        i += 1
+    path = bytes(raw).decode("utf-8", "surrogateescape")
+    if len(path) > 2 and path[0] == "/" and _lsp_isdrive(path[1:]):
         path = path[1:]
     return path
+
+
+def _lsp_pathuri(path: str) -> str:
+    drive = _lsp_isdrive(path)
+    if drive:
+        path = _lsp_normpath(path.replace("\\", "/"))
+        if len(path) == 2:
+            path += "/"
+        elif path[2] != "/":
+            path = path[:2] + "/" + path[2:]
+    elif path.startswith("/"):
+        path = _lsp_normpath(path)
+    else:
+        path = _lsp_normpath(os.getcwd() + "/" + path)
+    out = "file://" + ("/" if drive else "")
+    for k, byte in enumerate(os.fsencode(path)):
+        ch = chr(byte)
+        if ch in _LSP_KEEP or (drive and k == 1 and ch == ":"):
+            out += ch
+        else:
+            out += "%%%02X" % byte
+    return out
+
+
+def _lsp_canon_uri(uri: str) -> str:
+    """Canonical form of a client file URI (lowercase hex, %7E,
+    localhost authority, encoded drive colon all normalize), so an
+    open document matches the workspace-scan URI for the same file.
+    Non-file and remote-authority URIs pass through unchanged."""
+    if not uri.lower().startswith("file:"):
+        return uri
+    path = _lsp_uripath(uri)
+    return _lsp_pathuri(path) if path else uri
 
 
 def _lsp_diag(line, col, severity, message, code):
@@ -11721,7 +11816,8 @@ def _lsp_workspace_docs(docs: dict, root: str) -> dict:
                     continue
                 p = Path(dirpath) / fn
                 try:
-                    out[p.as_uri()] = p.read_text(encoding="utf-8")
+                    out[_lsp_pathuri(str(p))] = \
+                        p.read_text(encoding="utf-8")
                     count += 1
                 except (OSError, UnicodeDecodeError):
                     continue
@@ -11756,7 +11852,8 @@ def run_lsp() -> int:
     stream_in, stream_out = sys.stdin.buffer, sys.stdout.buffer
 
     def send(obj):
-        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        body = json.dumps(obj, ensure_ascii=False)\
+            .encode("utf-8", "replace")
         stream_out.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
         stream_out.flush()
 
@@ -11790,7 +11887,7 @@ def run_lsp() -> int:
         msg_id = msg.get("id")
         params = msg.get("params") or {}
         text_doc = params.get("textDocument") or {}
-        uri = text_doc.get("uri", "")
+        uri = _lsp_canon_uri(text_doc.get("uri", ""))
         if method == "exit":
             return 0 if shutdown else 1
         elif method == "initialize":

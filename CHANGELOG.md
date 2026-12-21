@@ -10,6 +10,13 @@ before that), so early entries summarize what those documents record
 rather than quoting per-commit history. Dates are given only where the
 project record states them.
 
+## [8.39.0] - 2026-12-21
+
+LSP file-URI canonicalization in both servers (RFC 3986
+percent-encoding/decoding, localhost authority, Windows drive
+colon, invalid % kept literal).
+Docs/Termux/Intelli plugin synced (plugin v1.48.0).
+
 ## [8.38.0] - 2026-12-21
 
 Pure-KSHANA stdlib kret: retry policy + circuit breaker.

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="KSHANA logo">
+  <defs>
+    <linearGradient id="g" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#F59E0B"/>
+      <stop offset=".55" stop-color="#FBBF24"/>
+      <stop offset="1" stop-color="#FDE68A"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#140E04"/>
+  <!-- Clock ring: samay, the smallest moment (kshana) -->
+  <circle cx="256" cy="256" r="176" fill="none" stroke="url(#g)" stroke-width="30"/>
+  <!-- 12 hour ticks -->
+  <g stroke="url(#g)" stroke-width="11" stroke-linecap="round">
+    <line x1="256" y1="104" x2="256" y2="124"/>
+    <line x1="332" y1="124" x2="322" y2="142"/>
+    <line x1="388" y1="180" x2="370" y2="190"/>
+    <line x1="408" y1="256" x2="388" y2="256"/>
+    <line x1="388" y1="332" x2="370" y2="322"/>
+    <line x1="332" y1="388" x2="322" y2="370"/>
+    <line x1="256" y1="408" x2="256" y2="388"/>
+    <line x1="180" y1="388" x2="190" y2="370"/>
+    <line x1="124" y1="332" x2="142" y2="322"/>
+    <line x1="104" y1="256" x2="124" y2="256"/>
+    <line x1="124" y1="180" x2="142" y2="190"/>
+    <line x1="180" y1="124" x2="190" y2="142"/>
+  </g>
+  <!-- Hands at 8 and 4 form the ^ return sigil -->
+  <path d="M146 320 L256 256 L366 320" fill="none" stroke="url(#g)" stroke-width="38" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="256" cy="256" r="20" fill="#FBBF24"/>
+</svg>

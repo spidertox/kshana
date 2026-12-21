@@ -153,8 +153,8 @@ def main():
         inp = f"Content-Length: {len(msg)}\r\n\r\n{msg}"
         r = subprocess.run(cmd + ["lsp"], input=inp,
                            capture_output=True, text=True, timeout=60)
-        check(f"{label} lsp initialize v8.38.0",
-              '"version":"8.38.0"' in r.stdout.replace(" ", ""),
+        check(f"{label} lsp initialize v8.39.0",
+              '"version":"8.39.0"' in r.stdout.replace(" ", ""),
               f"out={r.stdout[:200]!r}")
     print(f"\n{passed} passed, {failed} failed")
     return 1 if failed else 0

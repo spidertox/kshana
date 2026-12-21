@@ -1,6 +1,6 @@
 # KSHANA ko Termux packages mein submit karna — guide
 
-Status: **v8.38.0 ke liye taiyaar hai, submit NAHI kiya gaya.**
+Status: **v8.39.0 ke liye taiyaar hai, submit NAHI kiya gaya.**
 Phase L verification (2026-12-20): `release/kshana.c` zig cc se
 `aarch64-linux-musl` target par cross-compile hua (static ELF;
 zig 0.17 android/bionic libc nahi deta, isliye yeh Termux proof
@@ -21,7 +21,7 @@ maintainer bhi wahi hoga.
    version yahan rakho).
 2. **SHA256 bharo.** Tag banne ke baad:
    ```bash
-   curl -L https://github.com/spidertox/kshana/archive/refs/tags/v8.38.0.tar.gz -o kshana.tar.gz
+   curl -L https://github.com/spidertox/kshana/archive/refs/tags/v8.39.0.tar.gz -o kshana.tar.gz
    sha256sum kshana.tar.gz
    ```
    Yeh hash `build.sh` mein `REPLACE_WITH_SHA256_OF_RELEASE_TARBALL`

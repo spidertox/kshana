@@ -5,7 +5,7 @@
 &"analyze.ksh"
 &"codegen.ksh"
 &"fmtlib.ksh"
-VERSION:s:="8.38.0"
+VERSION:s:="8.39.0"
 clifile:s:=""
 jsonerr:b:=false
 $classify(msg:s):as{
@@ -1713,9 +1713,32 @@ q:=p
 ~q<|msg|&&!has(",}] \t\n",msg[q]){q+=1}
 ^msg[p:q]
 }
+# LSP file-URI conversion (v8.39): one canonical form in both
+# compilers. Path -> URI percent-encodes every byte except unreserved
+# (A-Za-z0-9-._~), "/" and the Windows drive ":" (RFC 3986, UTF-8
+# bytes, uppercase hex). URI -> path percent-decodes byte-wise;
+# invalid "%" sequences stay literal. "file://localhost/..." is
+# local; any other authority (UNC/remote) returns "" (unsupported).
+# Mirror of bootstrap/compiler.py _lsp_uripath/_lsp_pathuri/
+# _lsp_canon_uri -- keep byte-identical.
+$lsp_isdrive(p:s):b{
+^|p|>=2&&has("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",p[0])&&p[1]==":"
+}
 $lsp_uripath(uri:s):s{
-?!pre(uri,"file://"){^""}
-p:=uri[7:]
+?!pre(lo(uri),"file:"){^""}
+p:=uri[5:]
+?pre(p,"//"){
+rest:=p[2:]
+?pre(rest,"/"){p:=rest}:{
+slash:=-1
+@k:0..|rest|-1{?slash<0&&rest[k]=="/"{slash:=k}}
+auth:=rest
+?slash>=0{auth:=rest[0:slash]}
+?lo(auth)!="localhost"{^""}
+p:="/"
+?slash>=0{p:=rest[slash:]}
+}
+}
 r:=""
 k:=0
 ~k<|p|{
@@ -1730,21 +1753,36 @@ d:=h[di]
 }
 r+=p[k];k+=1
 }
-?|r|>2&&r[2]==":"{r:=r[1:]}
+?|r|>2&&r[0]=="/"&&lsp_isdrive(r[1:]){r:=r[1:]}
 ^r
 }
-# path -> file:// URI with percent-encoding (v7.6): unreserved and
-# "/" and drive ":" stay, every other byte becomes %XX (UTF-8 paths
-# encode byte-wise, matching Path.as_uri() in the Python compiler)
 $lsp_pathuri(path:s):s{
+drive:=lsp_isdrive(path)
+?drive{
+np:=""
+@k:0..|path|-1{?path[k]=="\\"{np+="/"}:{np+=path[k]}}
+path:=normpath(np)
+?|path|==2{path+="/"}:?path[2]!="/"{path:=path[0:2]+"/"+path[2:]}
+}:?pre(path,"/"){path:=normpath(path)}:{path:=abspath(path)}
 tab:="0123456789ABCDEF"
 out:="file://"
+?drive{out+="/"}
 @k:0..|path|-1{
 c:=ord(path,k)
 ch:=path[k]
-?alp(ch)||dig(ch)||has("/._-~:",ch){out+=ch}:{out+="%"+tab[c/16]+tab[c%16]}
+?has("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/._-~",ch)||(drive&&k==1&&ch==":"){out+=ch}:{out+="%"+tab[c/16]+tab[c%16]}
 }
 ^out
+}
+# Canonical form of a client file URI (lowercase hex, %7E, localhost
+# authority, encoded drive colon all normalize), so an open document
+# matches the workspace-scan URI for the same file. Non-file and
+# remote-authority URIs pass through unchanged.
+$lsp_canonuri(uri:s):s{
+?!pre(lo(uri),"file:"){^uri}
+p:=lsp_uripath(uri)
+?p==""{^uri}
+^lsp_pathuri(p)
 }
 $lsp_diag1(line:i,col:i,sev:i,msg:s,code:s):s{
 l:=line-1;?l<0{l:=0}
@@ -2071,6 +2109,7 @@ $lsp_ws_scan(dirpath:s){
 ?|lspwuri|>=500{^}
 @e:ls(dirpath){
 full:=dirpath+"/"+e
+?suf(dirpath,"/"){full:=dirpath+e}
 ?isd(full){
 ?e!=".git"&&e!="node_modules"{lsp_ws_scan(full)}
 }:?suf(e,".ksh")&&|lspwuri|<500{
@@ -2178,7 +2217,7 @@ idraw:=lsp_idraw(body)
 ?lspshutdown{^0}
 ^1
 }
-uri:=jget(body,"params.textDocument.uri")
+uri:=lsp_canonuri(jget(body,"params.textDocument.uri"))
 ?=method{
 "initialize"{
 lsproot:=lsp_uripath(jget(body,"params.rootUri"))

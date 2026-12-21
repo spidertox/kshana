@@ -949,3 +949,11 @@ Demo: `examples/v837.ksh`.
 
 `&"stdlib/kret.ksh"` — retry policy + circuit breaker in pure KSHANA: exponential backoff with deterministic seeded jitter and a closed/open/half-open breaker, caller-supplied time (delayfor/recordfail/shouldretry/nextdelay, allowcall/mode/waituntil).
 Demo: `examples/v838.ksh`.
+
+## v8.39: LSP URI canonicalization
+
+Both language servers canonicalize file URIs RFC 3986-style, so
+paths with spaces, `#`, `%`, `+` or Hindi names, `file://localhost`
+URIs and Windows drive URIs (`file:///C:/...`) resolve to the same
+document for definition/references/rename.
+Demo: `examples/v839.ksh`.

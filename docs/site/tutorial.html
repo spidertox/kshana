@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><title>Tutorial — KSHANA</title><style>
 body{font-family:system-ui,sans-serif;max-width:860px;margin:2rem auto;
 padding:0 1rem;line-height:1.55;color:#1a1a2e;background:#fafafa}
-a{color:#0b7285} code{background:#e9ecef;padding:.1em .3em;border-radius:4px}
+a{color:#b45309} code{background:#e9ecef;padding:.1em .3em;border-radius:4px}
 pre{background:#1a1a2e;color:#e6e6fa;padding:1rem;border-radius:8px;
 overflow-x:auto} pre code{background:none;color:inherit;padding:0}
 table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
@@ -648,4 +648,10 @@ kr_readtimeout:=5000</code></pre>
 <p>Demo: <code>examples/v837.ksh</code>.</p>
 <h2>v8.38: kret retry + circuit breaker</h2>
 <p><code>&amp;&quot;stdlib/kret.ksh&quot;</code> — retry policy + circuit breaker in pure KSHANA: exponential backoff with deterministic seeded jitter and a closed/open/half-open breaker, caller-supplied time (delayfor/recordfail/shouldretry/nextdelay, allowcall/mode/waituntil).</p>
-<p>Demo: <code>examples/v838.ksh</code>.</p></body></html>
+<p>Demo: <code>examples/v838.ksh</code>.</p>
+<h2>v8.39: LSP URI canonicalization</h2>
+<p>Both language servers canonicalize file URIs RFC 3986-style, so</p>
+<p>paths with spaces, <code>#</code>, <code>%</code>, <code>+</code> or Hindi names, <code>file://localhost</code></p>
+<p>URIs and Windows drive URIs (<code>file:///C:/...</code>) resolve to the same</p>
+<p>document for definition/references/rename.</p>
+<p>Demo: <code>examples/v839.ksh</code>.</p></body></html>

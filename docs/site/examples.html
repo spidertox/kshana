@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><title>Examples — KSHANA</title><style>
 body{font-family:system-ui,sans-serif;max-width:860px;margin:2rem auto;
 padding:0 1rem;line-height:1.55;color:#1a1a2e;background:#fafafa}
-a{color:#0b7285} code{background:#e9ecef;padding:.1em .3em;border-radius:4px}
+a{color:#b45309} code{background:#e9ecef;padding:.1em .3em;border-radius:4px}
 pre{background:#1a1a2e;color:#e6e6fa;padding:1rem;border-radius:8px;
 overflow-x:auto} pre code{background:none;color:inherit;padding:0}
 table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
@@ -951,6 +951,25 @@ b:=kbrnew(2,10.0)
 b.recordfail(0.0)
 b.recordfail(1.0)
 !&quot;breaker:&quot;,b.mode(5.0),&quot;allow:&quot;,b.allowcall(5.0),&quot;probe at 11:&quot;,b.allowcall(11.0)
+</code></pre>
+<h2>v839.ksh</h2>
+<p>v839.ksh — v8.39 demo: LSP file-URI percent-encoding.</p>
+<pre><code># v839.ksh — v8.39 demo: LSP file-URI percent-encoding.
+# Both language servers canonicalize file URIs (RFC 3986): every byte
+# except unreserved, &quot;/&quot; and the Windows drive &quot;:&quot; becomes %XX, so
+# space/#/%/+/Hindi paths match between client and server.
+$enc839(p:s):s{
+tab:=&quot;0123456789ABCDEF&quot;
+out:=&quot;file://&quot;
+@k:0..|p|-1{
+c:=ord(p,k)
+ch:=p[k]
+?has(&quot;ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/._-~&quot;,ch){out+=ch}:{out+=&quot;%&quot;+tab[c/16]+tab[c%16]}
+}
+^out
+}
+!enc839(&quot;/tmp/my proj #1/a+b.ksh&quot;)
+!enc839(&quot;/tmp/हिंदी/फ़ाइल.ksh&quot;)
 </code></pre>
 <h2>v84.ksh</h2>
 <p>v84.ksh — v8.4 demo: LSP publishes every lex/parse/analyzer</p>

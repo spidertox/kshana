@@ -1,6 +1,6 @@
 # KSHANA Cheatsheet (one page)
 
-Canonical syntax, v8.38.0 — for AI agents generating KSHANA.
+Canonical syntax, v8.39.0 — for AI agents generating KSHANA.
 Symbols in depth: [SYMBOLS.md](SYMBOLS.md) · Learn it: [TUTORIAL.md](TUTORIAL.md) ·
 Full spec: `SPEC.md` in the repo (github.com/spidertox/kshana).
 
@@ -232,7 +232,7 @@ Warnings: `W201` unused var · `W202` unused function · `W203` missing return �
 `W204` unreachable · `W205` shadows global · `W206` duplicate match case ·
 `W207` constant condition · `W208` self-assignment · `W209` no-op `+=0`/`*=1` · `W210` deprecated spelling (legacy Hinglish/`sach`/`jhooth`; `kshana migrate --write` auto-fix).
 
-## Honest limitations (v8.38.0)
+## Honest limitations (v8.39.0)
 
 No classes/class inheritance (embedding + interfaces instead) or
 lambdas. Sockets are TCP (POSIX + Winsock2 on Windows since v7.5,
@@ -289,8 +289,11 @@ trace lines are function definition lines; default builds do not
 optimize tail calls (exact traces) — deep recursion ends in `R110`,
 while `--fast` tail-calls in constant stack with approximate traces.
 LSP positions are byte offsets; incremental sync, definition,
-references and rename are document-local (imports are not followed;
-rename skips strings/comments and rejects builtin/keyword names). Debugger
+references and rename are workspace-wide (imports are not followed;
+rename skips strings/comments and rejects builtin/keyword names).
+File URIs are canonicalized RFC 3986-style in both servers
+(percent-encoding, localhost authority, Windows drive colon);
+remote/UNC authorities are unsupported. Debugger
 commands share stdin with the program; `p` shows scalars fully,
 arrays/maps as `<ai len=N>`, structs/interfaces/Results as `<Type>`.
 macOS/Windows are untested (audit + guards only; see README matrix);
