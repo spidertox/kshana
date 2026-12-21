@@ -924,3 +924,23 @@ Demo: `examples/v832.ksh`.
 
 `&"stdlib/klru.ksh"` gives a capacity-bounded LRU cache.
 Demo: `examples/v833.ksh`.
+
+## v8.34: kbloom Bloom filter
+
+`&"stdlib/kbloom.ksh"` — probabilistic set, no false negatives, double hashing over a bit array (add/has/count/fill).
+Demo: `examples/v834.ksh`.
+
+## v8.35: kheap priority queue
+
+`&"stdlib/kheap.ksh"` — min-heap with int priority and string payload (add/pop/peek/size/empty).
+Demo: `examples/v835.ksh`.
+
+## v8.36: kuf union-find
+
+`&"stdlib/kuf.ksh"` — disjoint set with path compression and union by size (union/find/connected/components/size).
+Demo: `examples/v836.ksh`.
+
+## v8.37: krate token bucket
+
+`&"stdlib/krate.ksh"` — rate limiter with caller-supplied time (allow/allowcost/tokens), deterministic and testable.
+Demo: `examples/v837.ksh`.

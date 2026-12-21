@@ -50,3 +50,41 @@ sh self/bootstrap.sh
 KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/fuzz_compiler.py \
     --cases 3000 --self-cases 200 --seed 12345
 ```
+
+## Release workflow (`release.yml`)
+
+`release.yml` in this directory publishes a GitHub Release with
+native binaries. It builds `release/kshana.c` on real GitHub
+runners (Linux x86_64, Windows x86_64, macOS arm64, macOS x86_64),
+smoke-tests each binary on that OS (`fib(20)=6765`), zips the
+assets with `SHA256SUMS.txt`, and creates (or updates) the release
+with notes from `docs/releases/<version>.md`. No secrets are
+needed; it uses the built-in `GITHUB_TOKEN` with
+`permissions: contents: write`.
+
+Enable it the same way as CI — move the file once (the Muse
+GitHub App cannot write under `.github/workflows/`, 403):
+
+Option A — GitHub web UI:
+
+1. Open `ci/release.yml` on GitHub, copy its contents.
+2. **Actions** tab → **New workflow** → **set up a workflow yourself**.
+3. Name it `release.yml`, paste, commit to `main`.
+
+Option B — local git:
+
+```sh
+mkdir -p .github/workflows
+git mv ci/release.yml .github/workflows/release.yml
+git commit -m "ci: enable release workflow"
+git push
+```
+
+Then publish a release either way:
+
+- **Actions** tab → **Release** → **Run workflow** → enter the
+  version (for example `v8.37.0`) → **Run workflow**, or
+- push a tag: `git tag v8.37.0 && git push origin v8.37.0`.
+
+The release appears under the repo's **Releases** with one zip per
+platform plus `SHA256SUMS.txt`.

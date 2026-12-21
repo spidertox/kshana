@@ -10,6 +10,26 @@ before that), so early entries summarize what those documents record
 rather than quoting per-commit history. Dates are given only where the
 project record states them.
 
+## [8.37.0] - 2026-12-21
+
+Pure-KSHANA stdlib krate: token bucket.
+Docs/Termux/Intelli plugin synced (plugin v1.46.0).
+
+## [8.36.0] - 2026-12-21
+
+Pure-KSHANA stdlib kuf: union-find.
+Docs/Termux/Intelli plugin synced (plugin v1.45.0).
+
+## [8.35.0] - 2026-12-21
+
+Pure-KSHANA stdlib kheap: priority queue.
+Docs/Termux/Intelli plugin synced (plugin v1.44.0).
+
+## [8.34.0] - 2026-12-21
+
+Pure-KSHANA stdlib kbloom: Bloom filter.
+Docs/Termux/Intelli plugin synced (plugin v1.43.0).
+
 ## [8.33.0] - 2026-12-21
 
 Pure-KSHANA stdlib klru: LRU cache.

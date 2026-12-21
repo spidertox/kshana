@@ -132,6 +132,30 @@ Legacy keyword syntax (Hinglish, English, and Unicode aliases) still
 compiles for backward compatibility, but it is non-canonical; `kshana fmt`
 rewrites any alias form into the canonical symbol form.
 
+## What's new in v8.37.0
+
+`stdlib/krate.ksh` — token bucket in pure KSHANA: rate limiter with caller-supplied time (allow/allowcost/tokens), deterministic and testable.
+Full notes:
+`docs/releases/v8.37.0.md`.
+
+## What's new in v8.36.0
+
+`stdlib/kuf.ksh` — union-find in pure KSHANA: disjoint set with path compression and union by size (union/find/connected/components/size).
+Full notes:
+`docs/releases/v8.36.0.md`.
+
+## What's new in v8.35.0
+
+`stdlib/kheap.ksh` — priority queue in pure KSHANA: min-heap with int priority and string payload (add/pop/peek/size/empty).
+Full notes:
+`docs/releases/v8.35.0.md`.
+
+## What's new in v8.34.0
+
+`stdlib/kbloom.ksh` — Bloom filter in pure KSHANA: probabilistic set, no false negatives, double hashing over a bit array (add/has/count/fill).
+Full notes:
+`docs/releases/v8.34.0.md`.
+
 ## What's new in v8.33.0
 
 `stdlib/klru.ksh` — LRU cache in pure KSHANA: capacity-bounded
@@ -1166,8 +1190,8 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 ```
 
 Every test program is compiled to a native binary and verified against its
-expected output. Latest run (v8.33.0): **8/8 legacy, 86/86 canonical,
-94/94 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
+expected output. Latest run (v8.37.0): **8/8 legacy, 90/90 canonical,
+98/98 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
 48/50 v6.3 LSP/debugger/platform + 2 mingw skips (both compilers),
 70/70 v6.4 fuzz-regression/security/memory (both compilers),
 44/44 v6.6, 41/41 v6.7, 42/42 v6.8, 44/44 v6.9, 18/18 v7.0,
@@ -1176,11 +1200,11 @@ expected output. Latest run (v8.33.0): **8/8 legacy, 86/86 canonical,
 compiler, 8/8 v7.9 recvt/kweb-stream/binary/slowloris, 6/6
 v8.0 bigint fuzz, 10/10 v8.1 lexer multi-error, 14/14 v8.2 parse multi-error, 4/4 v8.3 owned-buffer registry, 8/8 v8.4 LSP
 multi-diagnostics (both compilers), 5/5 v8.5 playground,
-6/6 each v8.6-v8.24 and v8.26-v8.33 stdlib suites, 7/7 v8.25,
+6/6 each v8.6-v8.24 and v8.26-v8.37 stdlib suites, 7/7 v8.25,
 fixpoint identical
 (Python/stage1/stage2 emit byte-identical C, 28,388 lines),
-326/326 under the self-compiler with emit-c byte-identical
-227/227, playground 49/49 under node,
+342/342 under the self-compiler with emit-c byte-identical
+239/239, playground 49/49 under node,
 version check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through
 the Python compiler, 2,400 through the self-hosted compiler under
 ASan/UBSan, zero crashes/hangs; v6.6.0 smoke re-run 3,000 + 200x3,

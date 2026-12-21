@@ -1,0 +1,108 @@
+# KSHANA Release -- workflow se GitHub Release + binaries.
+#
+# NOTE: ye file ci/ mein hai kyunki automation ko .github/workflows/
+# mein write permission nahi hai (403). Enable karne ke liye is file ko
+# .github/workflows/release.yml par move karo, phir:
+#   - Actions tab -> Release -> Run workflow -> version (jaise v8.37.0), ya
+#   - tag push karo: git tag v8.37.0 && git push origin v8.37.0
+# Binaries asli OS runners par bante aur smoke-test hote hain.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version tag (jaise v8.37.0)"
+        required: true
+        type: string
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            asset: linux-x86_64
+            cc: gcc
+            exe: kshana
+          - os: windows-latest
+            asset: windows-x86_64
+            cc: gcc
+            exe: kshana.exe
+          - os: macos-latest
+            asset: macos-arm64
+            cc: clang
+            exe: kshana
+          - os: macos-15-intel
+            asset: macos-x86_64
+            cc: clang
+            exe: kshana
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build native compiler from release/kshana.c
+        shell: bash
+        run: |
+          extra=""
+          case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) extra="-lws2_32";; esac
+          ${{ matrix.cc }} -O2 -std=c11 -w -fno-omit-frame-pointer \
+            -o "${{ matrix.exe }}" release/kshana.c -lm -pthread $extra
+      - name: Smoke test on this OS
+        shell: bash
+        run: |
+          ./${{ matrix.exe }} --version
+          printf '$fib(n){?n<2{^n}^fib(n-1)+fib(n-2)}!fib(20)' > smoke.ksh
+          out=$(./${{ matrix.exe }} run smoke.ksh)
+          echo "smoke output: $out"
+          test "$out" = "6765"
+      - name: Package
+        shell: bash
+        run: |
+          version="${{ inputs.version || github.ref_name }}"
+          mkdir -p dist
+          cp "${{ matrix.exe }}" "dist/"
+          cp README.md LICENSE dist/ 2>/dev/null || true
+          cd dist
+          if command -v zip >/dev/null; then
+            zip -r "../kshana-${version}-${{ matrix.asset }}.zip" .
+          else
+            python3 -c "import shutil; shutil.make_archive('../kshana-${version}-${{ matrix.asset }}','zip','.')" || \
+            python -c "import shutil; shutil.make_archive('../kshana-${version}-${{ matrix.asset }}','zip','.')"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kshana-${{ matrix.asset }}
+          path: kshana-*.zip
+
+  release:
+    name: publish release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Checksums
+        run: cd assets && sha256sum *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${{ inputs.version || github.ref_name }}"
+          notes="docs/releases/${version}.md"
+          if gh release view "$version" >/dev/null 2>&1; then
+            gh release upload "$version" assets/* --clobber
+          elif [ -f "$notes" ]; then
+            gh release create "$version" assets/* --title "KSHANA $version" --notes-file "$notes"
+          else
+            gh release create "$version" assets/* --title "KSHANA $version" --generate-notes
+          fi

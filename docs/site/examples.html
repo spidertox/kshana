@@ -907,6 +907,40 @@ c.put(&quot;user:2&quot;,&quot;Shiv&quot;)
 c.put(&quot;user:3&quot;,&quot;Arya&quot;)
 !&quot;keys LRU-&gt;MRU:&quot;,c.keys(),&quot;user:2 cached:&quot;,c.has(&quot;user:2&quot;)
 </code></pre>
+<h2>v834.ksh</h2>
+<p>v834.ksh — v8.34 demo: kbloom Bloom filter in pure KSHANA.</p>
+<pre><code># v834.ksh — v8.34 demo: kbloom Bloom filter in pure KSHANA.
+&amp;&quot;../stdlib/kbloom.ksh&quot;
+b:=kblnew(8192,7)
+@i:0..999{b.add(&quot;user&quot;+ts(i))}
+!&quot;user42 seen:&quot;,b.has(&quot;user42&quot;),&quot;user9999 seen:&quot;,b.has(&quot;user9999&quot;),&quot;count:&quot;,b.count()
+</code></pre>
+<h2>v835.ksh</h2>
+<p>v835.ksh — v8.35 demo: kheap priority queue in pure KSHANA.</p>
+<pre><code># v835.ksh — v8.35 demo: kheap priority queue in pure KSHANA.
+&amp;&quot;../stdlib/kheap.ksh&quot;
+h:=khpnew()
+h.add(3,&quot;write docs&quot;)
+h.add(1,&quot;fix crash&quot;)
+h.add(2,&quot;ship release&quot;)
+~!h.empty(){!&quot;next:&quot;,h.pop()}
+</code></pre>
+<h2>v836.ksh</h2>
+<p>v836.ksh — v8.36 demo: kuf union-find in pure KSHANA.</p>
+<pre><code># v836.ksh — v8.36 demo: kuf union-find in pure KSHANA.
+&amp;&quot;../stdlib/kuf.ksh&quot;
+u:=kufnew(5)
+u.union(0,1);u.union(1,2);u.union(3,4)
+!&quot;components:&quot;,u.components(),&quot;0~2:&quot;,u.connected(0,2),&quot;0~3:&quot;,u.connected(0,3)
+</code></pre>
+<h2>v837.ksh</h2>
+<p>v837.ksh — v8.37 demo: krate token bucket in pure KSHANA.</p>
+<pre><code># v837.ksh — v8.37 demo: krate token bucket in pure KSHANA.
+&amp;&quot;../stdlib/krate.ksh&quot;
+r:=krbnew(3.0,1.0)
+@i:0..4{!&quot;t=0 allow:&quot;,r.allow(0.0)}
+!&quot;t=2 allow:&quot;,r.allow(2.0),&quot;tokens:&quot;,r.tokens(2.0)
+</code></pre>
 <h2>v84.ksh</h2>
 <p>v84.ksh — v8.4 demo: LSP publishes every lex/parse/analyzer</p>
 <pre><code># v84.ksh — v8.4 demo: LSP publishes every lex/parse/analyzer

@@ -1,4 +1,4 @@
-# Kshana Language Specification v8.33
+# Kshana Language Specification v8.37
 
 **KSHANA is a programming language designed exclusively for AI coding agents.**
 Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):
@@ -398,6 +398,10 @@ v8.4: LSP multi-diagnostics. Both language servers publish
 every lex/parse/analyzer error as diagnostics with code and
 hint.
 
+v8.37: pure-KSHANA stdlib krate (token bucket).
+v8.36: pure-KSHANA stdlib kuf (union-find).
+v8.35: pure-KSHANA stdlib kheap (priority queue).
+v8.34: pure-KSHANA stdlib kbloom (Bloom filter).
 v8.33: pure-KSHANA stdlib klru (LRU cache).
 v8.32: pure-KSHANA stdlib ktrie (prefix trie).
 v8.31: pure-KSHANA stdlib kexpr (expression evaluator).

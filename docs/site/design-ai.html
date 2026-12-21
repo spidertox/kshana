@@ -341,6 +341,14 @@ h1,h2,h3{color:#16213e}
 <p>spellings visible in <code>check</code>/<code>--strict</code> first. Property testing is</p>
 <p>stdlib-only with its own seeded LCG (global <code>rnd()</code> untouched, so a</p>
 <p>reported seed reproduces the failure) and verified shrinking.</p>
+<h2>v8.37 additions (krate token bucket)</h2>
+<p>rate limiter with caller-supplied time (allow/allowcost/tokens), deterministic and testable.</p>
+<h2>v8.36 additions (kuf union-find)</h2>
+<p>disjoint set with path compression and union by size (union/find/connected/components/size).</p>
+<h2>v8.35 additions (kheap priority queue)</h2>
+<p>min-heap with int priority and string payload (add/pop/peek/size/empty).</p>
+<h2>v8.34 additions (kbloom Bloom filter)</h2>
+<p>probabilistic set, no false negatives, double hashing over a bit array (add/has/count/fill).</p>
 <h2>v8.33 additions (klru LRU cache)</h2>
 <p>Parallel key/value arrays in LRU-to-MRU order; promotion and</p>
 <p>eviction are in-place shifts (struct field reassignment does</p>

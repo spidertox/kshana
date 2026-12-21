@@ -2,13 +2,13 @@ TERMUX_PKG_HOMEPAGE=https://github.com/spidertox/kshana
 TERMUX_PKG_DESCRIPTION="KSHANA - symbol-based programming language designed exclusively for AI coding agents"
 TERMUX_PKG_LICENSE="MIT"
 TERMUX_PKG_MAINTAINER="@spidertox"
-# NOTE: v8.33.0 (Phase O). Before submitting, create the v8.33.0 upstream
+# NOTE: v8.37.0 (Phase O). Before submitting, create the v8.37.0 upstream
 # tag and replace SHA256 with the checksum of that tag's tarball
 # (see SUBMIT.md). The compiler itself is verified: release/kshana.c
 # cross-compiles for aarch64-linux-musl with zig cc (not bionic;
 # zig 0.17 ships no android libc), and install.sh
 # was simulated with clang + a fake Termux PREFIX (run_v73_tests.py).
-TERMUX_PKG_VERSION=8.33.0
+TERMUX_PKG_VERSION=8.37.0
 TERMUX_PKG_SRCURL=https://github.com/spidertox/kshana/archive/refs/tags/v${TERMUX_PKG_VERSION}.tar.gz
 TERMUX_PKG_SHA256=REPLACE_WITH_SHA256_OF_RELEASE_TARBALL
 # Runtime deps: kshana compiles programs by invoking a C compiler on the

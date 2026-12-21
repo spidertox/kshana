@@ -124,6 +124,14 @@ jobs:
         run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v832_tests.py
       - name: v8.33 suite (klru LRU cache)
         run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v833_tests.py
+      - name: v8.34 suite (kbloom Bloom filter)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v834_tests.py
+      - name: v8.35 suite (kheap priority queue)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v835_tests.py
+      - name: v8.36 suite (kuf union-find)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v836_tests.py
+      - name: v8.37 suite (krate token bucket)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v837_tests.py
       - name: Benchmark regression gate (thresholds in bench/baseline.json)
         run: python3 bench/regression.py --runs 3
       - name: Self-hosted compiler suites + emit-c parity

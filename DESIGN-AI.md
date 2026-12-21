@@ -352,6 +352,22 @@ spellings visible in `check`/`--strict` first. Property testing is
 stdlib-only with its own seeded LCG (global `rnd()` untouched, so a
 reported seed reproduces the failure) and verified shrinking.
 
+## v8.37 additions (krate token bucket)
+
+rate limiter with caller-supplied time (allow/allowcost/tokens), deterministic and testable.
+
+## v8.36 additions (kuf union-find)
+
+disjoint set with path compression and union by size (union/find/connected/components/size).
+
+## v8.35 additions (kheap priority queue)
+
+min-heap with int priority and string payload (add/pop/peek/size/empty).
+
+## v8.34 additions (kbloom Bloom filter)
+
+probabilistic set, no false negatives, double hashing over a bit array (add/has/count/fill).
+
 ## v8.33 additions (klru LRU cache)
 
 Parallel key/value arrays in LRU-to-MRU order; promotion and
