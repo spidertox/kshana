@@ -132,6 +132,18 @@ out:=jobj([&quot;status&quot;,&quot;date&quot;],[&quot;ok&quot;,today()]);!hpost
 <p>Legacy keyword syntax (Hinglish, English, and Unicode aliases) still</p>
 <p>compiles for backward compatibility, but it is non-canonical; <code>kshana fmt</code></p>
 <p>rewrites any alias form into the canonical symbol form.</p>
+<h2>What&#x27;s new in v8.48.0</h2>
+<p><code>stdlib/kpass.ksh</code> — password hashing (PBKDF2-HMAC-SHA256, RFC 8018) in pure KSHANA, reusing kjwt&#x27;s byte-array SHA-256/HMAC machinery with HMAC-midstate + byte-XOR-table fast iteration (~0.12 ms/iteration on the dev machine). PHC-style encoded records <code>$pbkdf2-sha256$i=&lt;iters&gt;$&lt;salt-b64&gt;$&lt;hash-b64&gt;</code> (standard base64, no padding, canonical; iteration cap 5,000,000 as a DoS guard on verify), <code>kpasshash/kpasshashx/kpassderive</code>, constant-time <code>kpassverify</code> that never throws, <code>kpassparse</code> error-as-value, <code>kpassneedsrehash</code>, and calibration helpers <code>kpasscalibrate</code> (caller-timed) / <code>kpassmeasure(targetms)</code>. Salt is caller-supplied (no CSPRNG builtin — 16+ bytes from a CSPRNG outside KSHANA). Honest limit: pure-KSHANA SHA-256 cannot reach OWASP&#x27;s 600,000-iteration native guidance in reasonable time (~a minute here), so calibrate to the device and prefer a native argon2id/bcrypt/PBKDF2 for high-value storage when the platform offers one.</p>
+<p>Full notes:</p>
+<p><code>docs/releases/v8.48.0.md</code>.</p>
+<h2>What&#x27;s new in v8.47.0</h2>
+<p><code>stdlib/kotp.ksh</code> — HOTP/TOTP one-time passwords (RFC 4226/6238) in pure KSHANA: SHA-1, SHA-256 (reused from kjwt) and SHA-512 (hi/lo 32-bit word pairs) implemented over byte arrays, base32 secrets with authenticator-style normalization (lowercase/spaces/hyphens/optional padding), 6/8 digits, configurable period, windowed verification with matched-step/counter return for replay protection and HOTP resync, and <code>otpauth://</code> provisioning URLs. Verification never throws and scans the whole window; generation throws <code>kotp: ...</code> on programmer error. No secret generation (no CSPRNG builtin — encode caller bytes with <code>kotpb32enc</code>).</p>
+<p>Full notes:</p>
+<p><code>docs/releases/v8.47.0.md</code>.</p>
+<h2>What&#x27;s new in v8.46.0</h2>
+<p><code>stdlib/kjwt.ksh</code> — JWT HS256 sign/verify in pure KSHANA: HS256 sign/verify with pure-KSHANA SHA-256+HMAC over byte arrays (strings cannot carry the NUL bytes HMAC feeds back into the hash, so the sha256() builtin cannot do this), strict base64url, alg-confusion protection (only HS256; none/RS256 rejected), constant-time signature compare, exp/nbf/iat validation against a caller-supplied now plus leeway, error-as-value Kjwt result, unverified kjwtpeek for kid routing, kjwtsignkid.</p>
+<p>Full notes:</p>
+<p><code>docs/releases/v8.46.0.md</code>.</p>
 <h2>What&#x27;s new in v8.45.0</h2>
 <p><code>stdlib/kcron.ksh</code> — cron expression parser + next-run</p>
 <p>calculator in pure KSHANA: 5-field (<code>min hour dom month dow</code>)</p>
@@ -1266,8 +1278,8 @@ self/bootstrap.sh                        # fixpoint: KSHANA compiler compiles it
 python3 self/run_self_tests.py /tmp/kshana-stage1  # all suites under the self-compiler
 python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle checks</code></pre>
 <p>Every test program is compiled to a native binary and verified against its</p>
-<p>expected output. Latest run (v8.45.0): **8/8 legacy, 98/98 canonical,</p>
-<p>106/106 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),</p>
+<p>expected output. Latest run (v8.48.0): **8/8 legacy, 101/101 canonical,</p>
+<p>109/109 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),</p>
 <p>48/50 v6.3 LSP/debugger/platform + 2 mingw skips (both compilers),</p>
 <p>70/70 v6.4 fuzz-regression/security/memory (both compilers),</p>
 <p>44/44 v6.6, 41/41 v6.7, 42/42 v6.8, 44/44 v6.9, 18/18 v7.0,</p>
@@ -1287,10 +1299,16 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 <p>(curl --http2/--http1.1 https + raw ssl oracle, offline),</p>
 <p>7/7 v8.45 kcron cron parser + next-run per compiler</p>
 <p>(Python datetime brute-force oracle, offline),</p>
+<p>9/9 v8.46 kjwt JWT HS256 sign/verify per compiler</p>
+<p>(Python hashlib/hmac oracle + jwt.io classic token, offline),</p>
+<p>9/9 v8.47 kotp HOTP/TOTP per compiler</p>
+<p>(RFC 4226/6238 vectors + Python hashlib/hmac oracle, offline),</p>
+<p>8/8 v8.48 kpass PBKDF2 password hashing per compiler</p>
+<p>(published vectors + Python hashlib.pbkdf2_hmac oracle, offline),</p>
 <p>fixpoint identical</p>
 <p>(Python/stage1/stage2 emit byte-identical C, 28,841 lines),</p>
-<p>369/369 under the self-compiler with emit-c byte-identical</p>
-<p>258/258, playground 49/49 under node,</p>
+<p>381/381 under the self-compiler with emit-c byte-identical</p>
+<p>267/267, playground 49/49 under node,</p>
 <p>version check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through</p>
 <p>the Python compiler, 2,400 through the self-hosted compiler under</p>
 <p>ASan/UBSan, zero crashes/hangs; v6.6.0 smoke re-run 3,000 + 200x3,</p>

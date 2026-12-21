@@ -1,0 +1,8 @@
+true e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c
+true
+kjwt: bad signature
+eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1MSIsImV4cCI6MTc2NzIyOTIwMH0.R7h_gxs_OJr8PWaaZRvSBRkZly39QRXp9dVO7cODV_c
+true kjwt: token expired
+kjwt: malformed token (empty segment)
+{"sub":"u1","exp":1767229200} aGVsbG8_ false

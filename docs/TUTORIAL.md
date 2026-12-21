@@ -1048,3 +1048,99 @@ day matches if either matches (standard cron OR); with a star
 field both must match. `kcronnextn` lists the next n fires,
 `kcronmatch` tests an instant, invalid expressions throw
 `kcron: ...`. Demo: `examples/v845.ksh`.
+
+## v8.46: kjwt JWT HS256 sign/verify
+
+`&"stdlib/kjwt.ksh"` signs and verifies JSON Web Tokens with
+HS256. SHA-256 and HMAC are implemented in pure KSHANA over
+byte arrays: the `sha256()` builtin cannot do HMAC, because
+KSHANA strings truncate at NUL and HMAC feeds raw pad/digest
+bytes (which routinely contain 0x00) back into the hash.
+Time is caller-supplied (`now` = epoch seconds), so
+verification is deterministic; pass `now()` in real code and
+keep the secret long, random, and out of source (`env()`).
+
+```kshana
+&"stdlib/kjwt.ksh"
+secret:=env("JWT_SECRET")
+tok:=kjwtsign("{\"sub\":\"krishna\",\"exp\":"+ts(now()+3600)+"}",secret)
+r:=kjwtverify(tok,secret,now())
+?r.ok{!"claims:",r.payload}:{!"rejected:",r.err}
+```
+
+`kjwtverify` never throws: failure is `Kjwt{ok:false,err:...}`
+and the payload is handed out only when `ok` is true. The
+`alg` header is pinned to exactly `HS256` — `none`, `RS256`,
+lowercase or missing alg are rejected before any signature
+work — `typ`/`crit` are checked, the signature compare is
+constant-time, and `exp`/`nbf`/`iat` must be JSON numbers
+checked against `now` (`kjwtverifyl` adds a leeway in
+seconds). Base64url is strict (no padding). `kjwtsignkid`
+adds a `kid` header; `kjwtpeek(token)` decodes WITHOUT
+verification (for reading `kid` before choosing a key) and
+must never drive an authorization decision. HS256 only: no
+RS256/ES256, no JWK/JWKS. Demo: `examples/v846.ksh`.
+
+## v8.47: kotp HOTP/TOTP one-time passwords
+
+`&"stdlib/kotp.ksh"` adds authenticator-app two-factor codes:
+HOTP (RFC 4226) and TOTP (RFC 6238) with SHA-1, SHA-256 or
+SHA-512, all implemented in pure KSHANA over byte arrays
+(SHA-512 as hi/lo 32-bit word pairs; SHA-256 is reused from
+kjwt). Secrets are base32 text, normalized the way
+authenticator apps accept them (lowercase, spaces, hyphens
+and missing padding are fine). Time is caller-supplied
+(`now` = epoch seconds); pass `now()` in real code.
+
+```kshana
+&"stdlib/kotp.ksh"
+secret:=env("TOTP_SECRET")
+!"enroll:",kotpurl("MyApp","krishna",secret,6,30,"SHA1")
+?kotpverify(secret,typed_code,now()){!"welcome"}:{!"bad code"}
+```
+
+`kotpverify` accepts the previous/next step too (window 1,
+for clock skew) and never throws — bad input is just
+`false`. `kotpmatchtotp` returns the matched step so you can
+store it and reject replays; `kotpmatchhotp` returns the
+matched counter for HOTP resync. Digits are 6 or 8, the
+period is configurable (`kotptotpx`/`kotpverifyx`), and
+`kotpurl`/`kotpurlhotp` build the `otpauth://` provisioning
+URL behind the enrollment QR code. Secrets should be 16+
+random bytes from a CSPRNG outside KSHANA (there is no
+CSPRNG builtin, so kotp deliberately does not generate
+secrets); encode caller bytes with `kotpb32enc`. Demo:
+`examples/v847.ksh`.
+
+## v8.48: kpass password hashing (PBKDF2-HMAC-SHA256)
+
+`&"stdlib/kpass.ksh"` hashes passwords with PBKDF2-HMAC-SHA256
+(RFC 8018) in pure KSHANA, reusing kjwt's byte-array
+SHA-256/HMAC machinery (the `sha256()` builtin cannot do
+HMAC — strings truncate at NUL). Records are PHC-style:
+`$pbkdf2-sha256$i=<iters>$<salt-b64>$<hash-b64>`.
+
+```kshana
+&"stdlib/kpass.ksh"
+# salt: 16+ fresh bytes from a CSPRNG outside KSHANA
+# (no CSPRNG builtin); iters calibrated to the device
+enc:=kpasshash(password,salt,kpassmeasure(250))
+?kpassverify(password,enc){!"welcome"}:{!"bad password"}
+?kpassneedsrehash(enc,10000){!"rehash at next login"}
+```
+
+`kpassverify` compares in constant time and never throws —
+malformed records, tampered salt/hash/iteration counts and
+wrong passwords are all just `false`, and the iteration
+count is capped at 5,000,000 so a crafted record cannot
+demand unbounded work. `kpassparse` inspects a record as a
+value (`Kpass{ok,iters,salt,hash,err}`), `kpassderive` is
+the raw PBKDF2 primitive, and `kpasscalibrate(sample,
+elapsedms,targetms)` extrapolates an iteration count from
+a caller-timed sample. Honest limit: pure-KSHANA SHA-256
+runs ~0.12 ms/iteration on the dev machine, so OWASP's
+600,000-iteration native guidance would take about a
+minute — calibrate to ~250–500 ms on the target device,
+and prefer a native argon2id/bcrypt/PBKDF2 for high-value
+password storage when the platform offers one. Demo:
+`examples/v848.ksh`.

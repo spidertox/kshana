@@ -352,6 +352,10 @@ spellings visible in `check`/`--strict` first. Property testing is
 stdlib-only with its own seeded LCG (global `rnd()` untouched, so a
 reported seed reproduces the failure) and verified shrinking.
 
+## v8.46 additions (kjwt JWT HS256 sign/verify)
+
+HS256 sign/verify with pure-KSHANA SHA-256+HMAC over byte arrays (strings cannot carry the NUL bytes HMAC feeds back into the hash, so the sha256() builtin cannot do this), strict base64url, alg-confusion protection (only HS256; none/RS256 rejected), constant-time signature compare, exp/nbf/iat validation against a caller-supplied now plus leeway, error-as-value Kjwt result, unverified kjwtpeek for kid routing, kjwtsignkid.
+
 ## v8.45 additions (kcron cron expressions)
 
 `stdlib/kcron.ksh` is pure KSHANA and caller-timed like kret/
@@ -735,3 +739,11 @@ every other consumer) unchanged at ~2x payload for ORM reads.
 LSP URI encoding is byte-wise percent-encoding in the self-hosted
 server, matching `Path.as_uri()` in the Python one, so open-doc
 override matching works on paths with spaces/`#`/non-ASCII.
+
+## v8.47 additions (kotp HOTP/TOTP)
+
+HOTP (RFC 4226) + TOTP (RFC 6238) in pure KSHANA over byte arrays: SHA-1 and SHA-512 implemented in the module (SHA-512 words as hi/lo 32-bit pairs, since KSHANA ints are signed 64-bit), SHA-256+HMAC byte machinery reused from kjwt. Base32 secrets normalized like authenticator apps (lowercase/spaces/hyphens/optional padding), digits 6/8, period config, caller-supplied `now`, windowed verification that never throws and scans the whole window, matched step/counter returned for replay protection and HOTP resync, `otpauth://` provisioning URLs. Generation throws `kotp: ...` on programmer error. No secret generation: there is no CSPRNG builtin, so callers encode their own random bytes with `kotpb32enc`.
+
+## v8.48 additions (kpass PBKDF2 password hashing)
+
+PBKDF2-HMAC-SHA256 (RFC 8018) in pure KSHANA over byte arrays, reusing kjwt's SHA-256/HMAC machinery. The iteration loop adds two standard optimizations because kjwt's per-bit arithmetic XOR is too slow for a meaningful work factor: HMAC midstates (ipad/opad blocks compressed once per password, 2 compressions per iteration instead of 4) and a 64K byte-XOR table built at import (~11 ms; AND derived as (a+b-xor)/2) — together ~0.12 ms/iteration on the dev machine, roughly 18x the naive kjw_hmac chain, verified byte-for-byte against hashlib.pbkdf2_hmac and published vectors. U1 of each block still goes through kjwt's generic kjw_hmac. Records are PHC-style `$pbkdf2-sha256$i=<iters>$<salt-b64>$<hash-b64>` with standard-alphabet base64, no padding, canonical re-encoding required, salt 8..64 bytes, hash 16..64, and a 5,000,000-iteration cap enforced in parse/verify as a DoS guard (verify reads the count from the stored string). `kpassverify` is constant-time over the hash and never throws; generation throws `kpass: ...` on programmer error; the raw `kpassderive` primitive keeps RFC ranges (salt 1..64, dklen 1..64) so published vectors run, while record functions enforce salt >= 8 / dklen >= 16. Calibration is explicit: `kpasscalibrate` takes caller-measured timing, `kpassmeasure(targetms)` times itself with an adaptive sample and a 1000-iteration floor. Salt generation is deliberately absent (no CSPRNG builtin; `rnd()` is not suitable) and the docs state plainly that OWASP's 600,000-iteration native guidance is ~a minute at pure-KSHANA speed, so the calibrated work factor is weaker than native at the same wall time — prefer platform argon2id/bcrypt/PBKDF2 for high-value storage.

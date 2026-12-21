@@ -9,7 +9,7 @@ table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
 nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
 h1,h2,h3{color:#16213e}
 </style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>KSHANA Cheatsheet (one page)</h1>
-<p>Canonical syntax, v8.45.0 — for AI agents generating KSHANA.</p>
+<p>Canonical syntax, v8.48.0 — for AI agents generating KSHANA.</p>
 <p>Symbols in depth: <a href="symbols.html">SYMBOLS.md</a> · Learn it: <a href="tutorial.html">TUTORIAL.md</a> ·</p>
 <p>Full spec: <code>SPEC.md</code> in the repo (github.com/spidertox/kshana).</p>
 <pre><code class="language-kshana">$fib(n){?n&lt;2{^n}^fib(n-1)+fib(n-2)}t:=0;@i:1..10{t+=fib(i)}!t</code></pre>
@@ -183,6 +183,42 @@ n:=kjparse(&quot;{\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&q
 <p>@daily/@hourly/@weekly/@monthly/@yearly/@midnight, Vixie</p>
 <p>dom/dow OR-vs-star-AND, leap/month-length exact, invalid =</p>
 <p><code>kcron: ...</code> throw, no @reboot/L/W/#);</p>
+<p><code>kjwt</code> JWT HS256 (<code>kjwtsign(payloadjson,secret)</code> /</p>
+<p><code>kjwtsignkid(payload,secret,kid)</code>, <code>kjwtverify(token,secret,now)</code></p>
+<p>/ <code>kjwtverifyl(...,leeway)</code> -&gt; <code>Kjwt{ok,payload,header,err}</code></p>
+<p>error-as-value, payload handed out only when ok; pure-KSHANA</p>
+<p>SHA-256+HMAC over byte arrays — builtin <code>sha256()</code> cannot do</p>
+<p>HMAC, strings truncate at NUL; alg pinned to HS256</p>
+<p>(none/RS256/lowercase/missing rejected), typ/crit checked,</p>
+<p>constant-time signature compare, exp/nbf/iat must be numbers</p>
+<p>and are checked against caller-supplied <code>now</code>; strict</p>
+<p>base64url no padding; <code>kjwtpeek(token)</code> = UNVERIFIED decode</p>
+<p>for kid routing only; HS256 only, no JWK/RS256);</p>
+<p><code>kotp</code> HOTP/TOTP (<code>kotphotp(secret,counter)</code> /</p>
+<p><code>kotphotpx(secret,counter,digits,algo)</code>, <code>kotptotp(secret,now)</code></p>
+<p>/ <code>kotptotpx(secret,now,period,digits,algo)</code>, digits 6/8, algo</p>
+<p>SHA1/SHA256/SHA512; <code>kotpverify(secret,code,now)</code> window 1 /</p>
+<p><code>kotpverifyx(...,period,digits,algo,window)</code> never throws,</p>
+<p><code>kotpmatchtotp</code>/<code>kotpmatchhotp</code> return matched step/counter</p>
+<p>or -1 for replay protection/resync; base32 secrets normalized</p>
+<p>(lowercase/spaces/hyphens/optional padding),</p>
+<p><code>kotpb32dec/enc/valid</code>, <code>kotpurl</code>/<code>kotpurlhotp</code> otpauth://</p>
+<p>provisioning URLs; pure-KSHANA SHA-1/SHA-512 + kjwt SHA-256</p>
+<p>over byte arrays, caller-supplied <code>now</code>; no secret generation</p>
+<p>— no CSPRNG builtin, encode caller bytes);</p>
+<p><code>kpass</code> password hashing (<code>kpasshash(password,saltbytes,iters)</code></p>
+<p>/ <code>kpasshashx(...,dklen)</code> -&gt; PHC-style</p>
+<p><code>$pbkdf2-sha256$i=&lt;iters&gt;$&lt;salt-b64&gt;$&lt;hash-b64&gt;</code> standard</p>
+<p>base64 no padding, canonical, iters cap 5000000 DoS guard;</p>
+<p><code>kpassverify(password,encoded)</code> constant-time, never throws;</p>
+<p><code>kpassparse</code> -&gt; <code>Kpass{ok,iters,salt,hash,err}</code>,</p>
+<p><code>kpassneedsrehash(encoded,miniters)</code>, <code>kpassderive</code> raw</p>
+<p>PBKDF2-HMAC-SHA256 (RFC 8018, kjwt SHA-256/HMAC byte</p>
+<p>machinery + midstate/byte-XOR fast path ~0.12ms/iter);</p>
+<p><code>kpasscalibrate(sample,elapsedms,targetms)</code> caller-timed /</p>
+<p><code>kpassmeasure(targetms)</code> floor 1000; salt caller-supplied</p>
+<p>16+ CSPRNG bytes — no CSPRNG builtin; OWASP 600k iters is</p>
+<p>~a minute at pure-KSHANA speed, calibrate instead);</p>
 <p><code>kmsgpack</code> MessagePack (<code>kmenc/kmdec</code> over byte arrays <code>ai</code> — strings cannot hold NUL; <code>KMsg</code> tree, kmnil/kmbool/kmint/kmfloat/kmfloat32/kmstr/kmbin/kmarr/kmmap/kmext, <code>kmget/kmkeys/kmhex/kmunhex/kmdeclen</code>; uint64 &gt; int64 max and non-string map keys are error-as-value);</p>
 <p><code>korm</code> query builder + ORM-lite (`kqselect/kqwhere/kqorder/kqlimit/</p>
 <p>kqrun<code> raw tab-joined rows, v8.40 </code>kqrunm` exact-value maps,</p>
@@ -210,7 +246,7 @@ n:=kjparse(&quot;{\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&q
 <p>Warnings: <code>W201</code> unused var · <code>W202</code> unused function · <code>W203</code> missing return ·</p>
 <p><code>W204</code> unreachable · <code>W205</code> shadows global · <code>W206</code> duplicate match case ·</p>
 <p><code>W207</code> constant condition · <code>W208</code> self-assignment · <code>W209</code> no-op <code>+=0</code>/<code>*=1</code> · <code>W210</code> deprecated spelling (legacy Hinglish/<code>sach</code>/<code>jhooth</code>; <code>kshana migrate --write</code> auto-fix).</p>
-<h2>Honest limitations (v8.45.0)</h2>
+<h2>Honest limitations (v8.48.0)</h2>
 <p>No classes/class inheritance (embedding + interfaces instead) or</p>
 <p>lambdas. Sockets are TCP (POSIX + Winsock2 on Windows since v7.5,</p>
 <p>compile-verified via zig, not yet run on real Windows), bool prints <code>true</code>/<code>false</code> (<code>sach</code>/<code>jhooth</code> input still accepted);</p>

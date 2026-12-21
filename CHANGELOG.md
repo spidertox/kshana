@@ -10,6 +10,48 @@ before that), so early entries summarize what those documents record
 rather than quoting per-commit history. Dates are given only where the
 project record states them.
 
+## [8.48.0] - 2026-12-21
+
+Pure-KSHANA stdlib kpass: PBKDF2-HMAC-SHA256 password
+hashing (RFC 8018) reusing kjwt's byte-array SHA-256/HMAC
+machinery, with HMAC-midstate + byte-XOR-table fast
+iteration; PHC-style encoded records
+($pbkdf2-sha256$i=<iters>$<salt-b64>$<hash-b64>, standard
+base64 no padding, canonical, 5,000,000-iteration DoS cap
+enforced on verify), constant-time verify that never
+throws, parse/needs-rehash, caller-timed calibration plus
+kpassmeasure. Salt is caller-supplied (no CSPRNG builtin);
+pure-KSHANA speed cannot reach OWASP's 600,000-iteration
+native guidance in reasonable time — calibrate, and prefer
+native argon2id/bcrypt/PBKDF2 for high-value storage.
+Docs/Termux/Intelli plugin synced (plugin v1.57.0).
+
+## [8.47.0] - 2026-12-21
+
+Pure-KSHANA stdlib kotp: HOTP (RFC 4226) + TOTP (RFC 6238)
+one-time passwords with SHA-1, SHA-256 (reused from kjwt)
+and SHA-512 (hi/lo 32-bit word pairs) implemented in KSHANA
+over byte arrays; base32 secrets normalized (lowercase,
+spaces, hyphens, optional padding), digits 6/8, configurable
+period, windowed verification that never throws and returns
+the matched step/counter for replay protection and HOTP
+resync, otpauth:// provisioning URLs, caller-supplied now.
+No secret generation (no CSPRNG builtin).
+Docs/Termux/Intelli plugin synced (plugin v1.56.0).
+
+## [8.46.0] - 2026-12-21
+
+Pure-KSHANA stdlib kjwt: JWT HS256 sign/verify (SHA-256+HMAC
+implemented in KSHANA over byte arrays — the sha256() builtin
+cannot do HMAC because strings truncate at NUL; strict
+base64url, alg pinned to HS256 so none/RS256/lowercase/missing
+are rejected, typ/crit checked, constant-time signature
+compare, exp/nbf/iat must be numbers and are validated
+against a caller-supplied now + leeway, error-as-value Kjwt
+result with payload handed out only on success, unverified
+kjwtpeek for kid routing, kjwtsignkid; HS256 only, no JWK).
+Docs/Termux/Intelli plugin synced (plugin v1.55.0).
+
 ## [8.45.0] - 2026-12-21
 
 Pure-KSHANA stdlib kcron: cron expression parser + next-run

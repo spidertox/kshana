@@ -1,4 +1,4 @@
-# Kshana Language Specification v8.45
+# Kshana Language Specification v8.48
 
 **KSHANA is a programming language designed exclusively for AI coding agents.**
 Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):
@@ -403,6 +403,29 @@ v8.4: LSP multi-diagnostics. Both language servers publish
 every lex/parse/analyzer error as diagnostics with code and
 hint.
 
+v8.48: pure-KSHANA stdlib kpass (PBKDF2-HMAC-SHA256
+password hashing, RFC 8018: kjwt byte-array SHA-256/HMAC
+machinery reused, HMAC-midstate + byte-XOR-table fast
+iteration; PHC-style $pbkdf2-sha256$i=<iters>$<salt-b64>$
+<hash-b64> records, standard base64 no padding canonical,
+5,000,000-iteration DoS cap on verify; constant-time
+verify never throws, parse/needs-rehash, calibration
+helpers; salt caller-supplied, no CSPRNG builtin;
+pure-KSHANA speed below OWASP native guidance, calibrate).
+v8.47: pure-KSHANA stdlib kotp (HOTP RFC 4226 + TOTP
+RFC 6238: SHA-1/SHA-256/SHA-512 in KSHANA over byte arrays,
+SHA-512 as hi/lo 32-bit pairs, SHA-256 reused from kjwt;
+base32 secrets normalized, digits 6/8, period config,
+windowed verify that never throws, matched step/counter
+for replay protection/resync, otpauth:// URLs,
+caller-supplied now; no secret generation, no CSPRNG).
+v8.46: pure-KSHANA stdlib kjwt (JWT HS256 sign/verify:
+SHA-256+HMAC implemented in KSHANA over byte arrays — the
+sha256() builtin cannot do HMAC because strings are
+NUL-truncated and HMAC feeds raw digest/pad bytes back into
+the hash; strict base64url, alg pinned to HS256, constant-time
+signature compare, exp/nbf/iat vs caller-supplied now+leeway,
+error-as-value Kjwt, unverified kjwtpeek).
 v8.45: pure-KSHANA stdlib kcron (cron parser + next-run:
 5/6 fields, lists/ranges/steps, month/dow names, @shortcuts,
 Vixie dom/dow rule, caller-supplied epoch + fixed offset).

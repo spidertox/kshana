@@ -148,6 +148,12 @@ jobs:
         run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v844_tests.py
       - name: v8.45 suite (kcron cron parser + next-run, offline)
         run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v845_tests.py
+      - name: v8.46 suite (kjwt JWT HS256 sign/verify)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v846_tests.py
+      - name: v8.47 suite (kotp HOTP/TOTP)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v847_tests.py
+      - name: v8.48 suite (kpass PBKDF2 password hashing)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v848_tests.py
       - name: Benchmark regression gate (thresholds in bench/baseline.json)
         run: python3 bench/regression.py --runs 3
       - name: Self-hosted compiler suites + emit-c parity

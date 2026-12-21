@@ -1,6 +1,6 @@
 # KSHANA Cheatsheet (one page)
 
-Canonical syntax, v8.45.0 — for AI agents generating KSHANA.
+Canonical syntax, v8.48.0 — for AI agents generating KSHANA.
 Symbols in depth: [SYMBOLS.md](SYMBOLS.md) · Learn it: [TUTORIAL.md](TUTORIAL.md) ·
 Full spec: `SPEC.md` in the repo (github.com/spidertox/kshana).
 
@@ -214,6 +214,42 @@ fixed offset, `kcronnextp/kcronnextn/kcronmatch/kcrondesc`;
 @daily/@hourly/@weekly/@monthly/@yearly/@midnight, Vixie
 dom/dow OR-vs-star-AND, leap/month-length exact, invalid =
 `kcron: ...` throw, no @reboot/L/W/#);
+`kjwt` JWT HS256 (`kjwtsign(payloadjson,secret)` /
+`kjwtsignkid(payload,secret,kid)`, `kjwtverify(token,secret,now)`
+/ `kjwtverifyl(...,leeway)` -> `Kjwt{ok,payload,header,err}`
+error-as-value, payload handed out only when ok; pure-KSHANA
+SHA-256+HMAC over byte arrays — builtin `sha256()` cannot do
+HMAC, strings truncate at NUL; alg pinned to HS256
+(none/RS256/lowercase/missing rejected), typ/crit checked,
+constant-time signature compare, exp/nbf/iat must be numbers
+and are checked against caller-supplied `now`; strict
+base64url no padding; `kjwtpeek(token)` = UNVERIFIED decode
+for kid routing only; HS256 only, no JWK/RS256);
+`kotp` HOTP/TOTP (`kotphotp(secret,counter)` /
+`kotphotpx(secret,counter,digits,algo)`, `kotptotp(secret,now)`
+/ `kotptotpx(secret,now,period,digits,algo)`, digits 6/8, algo
+SHA1/SHA256/SHA512; `kotpverify(secret,code,now)` window 1 /
+`kotpverifyx(...,period,digits,algo,window)` never throws,
+`kotpmatchtotp`/`kotpmatchhotp` return matched step/counter
+or -1 for replay protection/resync; base32 secrets normalized
+(lowercase/spaces/hyphens/optional padding),
+`kotpb32dec/enc/valid`, `kotpurl`/`kotpurlhotp` otpauth://
+provisioning URLs; pure-KSHANA SHA-1/SHA-512 + kjwt SHA-256
+over byte arrays, caller-supplied `now`; no secret generation
+— no CSPRNG builtin, encode caller bytes);
+`kpass` password hashing (`kpasshash(password,saltbytes,iters)`
+/ `kpasshashx(...,dklen)` -> PHC-style
+`$pbkdf2-sha256$i=<iters>$<salt-b64>$<hash-b64>` standard
+base64 no padding, canonical, iters cap 5000000 DoS guard;
+`kpassverify(password,encoded)` constant-time, never throws;
+`kpassparse` -> `Kpass{ok,iters,salt,hash,err}`,
+`kpassneedsrehash(encoded,miniters)`, `kpassderive` raw
+PBKDF2-HMAC-SHA256 (RFC 8018, kjwt SHA-256/HMAC byte
+machinery + midstate/byte-XOR fast path ~0.12ms/iter);
+`kpasscalibrate(sample,elapsedms,targetms)` caller-timed /
+`kpassmeasure(targetms)` floor 1000; salt caller-supplied
+16+ CSPRNG bytes — no CSPRNG builtin; OWASP 600k iters is
+~a minute at pure-KSHANA speed, calibrate instead);
 `kmsgpack` MessagePack (`kmenc/kmdec` over byte arrays `ai` — strings cannot hold NUL; `KMsg` tree, kmnil/kmbool/kmint/kmfloat/kmfloat32/kmstr/kmbin/kmarr/kmmap/kmext, `kmget/kmkeys/kmhex/kmunhex/kmdeclen`; uint64 > int64 max and non-string map keys are error-as-value);
 `korm` query builder + ORM-lite (`kqselect/kqwhere/kqorder/kqlimit/
 kqrun` raw tab-joined rows, v8.40 `kqrunm` exact-value maps,
@@ -244,7 +280,7 @@ Warnings: `W201` unused var · `W202` unused function · `W203` missing return �
 `W204` unreachable · `W205` shadows global · `W206` duplicate match case ·
 `W207` constant condition · `W208` self-assignment · `W209` no-op `+=0`/`*=1` · `W210` deprecated spelling (legacy Hinglish/`sach`/`jhooth`; `kshana migrate --write` auto-fix).
 
-## Honest limitations (v8.45.0)
+## Honest limitations (v8.48.0)
 
 No classes/class inheritance (embedding + interfaces instead) or
 lambdas. Sockets are TCP (POSIX + Winsock2 on Windows since v7.5,

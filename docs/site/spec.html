@@ -8,7 +8,7 @@ overflow-x:auto} pre code{background:none;color:inherit;padding:0}
 table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
 nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
 h1,h2,h3{color:#16213e}
-</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Kshana Language Specification v8.45</h1>
+</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Kshana Language Specification v8.48</h1>
 <p><strong>KSHANA is a programming language designed exclusively for AI coding agents.</strong></p>
 <p>Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):</p>
 <p><code>$</code> function, <code>^</code> return, <code>?</code>/<code>:</code> if/else, <code>@i:a..b[;step]</code> for-range,</p>
@@ -384,6 +384,29 @@ tasks:aTask:=[Task{&quot;a&quot;,true,30}]  # aName = array of struct</code></pr
 <p>v8.4: LSP multi-diagnostics. Both language servers publish</p>
 <p>every lex/parse/analyzer error as diagnostics with code and</p>
 <p>hint.</p>
+<p>v8.48: pure-KSHANA stdlib kpass (PBKDF2-HMAC-SHA256</p>
+<p>password hashing, RFC 8018: kjwt byte-array SHA-256/HMAC</p>
+<p>machinery reused, HMAC-midstate + byte-XOR-table fast</p>
+<p>iteration; PHC-style $pbkdf2-sha256$i=&lt;iters&gt;$&lt;salt-b64&gt;$</p>
+<p>&lt;hash-b64&gt; records, standard base64 no padding canonical,</p>
+<p>5,000,000-iteration DoS cap on verify; constant-time</p>
+<p>verify never throws, parse/needs-rehash, calibration</p>
+<p>helpers; salt caller-supplied, no CSPRNG builtin;</p>
+<p>pure-KSHANA speed below OWASP native guidance, calibrate).</p>
+<p>v8.47: pure-KSHANA stdlib kotp (HOTP RFC 4226 + TOTP</p>
+<p>RFC 6238: SHA-1/SHA-256/SHA-512 in KSHANA over byte arrays,</p>
+<p>SHA-512 as hi/lo 32-bit pairs, SHA-256 reused from kjwt;</p>
+<p>base32 secrets normalized, digits 6/8, period config,</p>
+<p>windowed verify that never throws, matched step/counter</p>
+<p>for replay protection/resync, otpauth:// URLs,</p>
+<p>caller-supplied now; no secret generation, no CSPRNG).</p>
+<p>v8.46: pure-KSHANA stdlib kjwt (JWT HS256 sign/verify:</p>
+<p>SHA-256+HMAC implemented in KSHANA over byte arrays — the</p>
+<p>sha256() builtin cannot do HMAC because strings are</p>
+<p>NUL-truncated and HMAC feeds raw digest/pad bytes back into</p>
+<p>the hash; strict base64url, alg pinned to HS256, constant-time</p>
+<p>signature compare, exp/nbf/iat vs caller-supplied now+leeway,</p>
+<p>error-as-value Kjwt, unverified kjwtpeek).</p>
 <p>v8.45: pure-KSHANA stdlib kcron (cron parser + next-run:</p>
 <p>5/6 fields, lists/ranges/steps, month/dow names, @shortcuts,</p>
 <p>Vixie dom/dow rule, caller-supplied epoch + fixed offset).</p>

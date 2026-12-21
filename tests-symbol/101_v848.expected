@@ -1,0 +1,5 @@
+$pbkdf2-sha256$i=1000$MDEyMzQ1Njc4OWFiY2RlZg$yqSq2SygY1sB4EcH9f2FG0JTMES+wqLsOT5YmiRBplI
+true false
+false true
+500 true false
+1000 false

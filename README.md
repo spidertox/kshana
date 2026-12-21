@@ -136,6 +136,24 @@ Legacy keyword syntax (Hinglish, English, and Unicode aliases) still
 compiles for backward compatibility, but it is non-canonical; `kshana fmt`
 rewrites any alias form into the canonical symbol form.
 
+## What's new in v8.48.0
+
+`stdlib/kpass.ksh` — password hashing (PBKDF2-HMAC-SHA256, RFC 8018) in pure KSHANA, reusing kjwt's byte-array SHA-256/HMAC machinery with HMAC-midstate + byte-XOR-table fast iteration (~0.12 ms/iteration on the dev machine). PHC-style encoded records `$pbkdf2-sha256$i=<iters>$<salt-b64>$<hash-b64>` (standard base64, no padding, canonical; iteration cap 5,000,000 as a DoS guard on verify), `kpasshash/kpasshashx/kpassderive`, constant-time `kpassverify` that never throws, `kpassparse` error-as-value, `kpassneedsrehash`, and calibration helpers `kpasscalibrate` (caller-timed) / `kpassmeasure(targetms)`. Salt is caller-supplied (no CSPRNG builtin — 16+ bytes from a CSPRNG outside KSHANA). Honest limit: pure-KSHANA SHA-256 cannot reach OWASP's 600,000-iteration native guidance in reasonable time (~a minute here), so calibrate to the device and prefer a native argon2id/bcrypt/PBKDF2 for high-value storage when the platform offers one.
+Full notes:
+`docs/releases/v8.48.0.md`.
+
+## What's new in v8.47.0
+
+`stdlib/kotp.ksh` — HOTP/TOTP one-time passwords (RFC 4226/6238) in pure KSHANA: SHA-1, SHA-256 (reused from kjwt) and SHA-512 (hi/lo 32-bit word pairs) implemented over byte arrays, base32 secrets with authenticator-style normalization (lowercase/spaces/hyphens/optional padding), 6/8 digits, configurable period, windowed verification with matched-step/counter return for replay protection and HOTP resync, and `otpauth://` provisioning URLs. Verification never throws and scans the whole window; generation throws `kotp: ...` on programmer error. No secret generation (no CSPRNG builtin — encode caller bytes with `kotpb32enc`).
+Full notes:
+`docs/releases/v8.47.0.md`.
+
+## What's new in v8.46.0
+
+`stdlib/kjwt.ksh` — JWT HS256 sign/verify in pure KSHANA: HS256 sign/verify with pure-KSHANA SHA-256+HMAC over byte arrays (strings cannot carry the NUL bytes HMAC feeds back into the hash, so the sha256() builtin cannot do this), strict base64url, alg-confusion protection (only HS256; none/RS256 rejected), constant-time signature compare, exp/nbf/iat validation against a caller-supplied now plus leeway, error-as-value Kjwt result, unverified kjwtpeek for kid routing, kjwtsignkid.
+Full notes:
+`docs/releases/v8.46.0.md`.
+
 ## What's new in v8.45.0
 
 `stdlib/kcron.ksh` — cron expression parser + next-run
@@ -1328,8 +1346,8 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 ```
 
 Every test program is compiled to a native binary and verified against its
-expected output. Latest run (v8.45.0): **8/8 legacy, 98/98 canonical,
-106/106 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
+expected output. Latest run (v8.48.0): **8/8 legacy, 101/101 canonical,
+109/109 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
 48/50 v6.3 LSP/debugger/platform + 2 mingw skips (both compilers),
 70/70 v6.4 fuzz-regression/security/memory (both compilers),
 44/44 v6.6, 41/41 v6.7, 42/42 v6.8, 44/44 v6.9, 18/18 v7.0,
@@ -1349,10 +1367,16 @@ multi-diagnostics (both compilers), 5/5 v8.5 playground,
 (curl --http2/--http1.1 https + raw ssl oracle, offline),
 7/7 v8.45 kcron cron parser + next-run per compiler
 (Python datetime brute-force oracle, offline),
+9/9 v8.46 kjwt JWT HS256 sign/verify per compiler
+(Python hashlib/hmac oracle + jwt.io classic token, offline),
+9/9 v8.47 kotp HOTP/TOTP per compiler
+(RFC 4226/6238 vectors + Python hashlib/hmac oracle, offline),
+8/8 v8.48 kpass PBKDF2 password hashing per compiler
+(published vectors + Python hashlib.pbkdf2_hmac oracle, offline),
 fixpoint identical
 (Python/stage1/stage2 emit byte-identical C, 28,841 lines),
-369/369 under the self-compiler with emit-c byte-identical
-258/258, playground 49/49 under node,
+381/381 under the self-compiler with emit-c byte-identical
+267/267, playground 49/49 under node,
 version check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through
 the Python compiler, 2,400 through the self-hosted compiler under
 ASan/UBSan, zero crashes/hangs; v6.6.0 smoke re-run 3,000 + 200x3,

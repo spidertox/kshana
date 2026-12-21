@@ -1160,6 +1160,61 @@ base:=1767225600
 !&quot;next Feb 29:&quot;,ktdate(kcronnext(&quot;0 0 29 2 *&quot;,base,0),0)
 !&quot;valid @daily:&quot;,kcronvalid(&quot;@daily&quot;),&quot;valid 61 min:&quot;,kcronvalid(&quot;61 * * * *&quot;)
 </code></pre>
+<h2>v846.ksh</h2>
+<p>v846.ksh — v8.46 demo: kjwt JWT HS256 in pure KSHANA.</p>
+<pre><code># v846.ksh — v8.46 demo: kjwt JWT HS256 in pure KSHANA.
+# Deterministic: the caller supplies `now` (epoch seconds), so
+# this prints the same on every run. In real code pass now()
+# and a long random secret from env(), never a hardcoded one.
+&amp;&quot;../stdlib/kjwt.ksh&quot;
+secret:=&quot;demo-secret-change-me&quot;
+now:=1767225600
+tok:=kjwtsign(&quot;{\&quot;sub\&quot;:\&quot;krishna\&quot;,\&quot;role\&quot;:\&quot;admin\&quot;,\&quot;iat\&quot;:1767225600,\&quot;exp\&quot;:1767229200}&quot;,secret)
+!&quot;token:&quot;,tok
+r:=kjwtverify(tok,secret,now)
+!&quot;verify ok:&quot;,r.ok,r.payload
+!&quot;tampered:&quot;,kjwtverify(tok,&quot;wrong-secret&quot;,now).ok,kjwtverify(tok,&quot;wrong-secret&quot;,now).err
+!&quot;expired:&quot;,kjwtverify(tok,secret,now+7200).ok,kjwtverify(tok,secret,now+7200).err
+!&quot;peek (unverified):&quot;,kjwtpeek(tok).payload
+!&quot;sha256 pure == builtin:&quot;,kjwtsha256hex(&quot;abc&quot;)==sha256(&quot;abc&quot;)
+</code></pre>
+<h2>v847.ksh</h2>
+<p>v847.ksh — v8.47 demo: kotp HOTP/TOTP in pure KSHANA.</p>
+<pre><code># v847.ksh — v8.47 demo: kotp HOTP/TOTP in pure KSHANA.
+# Deterministic: the caller supplies `now` (epoch seconds), so
+# this prints the same on every run. In real code pass now()
+# and a base32 secret stored per user (16+ random bytes from
+# a CSPRNG outside KSHANA, encoded with kotpb32enc).
+&amp;&quot;../stdlib/kotp.ksh&quot;
+secret:=&quot;GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&quot;
+now:=1767225600
+code:=kotptotp(secret,now)
+!&quot;code:&quot;,code
+!&quot;verify ok:&quot;,kotpverify(secret,code,now)
+!&quot;window (prev step):&quot;,kotpverify(secret,kotptotp(secret,now-30),now)
+!&quot;wrong code:&quot;,kotpverify(secret,&quot;000000&quot;,now)
+!&quot;hotp counter 0/1:&quot;,kotphotp(secret,0),kotphotp(secret,1)
+!&quot;sha512 8-digit:&quot;,kotptotpx(secret,now,30,8,&quot;SHA512&quot;)
+!kotpurl(&quot;KSHANA&quot;,&quot;krishna&quot;,secret,6,30,&quot;SHA1&quot;)
+</code></pre>
+<h2>v848.ksh</h2>
+<p>v848.ksh — v8.48 demo: kpass PBKDF2 password hashing.</p>
+<pre><code># v848.ksh — v8.48 demo: kpass PBKDF2 password hashing.
+# Deterministic: fixed salt bytes so this prints the same on
+# every run. In real code the salt MUST be 16+ fresh bytes
+# from a CSPRNG outside KSHANA (there is no CSPRNG builtin),
+# and the iteration count should come from kpassmeasure(250)
+# on the target device instead of a copied constant.
+&amp;&quot;../stdlib/kpass.ksh&quot;
+salt:ai:=[48,49,50,51,52,53,54,55,56,57,97,98,99,100,101,102]
+enc:=kpasshash(&quot;correct horse battery staple&quot;,salt,1000)
+!enc
+!&quot;verify ok:&quot;,kpassverify(&quot;correct horse battery staple&quot;,enc)
+!&quot;wrong password:&quot;,kpassverify(&quot;Tr0ub4dor&amp;3&quot;,enc)
+!&quot;needs rehash at 10000:&quot;,kpassneedsrehash(enc,10000)
+!&quot;calibrate 100 iters/50ms -&gt; 250ms:&quot;,kpasscalibrate(100,50.0,250.0)
+!&quot;owasp iters (native guidance):&quot;,kpassowaspiters()
+</code></pre>
 <h2>v85.ksh</h2>
 <p>v85.ksh — v8.5 demo: playground Run subset now includes</p>
 <pre><code># v85.ksh — v8.5 demo: playground Run subset now includes

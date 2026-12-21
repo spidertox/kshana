@@ -326,8 +326,8 @@ def main():
         inp = f"Content-Length: {len(msg)}\r\n\r\n{msg}"
         r = subprocess.run(cmd + ["lsp"], input=inp, capture_output=True,
                            text=True, timeout=60)
-        check(f"{label} lsp initialize v8.45.0",
-              '"version":"8.45.0"' in r.stdout.replace(" ", ""),
+        check(f"{label} lsp initialize v8.48.0",
+              '"version":"8.48.0"' in r.stdout.replace(" ", ""),
               f"out={r.stdout[:200]!r}")
     # server-side witness: upgrade really happened for h2 paths
     ups = [r for r in srv.requests if r[4]]
