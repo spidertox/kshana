@@ -122,6 +122,15 @@
     ],
     "description": "h2get strict HTTP/2 + fe()/h2last() check (v8.42)"
   },
+  "HTTPS HTTP/2 server (ALPN)": {
+    "prefix": "krservetlsh2",
+    "body": [
+      "&\"stdlib/kweb.ksh\"",
+      "krget(\"/\",${1:Home}{\"h\"})",
+      "!\"served \"+ts(krservetlsh2(${2:8443},\"${3:cert.pem}\",\"${4:key.pem}\",-1))$0"
+    ],
+    "description": "krservetlsh2 HTTPS HTTP/2 + HTTP/1.1 ALPN dispatch (v8.44)"
+  },
   "File read": {
     "prefix": "fr",
     "body": [

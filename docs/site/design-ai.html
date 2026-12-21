@@ -341,13 +341,53 @@ h1,h2,h3{color:#16213e}
 <p>spellings visible in <code>check</code>/<code>--strict</code> first. Property testing is</p>
 <p>stdlib-only with its own seeded LCG (global <code>rnd()</code> untouched, so a</p>
 <p>reported seed reproduces the failure) and verified shrinking.</p>
+<h2>v8.45 additions (kcron cron expressions)</h2>
+<p><code>stdlib/kcron.ksh</code> is pure KSHANA and caller-timed like kret/</p>
+<p>krate: the caller passes epoch + fixed offset (kdate model, no</p>
+<p>tz database), so next-run computation is deterministic and</p>
+<p>oracle-testable. The dom/dow rule is Vixie-exact, including the</p>
+<p>star-flag subtlety (<code>*/2</code> dom + restricted dow = AND, not OR),</p>
+<p>because agents generating schedules expect system-cron</p>
+<p>semantics, not a simplified guess. Unsupported extensions</p>
+<p>(<code>@reboot</code>, <code>L</code>/<code>W</code>/<code>#</code>, wrapped ranges) throw named errors</p>
+<p>instead of being silently approximated; impossible dates throw</p>
+<p>after a bounded 10-year search. Next-run jumps by month/day/</p>
+<p>hour/minute instead of stepping, so Feb-29-across-a-century</p>
+<p>(2096 -&gt; 2104) is a few hundred iterations.</p>
+<h2>v8.44 additions (TLS ALPN + HTTPS HTTP/2 server)</h2>
+<p>ALPN is opt-in at the runtime layer (<code>tlslistenh2</code> server select</p>
+<p>callback preferring h2 over http/1.1 with NOACK fallback,</p>
+<p><code>tlsconnecth2</code>/<code>tlsconnecth2i</code> client offer, <code>tlsalpn(h)</code> query)</p>
+<p>because making plain <code>tlslisten</code>/<code>tlsconnect</code> negotiate h2 would</p>
+<p>break every existing HTTP/1.1/wss peer that then receives frames</p>
+<p>it cannot speak. <code>krservetlsh2*</code> dispatches per connection on</p>
+<p>the negotiated protocol, reusing the v8.43 engine over</p>
+<p><code>tlsrecvb</code>/<code>tlssendb</code> (transport is now a bool in <code>krh2conn</code>).</p>
+<p>Verify-by-default is untouched: <code>tlsconnecth2</code> verifies,</p>
+<p><code>tlsconnecth2i</code> is the named insecure opt-out, mirroring</p>
+<p><code>tlsconnect</code>/<code>tlsconnecti</code>.</p>
+<h2>v8.43 additions (HTTP/2 server, h2c)</h2>
+<p>Phase BJ investigated secure WebSocket first: wss was already</p>
+<p>complete (v7.5 client verify-by-default + explicit insecure,</p>
+<p>server and pool; v7.6 permessage-deflate/subprotocols), so the</p>
+<p>phase shipped the fallback — the HTTP/2 server half.</p>
+<p><code>krserveh2*</code> in <code>stdlib/kweb.ksh</code> speaks h2c prior-knowledge in</p>
+<p>pure KSHANA on the existing router: HPACK decode (static+dynamic</p>
+<p>table, Huffman for every header-legal byte), multiplexed streams,</p>
+<p>flow control with pending DATA flushed as windows open,</p>
+<p>CONTINUATION, trailers, protocol-error RST/GOAWAY. The Huffman</p>
+<p>table was extracted by probing a reference encoder and verified</p>
+<p>against curl, node and the RFC 7541 vectors. Cleartext only at</p>
+<p>the time (https via ALPN added in v8.44); the v8.42 client</p>
+<p>(Upgrade/ALPN) deliberately does not silently fall back to</p>
+<p>prior-knowledge.</p>
 <h2>v8.42 additions (HTTP/2 client)</h2>
 <p><code>h2get/h2post/h2req/h2ver/h2last</code> over <code>curl --http2</code> (https ALPN,</p>
 <p>http h2c Upgrade). Strict by design: an agent that asked for HTTP/2</p>
 <p>must never be handed an HTTP/1.1 response labelled as success, so</p>
 <p>fallback is <code>&quot;&quot;</code> + <code>fe()</code> naming the negotiated version, and</p>
 <p><code>h2last()</code>/<code>h2ver(url)</code> make the actual protocol observable.</p>
-<p>Fallback is explicit: call <code>hget/hpost/hreq</code>. No HTTP/2 server,</p>
+<p>Fallback is explicit: call <code>hget/hpost/hreq</code>. (Server: v8.43.)</p>
 <p>no prior-knowledge h2c, no server push/multiplexing API (one curl</p>
 <p>process per request, like the HTTP/1.1 builtins).</p>
 <h2>v8.41 additions (kmsgpack MessagePack)</h2>

@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-VERSION = "8.42.0"
+VERSION = "8.45.0"
 # Deeply nested (but valid) programs recurse in parser/analyzer/codegen;
 # CPython frames are heap-allocated, so a generous limit is safe and
 # matches the self-hosted compiler, which handles thousands of levels.
@@ -154,7 +154,10 @@ BUILTINS = {"abs": (1, 1), "min": (2, 2), "max": (2, 2), "sqrt": (1, 1),
             "tcprecvt": (3, 3), "tlsrecvt": (3, 3),
             # v8.42: HTTP/2 client (curl --http2, strict negotiation)
             "h2get": (1, 1), "h2post": (2, 2), "h2req": (4, 4),
-            "h2ver": (1, 1), "h2last": (0, 0)}
+            "h2ver": (1, 1), "h2last": (0, 0),
+            # v8.44: TLS ALPN (opt-in h2/http1.1 negotiation)
+            "tlslistenh2": (3, 3), "tlsconnecth2": (2, 2),
+            "tlsconnecth2i": (2, 2), "tlsalpn": (1, 1)}
 # Math constants (predefined float names, shadowable): pi, tau, eu.
 CONSTANTS = {"pi": "3.141592653589793", "tau": "6.283185307179586",
              "eu": "2.718281828459045"}
@@ -2268,7 +2271,7 @@ class Analyzer:
                     "rpt", "hgeth", "hposth", "rln", "rdb", "chrecvs",
                     "tcprecv", "tcprecvt", "tlsrecvt", "tcperr", "uat", "uchr", "uslice", "awaits", "memstat", "tlsget", "sha1", "memcheck",
                     "futsrace", "hreq", "tlsrecv", "tlserr", "sqlerr",
-                    "h2get", "h2post", "h2req", "h2ver", "h2last"):
+                    "h2get", "h2post", "h2req", "h2ver", "h2last", "tlsalpn"):
             return "string"
         if name in ("rdi", "ti", "len", "ord", "sys", "pid", "hcode", "now",
                     "rndi", "shc", "cnt", "fsz", "fmtm", "sgn", "join",
@@ -2276,7 +2279,8 @@ class Analyzer:
                     "tcplisten", "tcpaccept", "tcpacceptt", "tcpconnect",
                     "tcpsend", "tcpsendb", "tcpport", "ulen", "ucode", "await",
                     "futrace", "tlslisten", "tlsaccept", "tlsacceptt",
-                    "tlsconnect", "tlsconnectv", "tlsconnecti", "tlssend", "tlssendb", "tlsport",
+                    "tlsconnect", "tlsconnectv", "tlsconnecti", "tlslistenh2",
+                    "tlsconnecth2", "tlsconnecth2i", "tlssend", "tlssendb", "tlsport",
                     "sqlopen", "memmark", "memreset"):
             return "int"
         if name in ("tf", "jnum", "clock", "rnd"):
@@ -2852,16 +2856,17 @@ class Analyzer:
         elif name in ("hreq", "h2req"):
             need(arg_t == ["string", "string", "string", "as"],
                  f"{name}(method, url, body, as headers) chahiye")
-        elif name == "tlslisten":
+        elif name in ("tlslisten", "tlslistenh2"):
             need(arg_t[0] in ("int", "bool") and arg_t[1] == "string"
                  and arg_t[2] == "string",
-                 "tlslisten(port:int, cert_path, key_path) chahiye")
-        elif name in ("tlsaccept", "tlsclose", "tlsport"):
+                 f"{name}(port:int, cert_path, key_path) chahiye")
+        elif name in ("tlsaccept", "tlsclose", "tlsport", "tlsalpn"):
             need(arg_t[0] in ("int", "bool"), f"{name}(int handle) chahiye")
         elif name in ("tlsacceptt", "tlsrecv"):
             need(arg_t[0] in ("int", "bool") and arg_t[1] in ("int", "bool"),
                  f"{name}(int, int) chahiye")
-        elif name in ("tlsconnect", "tlsconnectv", "tlsconnecti"):
+        elif name in ("tlsconnect", "tlsconnectv", "tlsconnecti",
+                      "tlsconnecth2", "tlsconnecth2i"):
             need(arg_t[0] == "string" and arg_t[1] in ("int", "bool"),
                  f"{name}(host:string, port:int) chahiye")
         elif name == "tlssend":
@@ -7344,6 +7349,10 @@ class CodeGen:
         e('typedef long (*kshana_ssl_verify_fn)(void *);')
         e('typedef int (*kshana_ssl_ctx_paths_fn)(void *);')
         e('typedef void (*kshana_ssl_ctx_verify_fn)(void *, int, void *);')
+        e('typedef int (*kshana_ssl_alpn_cb_fn)(void *, const unsigned char **, unsigned char *, const unsigned char *, unsigned int, void *);')
+        e('typedef void (*kshana_ssl_ctx_alpn_fn)(void *, kshana_ssl_alpn_cb_fn, void *);')
+        e('typedef int (*kshana_ssl_set_alpn_fn)(void *, const unsigned char *, unsigned int);')
+        e('typedef void (*kshana_ssl_get_alpn_fn)(void *, const unsigned char **, unsigned int *);')
         e('typedef unsigned long (*kshana_err_get_fn)(void);')
         e('typedef void (*kshana_err_str_fn)(unsigned long, char *, size_t);')
         e('static void *kshana_ssl_lib = NULL;')
@@ -7368,6 +7377,9 @@ class CodeGen:
         e('static kshana_ssl_verify_fn ks_SSL_get_verify_result = NULL;')
         e('static kshana_ssl_ctx_paths_fn ks_SSL_CTX_set_default_verify_paths = NULL;')
         e('static kshana_ssl_ctx_verify_fn ks_SSL_CTX_set_verify = NULL;')
+        e('static kshana_ssl_ctx_alpn_fn ks_SSL_CTX_set_alpn_select_cb = NULL;')
+        e('static kshana_ssl_set_alpn_fn ks_SSL_set_alpn_protos = NULL;')
+        e('static kshana_ssl_get_alpn_fn ks_SSL_get0_alpn_selected = NULL;')
         e('static kshana_err_get_fn ks_ERR_get_error = NULL;')
         e('static kshana_err_str_fn ks_ERR_error_string_n = NULL;')
         e('static int kshana_tls_load(void) {')
@@ -7406,6 +7418,9 @@ class CodeGen:
         e('    ks_SSL_get_verify_result = (kshana_ssl_verify_fn)ks_dlsym(kshana_ssl_lib, "SSL_get_verify_result");')
         e('    ks_SSL_CTX_set_default_verify_paths = (kshana_ssl_ctx_paths_fn)ks_dlsym(kshana_ssl_lib, "SSL_CTX_set_default_verify_paths");')
         e('    ks_SSL_CTX_set_verify = (kshana_ssl_ctx_verify_fn)ks_dlsym(kshana_ssl_lib, "SSL_CTX_set_verify");')
+        e('    ks_SSL_CTX_set_alpn_select_cb = (kshana_ssl_ctx_alpn_fn)ks_dlsym(kshana_ssl_lib, "SSL_CTX_set_alpn_select_cb");')
+        e('    ks_SSL_set_alpn_protos = (kshana_ssl_set_alpn_fn)ks_dlsym(kshana_ssl_lib, "SSL_set_alpn_protos");')
+        e('    ks_SSL_get0_alpn_selected = (kshana_ssl_get_alpn_fn)ks_dlsym(kshana_ssl_lib, "SSL_get0_alpn_selected");')
         e('    ks_ERR_get_error = (kshana_err_get_fn)ks_dlsym(kshana_ssl_lib, "ERR_get_error");')
         e('    ks_ERR_error_string_n = (kshana_err_str_fn)ks_dlsym(kshana_ssl_lib, "ERR_error_string_n");')
         e('    if (!ks_TLS_server_method || !ks_TLS_client_method || !ks_SSL_CTX_new || !ks_SSL_new || !ks_SSL_accept || !ks_SSL_connect) {')
@@ -7447,7 +7462,31 @@ class CodeGen:
         e('    if (h < 0 || h >= 64 || !kshana_tls_slots[h].used) return NULL;')
         e('    return &kshana_tls_slots[h];')
         e('}')
-        e('static long long kshana_tlslisten(long long port, const char *cert, const char *key) {')
+        e('/* ALPN (v8.44): server prefers h2, then http/1.1; no overlap =')
+        e('   SSL_TLSEXT_ERR_NOACK (3), so the connection falls back to')
+        e('   HTTP/1.1 instead of failing the handshake. Opt-in only:')
+        e('   tlslisten/tlsconnect stay ALPN-free so krservetls/wss clients')
+        e('   that would negotiate h2 and then speak 1.1/ws never break. */')
+        e('static const unsigned char kshana_alpn_wire[12] = {2, \'h\', \'2\', 8, \'h\', \'t\', \'t\', \'p\', \'/\', \'1\', \'.\', \'1\'};')
+        e('static int kshana_alpn_select(void *ssl, const unsigned char **out, unsigned char *outlen, const unsigned char *in, unsigned int inlen, void *arg) {')
+        e('    (void)ssl; (void)arg;')
+        e('    const char *want[2] = {"h2", "http/1.1"};')
+        e('    for (int w = 0; w < 2; w++) {')
+        e('        unsigned int pos = 0;')
+        e('        while (pos < inlen) {')
+        e('            unsigned int n = in[pos];')
+        e('            if (pos + 1 + n > inlen) break;')
+        e('            if (n == strlen(want[w]) && memcmp(in + pos + 1, want[w], n) == 0) {')
+        e('                *out = in + pos + 1;')
+        e('                *outlen = (unsigned char)n;')
+        e('                return 0;')
+        e('            }')
+        e('            pos += 1 + n;')
+        e('        }')
+        e('    }')
+        e('    return 3;')
+        e('}')
+        e('static long long kshana_tlslisten2(long long port, const char *cert, const char *key, int alpn) {')
         e('    if (kshana_hush_flag) { kshana_rt_tls_err = "hush: TLS not opened"; return -1; }')
         e('    if (!kshana_tls_load()) return -1;')
         e('    void *ctx = ks_SSL_CTX_new(ks_TLS_server_method());')
@@ -7459,6 +7498,15 @@ class CodeGen:
         e('        ks_SSL_CTX_free(ctx);')
         e('        return r;')
         e('    }')
+        e('    if (alpn) {')
+        e('        if (!ks_SSL_CTX_set_alpn_select_cb) {')
+        e('            kshana_rt_tls_err = "libssl ALPN symbols missing (OpenSSL 1.0.2+ chahiye)";')
+        e('            kshana_rt_file_err = kshana_rt_tls_err;')
+        e('            ks_SSL_CTX_free(ctx);')
+        e('            return -1;')
+        e('        }')
+        e('        ks_SSL_CTX_set_alpn_select_cb(ctx, kshana_alpn_select, NULL);')
+        e('    }')
         e('    long long fd = kshana_tcplisten(port);')
         e('    if (fd < 0) {')
         e('        kshana_rt_tls_err = kshana_rt_tcp_err;')
@@ -7469,6 +7517,14 @@ class CodeGen:
         e('    if (h < 0) { kshana_tcpclose(fd); ks_SSL_CTX_free(ctx); return -1; }')
         e('    kshana_rt_tls_err = "";')
         e('    return h;')
+        e('}')
+        e('static long long kshana_tlslisten(long long port, const char *cert, const char *key) {')
+        e('    return kshana_tlslisten2(port, cert, key, 0);')
+        e('}')
+        e('/* ALPN listener (v8.44): offers h2 first, http/1.1 second; read the')
+        e('   negotiated protocol per connection with tlsalpn(cli). */')
+        e('static long long kshana_tlslistenh2(long long port, const char *cert, const char *key) {')
+        e('    return kshana_tlslisten2(port, cert, key, 1);')
         e('}')
         e('static long long kshana_tlsport(long long h) {')
         e('    kshana_tls_slot *s = kshana_tls_at(h);')
@@ -7498,7 +7554,7 @@ class CodeGen:
         e('    return nh;')
         e('}')
         e('static long long kshana_tlsaccept(long long h) { return kshana_tlsacceptt(h, -1); }')
-        e('static long long kshana_tlsconnect2(const char *host, long long port, int verify) {')
+        e('static long long kshana_tlsconnect2(const char *host, long long port, int verify, int alpn) {')
         e('    if (kshana_hush_flag) { kshana_rt_tls_err = "hush: TLS not opened"; return -1; }')
         e('    if (!kshana_tls_load()) return -1;')
         e('    long long fd = kshana_tcpconnect(host, port);')
@@ -7512,6 +7568,16 @@ class CodeGen:
         e('    void *ssl = ks_SSL_new(ctx);')
         e('    if (!ssl) { kshana_tcpclose(fd); ks_SSL_CTX_free(ctx); return kshana_tls_fail("SSL_new failed"); }')
         e('    ks_SSL_set_fd(ssl, (int)fd);')
+        e('    if (alpn) {')
+        e('        if (!ks_SSL_set_alpn_protos || ks_SSL_set_alpn_protos(ssl, kshana_alpn_wire, 12) != 0) {')
+        e('            kshana_rt_tls_err = "libssl ALPN symbols missing (OpenSSL 1.0.2+ chahiye)";')
+        e('            kshana_rt_file_err = kshana_rt_tls_err;')
+        e('            ks_SSL_free(ssl);')
+        e('            ks_SSL_CTX_free(ctx);')
+        e('            kshana_tcpclose(fd);')
+        e('            return -1;')
+        e('        }')
+        e('    }')
         e('    if (ks_SSL_ctrl) ks_SSL_ctrl(ssl, 55, 0, (void *)host);')
         e('    if (verify && ks_SSL_set1_host) ks_SSL_set1_host(ssl, host);')
         e('    if (ks_SSL_connect(ssl) != 1) {')
@@ -7535,14 +7601,36 @@ class CodeGen:
         e('    return h;')
         e('}')
         e('static long long kshana_tlsconnect(const char *host, long long port) {')
-        e('    return kshana_tlsconnect2(host, port, 1);')
+        e('    return kshana_tlsconnect2(host, port, 1, 0);')
         e('}')
         e('static long long kshana_tlsconnectv(const char *host, long long port) {')
-        e('    return kshana_tlsconnect2(host, port, 1);')
+        e('    return kshana_tlsconnect2(host, port, 1, 0);')
         e('}')
         e('/* Explicit insecure opt-out (self-signed dev servers only). */')
         e('static long long kshana_tlsconnecti(const char *host, long long port) {')
-        e('    return kshana_tlsconnect2(host, port, 0);')
+        e('    return kshana_tlsconnect2(host, port, 0, 0);')
+        e('}')
+        e('/* ALPN client (v8.44): offers h2 + http/1.1; tlsalpn(h) tells what')
+        e('   the server picked. Verify-by-default like tlsconnect. */')
+        e('static long long kshana_tlsconnecth2(const char *host, long long port) {')
+        e('    return kshana_tlsconnect2(host, port, 1, 1);')
+        e('}')
+        e('/* Explicit insecure ALPN opt-out (self-signed dev servers only). */')
+        e('static long long kshana_tlsconnecth2i(const char *host, long long port) {')
+        e('    return kshana_tlsconnect2(host, port, 0, 1);')
+        e('}')
+        e('/* Negotiated ALPN protocol (v8.44): "h2" / "http/1.1" / "" when the')
+        e('   peer offered none (or the handle is a listener/invalid). */')
+        e('static const char *kshana_tlsalpn(long long h) {')
+        e('    kshana_tls_slot *s = kshana_tls_at(h);')
+        e('    if (!s || !s->ssl) { kshana_rt_tls_err = "invalid TLS handle"; return ""; }')
+        e('    if (!ks_SSL_get0_alpn_selected) { kshana_rt_tls_err = "libssl ALPN symbols missing (OpenSSL 1.0.2+ chahiye)"; return ""; }')
+        e('    const unsigned char *data = NULL;')
+        e('    unsigned int len = 0;')
+        e('    ks_SSL_get0_alpn_selected(s->ssl, &data, &len);')
+        e('    kshana_rt_tls_err = "";')
+        e('    if (!data || len == 0) return "";')
+        e('    return kshana_strdup_n((const char *)data, (size_t)len);')
         e('}')
         e('static long long kshana_tlssend(long long h, const char *data) {')
         e('    if (kshana_hush_flag) return (long long)strlen(data);')
@@ -9738,16 +9826,16 @@ class CodeGen:
         if name == "uslice":
             return f"kshana_uslice({args[0]}, {args[1]}, {args[2]})"
         if name in ("futall", "futrace", "futsall", "futsrace", "awaits",
-                    "tlsaccept", "tlsclose", "tlsport", "tlserr",
+                    "tlsaccept", "tlsclose", "tlsport", "tlserr", "tlsalpn",
                     "sqlopen", "sqlclose", "sqlerr"):
             return f"kshana_{name}({', '.join(args)})"
         if name in ("awaitts", "tlsacceptt", "tlsconnect", "tlsconnectv",
-                    "tlsconnecti", "tlssend", "tlsrecv", "tlssendb", "tlsrecvb", "sqlexec", "sqlquery"):
+                    "tlsconnecti", "tlsconnecth2", "tlsconnecth2i", "tlssend", "tlsrecv", "tlssendb", "tlsrecvb", "sqlexec", "sqlquery"):
             return f"kshana_{name}({args[0]}, {args[1]})"
         if name in ("sqlexecp", "sqlqueryp", "tcprecvt", "tlsrecvt"):
             return f"kshana_{name}({args[0]}, {args[1]}, {args[2]})"
-        if name == "tlslisten":
-            return f"kshana_tlslisten({args[0]}, {args[1]}, {args[2]})"
+        if name in ("tlslisten", "tlslistenh2"):
+            return f"kshana_{name}({args[0]}, {args[1]}, {args[2]})"
         if name == "hreq":
             return f"kshana_hreq({args[0]}, {args[1]}, {args[2]}, {args[3]})"
         if name == "assert":
@@ -10138,7 +10226,7 @@ _GENERIC_BUILTIN_RET = {
     "tlssendb": "int", "tlsrecvb": "ai", "zdef": "ai", "zinf": "ai", "zdefl": "ai", "zinfl": "ai",
     "tcprecvt": "string", "tlsrecvt": "string",
     "h2get": "string", "h2post": "string", "h2req": "string",
-    "h2ver": "string", "h2last": "string",
+    "h2ver": "string", "h2last": "string", "tlsalpn": "string",
     "assert": "bool", "assertm": "bool",
 }
 
@@ -11488,6 +11576,10 @@ LSP_BUILTIN_DOCS = [
     ('h2req', 'h2req(method,url,body,headers:as):s — generic HTTP/2 request, strict like h2get'),
     ('h2ver', 'h2ver(url):s — probe negotiated HTTP version "2"/"1.1"/"1.0", "" + fe() on failure'),
     ('h2last', 'h2last():s — version of last h2* request on this thread, "" if none/failed'),
+    ('tlslistenh2', 'tlslistenh2(port,cert,key):i — TLS server with ALPN (h2 preferred, http/1.1 fallback), -1+tlserr()'),
+    ('tlsconnecth2', 'tlsconnecth2(host,port):i — TLS connect offering ALPN h2/http1.1, CA+hostname verify'),
+    ('tlsconnecth2i', 'tlsconnecth2i(host,port):i — ALPN TLS connect WITHOUT cert verify (explicit insecure, self-signed dev only)'),
+    ('tlsalpn', 'tlsalpn(h):s — negotiated ALPN protocol "h2"/"http/1.1", "" if none'),
 ]
 
 # --------------------------------------------------------------------------

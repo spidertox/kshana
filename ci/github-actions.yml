@@ -142,6 +142,12 @@ jobs:
         run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v841_tests.py
       - name: v8.42 suite (HTTP/2 client, offline h2c oracle)
         run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v842_tests.py
+      - name: v8.43 suite (HTTP/2 h2c server + WSS regression, offline)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v843_tests.py
+      - name: v8.44 suite (TLS ALPN + HTTPS HTTP/2 server, offline)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v844_tests.py
+      - name: v8.45 suite (kcron cron parser + next-run, offline)
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v845_tests.py
       - name: Benchmark regression gate (thresholds in bench/baseline.json)
         run: python3 bench/regression.py --runs 3
       - name: Self-hosted compiler suites + emit-c parity

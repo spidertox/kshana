@@ -9,7 +9,7 @@ table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
 nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
 h1,h2,h3{color:#16213e}
 </style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>KSHANA Cheatsheet (one page)</h1>
-<p>Canonical syntax, v8.42.0 — for AI agents generating KSHANA.</p>
+<p>Canonical syntax, v8.45.0 — for AI agents generating KSHANA.</p>
 <p>Symbols in depth: <a href="symbols.html">SYMBOLS.md</a> · Learn it: <a href="tutorial.html">TUTORIAL.md</a> ·</p>
 <p>Full spec: <code>SPEC.md</code> in the repo (github.com/spidertox/kshana).</p>
 <pre><code class="language-kshana">$fib(n){?n&lt;2{^n}^fib(n-1)+fib(n-2)}t:=0;@i:1..10{t+=fib(i)}!t</code></pre>
@@ -125,7 +125,7 @@ tasks:aTask:=[Task{&quot;a&quot;,true}]   # array of structs
 <tr><th>String futures</th><th><code>futs(f,arg):us</code> <code>awaits(f):s</code> (consumes) <code>awaitts(f,ms):as</code> <code>[&quot;1&quot;,v]</code>/<code>[&quot;0&quot;,&quot;&quot;]</code> <code>futdone(f):b</code> (ui/us) <code>futsall(fs:aus):as</code> <code>futsrace(fs:aus):s</code> — parallel HTTP: <code>examples/async_http.ksh</code></th></tr>
 <tr><th>HTTP</th><th><code>hget(url):s</code> <code>hpost(url,body):s</code> <code>hgeth/hposth(url[,body],headers:as):s</code> <code>hhead(url):s</code> <code>hreq(method,url,body,headers:as):s</code> — curl, <code>&quot;&quot;</code>+<code>fe()</code> on error</th></tr>
 <tr><th>HTTP/2</th><th><code>h2get(url):s</code> <code>h2post(url,body):s</code> JSON <code>h2req(method,url,body,headers:as):s</code> — curl <code>--http2</code>, STRICT: body only if HTTP/2 negotiated, else <code>&quot;&quot;</code>+<code>fe()</code> naming real version · <code>h2ver(url):s</code> probe <code>&quot;2&quot;</code>/<code>&quot;1.1&quot;</code>/<code>&quot;1.0&quot;</code> · <code>h2last():s</code> last h2* version (thread-local)</th></tr>
-<tr><th>TLS</th><th><code>tlslisten(port,cert,key):i</code> <code>tlsaccept/tlsacceptt(srv[,ms]):i</code> <code>tlsconnect(host,port):i</code> (CA+hostname verify, default since v7) <code>tlsconnectv</code> alias <code>tlsconnecti(host,port):i</code> (explicit insecure) <code>tlssend(h,s):i</code> <code>tlsrecv(h,max):s</code> <code>tlsclose(h):b</code> <code>tlsport(h):i</code> <code>tlserr():s</code> — libssl via dlopen, -1+<code>tlserr()</code>; <code>examples/tls_echo.ksh</code></th></tr>
+<tr><th>TLS</th><th><code>tlslisten(port,cert,key):i</code> <code>tlsaccept/tlsacceptt(srv[,ms]):i</code> <code>tlsconnect(host,port):i</code> (CA+hostname verify, default since v7) <code>tlsconnectv</code> alias <code>tlsconnecti(host,port):i</code> (explicit insecure) v8.44 ALPN: <code>tlslistenh2(port,cert,key):i</code> (h2&gt;http/1.1) <code>tlsconnecth2(host,port):i</code> (verify) <code>tlsconnecth2i</code> (insecure) <code>tlsalpn(h):s</code> <code>tlssend(h,s):i</code> <code>tlsrecv(h,max):s</code> <code>tlsclose(h):b</code> <code>tlsport(h):i</code> <code>tlserr():s</code> — libssl via dlopen, -1+<code>tlserr()</code>; <code>examples/tls_echo.ksh</code></th></tr>
 <tr><th>SQLite</th><th><code>sqlopen(path):i</code> (<code>&quot;:memory:&quot;</code> ok) <code>sqlexec(db,sql):b</code> <code>sqlquery(db,sql):as</code> rows tab-joined <code>sqlexecp(db,sql,params:as):b</code> <code>sqlqueryp(db,sql,params:as):as</code> <code>?</code> param binding (injection-safe) <code>sqlclose(db):b</code> <code>sqlerr():s</code> — libsqlite3 via dlopen; pure-KSHANA KV: <code>stdlib/kkv.ksh</code></th></tr>
 <tr><th>Assert/test</th><th><code>assert(cond):b</code> <code>assertm(cond,msg):b</code> — catchable R112; <code>kshana test</code> discovery</th></tr>
 <tr><th>Generics</th><th><code>$id&lt;T&gt;(x:T):T</code> return-context inference (<code>xs:as:=empty()</code>); method <code>$Point.pick&lt;T&gt;(v:T):T</code>; struct <code>%Box&lt;T&gt;{v:T}</code> + <code>$Box&lt;T&gt;.get():T</code>, <code>Box{42}</code>/<code>Box&lt;s&gt;</code>/<code>aBox&lt;i&gt;</code></th></tr>
@@ -175,7 +175,14 @@ n:=kjparse(&quot;{\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&q
 <p>connections, handlers run concurrently — thread-safe state is</p>
 <p>yours), chunked request bodies decoded + `krchunked(code,ctype,</p>
 <p>body)<code> chunked response, </code>Expect: 100-continue` answered,</p>
-<p><code>krhandle(...)</code> pure dispatch, <code>krtext/krjson/krresp</code>);</p>
+<p><code>krhandle(...)</code> pure dispatch, <code>krtext/krjson/krresp</code>; v8.43 HTTP/2 server (h2c prior-knowledge) <code>krserveh2(port,maxconn)</code>/<code>krserveh2fd</code>/<code>krserveh2conn(cli,budget)</code>/<code>krserveh2pool(port,maxconn,workers)</code> on the same router — HPACK+Huffman decode, multiplexed streams, flow control, trailers, 100-continue; cleartext h2c); v8.44 HTTPS HTTP/2 <code>krservetlsh2(port,cert,key,maxconn)</code>/<code>krservetlsh2fd</code>/<code>krservetlsh2conn(cli,budget)</code>/<code>krservetlsh2pool(port,cert,key,maxconn,workers)</code> — ALPN dispatch h2 vs HTTP/1.1 on one TLS port, <code>kralpn()</code> in handlers; no push/Upgrade);</p>
+<p><code>kcron</code> cron expressions (<code>kcronparse</code> -&gt; <code>Kcron</code>,</p>
+<p><code>kcronvalid</code>, <code>kcronnext(expr,epoch,off)</code> strictly-after at a</p>
+<p>fixed offset, <code>kcronnextp/kcronnextn/kcronmatch/kcrondesc</code>;</p>
+<p>5/6 fields, lists/ranges/steps, JAN-DEC/SUN-SAT, dow 7=Sunday,</p>
+<p>@daily/@hourly/@weekly/@monthly/@yearly/@midnight, Vixie</p>
+<p>dom/dow OR-vs-star-AND, leap/month-length exact, invalid =</p>
+<p><code>kcron: ...</code> throw, no @reboot/L/W/#);</p>
 <p><code>kmsgpack</code> MessagePack (<code>kmenc/kmdec</code> over byte arrays <code>ai</code> — strings cannot hold NUL; <code>KMsg</code> tree, kmnil/kmbool/kmint/kmfloat/kmfloat32/kmstr/kmbin/kmarr/kmmap/kmext, <code>kmget/kmkeys/kmhex/kmunhex/kmdeclen</code>; uint64 &gt; int64 max and non-string map keys are error-as-value);</p>
 <p><code>korm</code> query builder + ORM-lite (`kqselect/kqwhere/kqorder/kqlimit/</p>
 <p>kqrun<code> raw tab-joined rows, v8.40 </code>kqrunm` exact-value maps,</p>
@@ -203,7 +210,7 @@ n:=kjparse(&quot;{\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&q
 <p>Warnings: <code>W201</code> unused var · <code>W202</code> unused function · <code>W203</code> missing return ·</p>
 <p><code>W204</code> unreachable · <code>W205</code> shadows global · <code>W206</code> duplicate match case ·</p>
 <p><code>W207</code> constant condition · <code>W208</code> self-assignment · <code>W209</code> no-op <code>+=0</code>/<code>*=1</code> · <code>W210</code> deprecated spelling (legacy Hinglish/<code>sach</code>/<code>jhooth</code>; <code>kshana migrate --write</code> auto-fix).</p>
-<h2>Honest limitations (v8.42.0)</h2>
+<h2>Honest limitations (v8.45.0)</h2>
 <p>No classes/class inheritance (embedding + interfaces instead) or</p>
 <p>lambdas. Sockets are TCP (POSIX + Winsock2 on Windows since v7.5,</p>
 <p>compile-verified via zig, not yet run on real Windows), bool prints <code>true</code>/<code>false</code> (<code>sach</code>/<code>jhooth</code> input still accepted);</p>
@@ -227,9 +234,14 @@ n:=kjparse(&quot;{\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&q
 <p>XML has no DTD validation (declared entities are not expanded) and</p>
 <p>its parser is not reentrant; the router pool runs handlers</p>
 <p>concurrently (shared handler state needs your locks), keep-alive</p>
-<p>capped at 100 requests/connection, no HTTP/2 server or streaming</p>
-<p>response API (HTTP/2 client <code>h2*</code> since v8.42 via curl <code>--http2</code>;</p>
-<p>needs curl built with nghttp2, strict-negotiation errors otherwise); websocket (<code>stdlib/kws.ksh</code>, RFC 6455) is ws+wss with a thread pool</p>
+<p>capped at 100 requests/connection; HTTP/2 server is h2c</p>
+<p>h2c prior-knowledge since v8.43 (<code>krserveh2</code>) + https via ALPN</p>
+<p>since v8.44 (<code>krservetlsh2</code>, opt-in <code>tlslistenh2</code>/<code>tlsconnecth2</code>;</p>
+<p>plain TLS stays ALPN-free), no server push or h2c Upgrade,</p>
+<p><code>krstream</code> collected</p>
+<p>before sending, no read timeout; HTTP/2 client <code>h2*</code> since v8.42</p>
+<p>via curl <code>--http2</code>, needs curl built with nghttp2,</p>
+<p>strict-negotiation errors otherwise); websocket (<code>stdlib/kws.ksh</code>, RFC 6455) is ws+wss with a thread pool</p>
 <p>(v7.5; one pool per process, handler state thread-safety is yours),</p>
 <p>subprotocol + permessage-deflate negotiation since v7.6</p>
 <p>(needs libz at runtime), handler payloads are strings (binary</p>

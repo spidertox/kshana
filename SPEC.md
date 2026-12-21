@@ -1,4 +1,4 @@
-# Kshana Language Specification v8.42
+# Kshana Language Specification v8.45
 
 **KSHANA is a programming language designed exclusively for AI coding agents.**
 Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):
@@ -403,6 +403,21 @@ v8.4: LSP multi-diagnostics. Both language servers publish
 every lex/parse/analyzer error as diagnostics with code and
 hint.
 
+v8.45: pure-KSHANA stdlib kcron (cron parser + next-run:
+5/6 fields, lists/ranges/steps, month/dow names, @shortcuts,
+Vixie dom/dow rule, caller-supplied epoch + fixed offset).
+v8.44: TLS ALPN + HTTPS HTTP/2 server: opt-in runtime builtins
+tlslistenh2/tlsconnecth2/tlsconnecth2i/tlsalpn (server select
+callback prefers h2 over http/1.1, no overlap = NOACK fallback;
+client verify-by-default, explicit insecure variant; plain
+tlslisten/tlsconnect stay ALPN-free) and kweb krservetlsh2 /
+krservetlsh2fd / krservetlsh2conn / krservetlsh2pool dispatching
+per connection on the negotiated protocol, kralpn() in handlers.
+v8.43: HTTP/2 server (h2c prior-knowledge) on the kweb router:
+krserveh2/krserveh2fd/krserveh2conn/krserveh2pool, pure KSHANA
+HPACK decode (static+dynamic table, Huffman), multiplexed streams,
+flow control, CONTINUATION, trailers, PING/GOAWAY/RST,
+100-continue, header validation, kr_maxbody cap. Cleartext only.
 v8.42: HTTP/2 client builtins h2get/h2post/h2req/h2ver/h2last
 (curl --http2, strict negotiation; HTTP/1.1 fallback is error-as-
 value naming the real version).
@@ -490,9 +505,35 @@ not a streaming parser. There is no JSON mutation; rebuild with `jobj`.
 | `h2ver(url):s` | probe negotiated version `"2"`/`"1.1"`/`"1.0"`; `""` + `fe()` on failure |
 | `h2last():s` | version of last `h2*` request on this thread; `""` if none/failed |
 
-HTTP/2 (v8.42): https negotiates via ALPN, http via h2c Upgrade
-(curl `--http2` semantics; no prior-knowledge h2c, no HTTP/2
-server). Negotiation is strict — a server that falls back to
+HTTP/2 client (v8.42): https negotiates via ALPN, http via h2c
+Upgrade (curl `--http2` semantics; no prior-knowledge h2c).
+HTTP/2 server (v8.43, `stdlib/kweb.ksh`): h2c prior-knowledge —
+`krserveh2(port,maxconn)` / `krserveh2fd(srv,maxconn)` /
+`krserveh2conn(cli,budget)` / `krserveh2pool(port,maxconn,workers)`
+dispatch through the same router as HTTP/1.1. HTTPS HTTP/2
+(v8.44): `krservetlsh2(port,cert,key,maxconn)` /
+`krservetlsh2fd(srv,maxconn)` / `krservetlsh2conn(cli,budget)` /
+`krservetlsh2pool(port,cert,key,maxconn,workers)` bind via
+`tlslistenh2` (ALPN: h2 preferred, http/1.1 second, no/unknown
+ALPN falls back to HTTP/1.1 instead of failing the handshake)
+and dispatch per connection on `tlsalpn(cli)`; handlers read the
+negotiated protocol with `kralpn()` ("h2"/"h2c"/"http/1.1"/"").
+Client side: `tlsconnecth2(host,port)` offers h2+http/1.1 with
+CA+hostname verification (default, like `tlsconnect`),
+`tlsconnecth2i` is the explicit insecure opt-out, `tlsalpn(h):s`
+returns the negotiated protocol. ALPN is opt-in: plain
+`tlslisten`/`tlsconnect` offer/select nothing, so `krservetls`
+(HTTP/1.1) and `kwservetls` (wss) never negotiate h2. HPACK decode covers
+the static and dynamic tables, Huffman strings and table-size
+updates; streams multiplex with DATA flow control in both
+directions, CONTINUATION header blocks, trailers, PING ACK,
+GOAWAY/RST_STREAM and `Expect: 100-continue` interim responses.
+Uppercase or connection-specific header names, missing
+`:method`/`:path` and content-length mismatches are RST_STREAM
+PROTOCOL_ERROR; bodies over `kr_maxbody` get 413. No server
+push, no h2c Upgrade; request
+bodies are text and `krstream` responses are collected before
+sending. Negotiation is strict — a server that falls back to
 HTTP/1.1/1.0 makes `h2get/h2post/h2req` return `""` with
 `fe() == "http/2 not negotiated: server used HTTP/1.1 (use
 hget/hpost/hreq for HTTP/1.1 fallback)"` and `h2last() == "1.1"`;

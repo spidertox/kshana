@@ -132,6 +132,75 @@ out:=jobj([&quot;status&quot;,&quot;date&quot;],[&quot;ok&quot;,today()]);!hpost
 <p>Legacy keyword syntax (Hinglish, English, and Unicode aliases) still</p>
 <p>compiles for backward compatibility, but it is non-canonical; <code>kshana fmt</code></p>
 <p>rewrites any alias form into the canonical symbol form.</p>
+<h2>What&#x27;s new in v8.45.0</h2>
+<p><code>stdlib/kcron.ksh</code> — cron expression parser + next-run</p>
+<p>calculator in pure KSHANA: 5-field (<code>min hour dom month dow</code>)</p>
+<p>and 6-field (leading seconds) expressions, <code>*</code>, lists, ranges,</p>
+<p>steps (<code>*/n</code>, <code>a-b/n</code>, <code>a/n</code>), <code>JAN</code>-<code>DEC</code> / <code>SUN</code>-<code>SAT</code> names</p>
+<p>(case-insensitive, also in ranges/lists), dow 0 and 7 both</p>
+<p>Sunday, <code>?</code> in dom/dow, and the <code>@yearly</code>/<code>@annually</code>/</p>
+<p><code>@monthly</code>/<code>@weekly</code>/<code>@daily</code>/<code>@midnight</code>/<code>@hourly</code> shortcuts.</p>
+<p><code>kcronparse(expr):Kcron</code>, <code>kcronvalid(expr):b</code>,</p>
+<p><code>kcronnext(expr,epoch,off):i</code> (first fire strictly after the</p>
+<p>caller-supplied epoch at a fixed offset in minutes east of UTC,</p>
+<p>the kdate model — no tz database/DST), <code>kcronnextp</code> for a</p>
+<p>pre-parsed schedule, <code>kcronnextn(expr,epoch,off,n):ai</code>,</p>
+<p><code>kcronmatch(expr,epoch,off):b</code> and <code>kcrondesc(expr):s</code></p>
+<p>(expanded form). The dom/dow rule is standard Vixie cron: both</p>
+<p>restricted = OR, one star field = AND (so <code>0 0 <em>/2 </em> 1</code> is odd</p>
+<p>Mondays). Leap years (including the 2100 century rule) and</p>
+<p>month lengths are exact; impossible dates (<code>0 0 30 2 *</code>) throw</p>
+<p>after a 10-year search instead of looping forever, and invalid</p>
+<p>expressions throw <code>kcron: ...</code> naming the field. <code>@reboot</code>,</p>
+<p><code>L</code>/<code>W</code>/<code>#</code> extensions and wrapped ranges are clear errors,</p>
+<p>never silent guesses. Sleeping and running the job stay the</p>
+<p>caller&#x27;s job (<code>slp()</code> + your code). Verified against an</p>
+<p>independent Python datetime brute-force oracle (34 next-run</p>
+<p>cases, 23 invalid expressions) on both compilers.</p>
+<p>Full notes: <code>docs/releases/v8.45.0.md</code>.</p>
+<h2>What&#x27;s new in v8.44.0</h2>
+<p>TLS ALPN + HTTPS HTTP/2 server. The TLS runtime gains opt-in</p>
+<p>ALPN: <code>tlslistenh2(port,cert,key)</code> (server select callback —</p>
+<p>h2 preferred over http/1.1, no overlap falls back to HTTP/1.1</p>
+<p>instead of failing the handshake), <code>tlsconnecth2(host,port)</code></p>
+<p>(client offer, CA+hostname verify by default),</p>
+<p><code>tlsconnecth2i(host,port)</code> (explicit insecure, self-signed dev</p>
+<p>only) and <code>tlsalpn(h):s</code> (negotiated protocol). On the kweb</p>
+<p>router, <code>krservetlsh2(port,cert,key,maxconn)</code>,</p>
+<p><code>krservetlsh2fd(srv,maxconn)</code>, <code>krservetlsh2conn(cli,budget)</code></p>
+<p>and <code>krservetlsh2pool(port,cert,key,maxconn,workers)</code> serve one</p>
+<p>TLS port: ALPN h2 clients get HTTP/2, http/1.1/no-ALPN clients</p>
+<p>get the HTTP/1.1 router, same handlers; <code>kralpn()</code> tells the</p>
+<p>handler which protocol the connection negotiated. ALPN is</p>
+<p>opt-in — plain <code>tlslisten</code>/<code>tlsconnect</code> stay ALPN-free, so</p>
+<p><code>krservetls</code> and wss (<code>kwservetls</code>) are unchanged, and cert</p>
+<p>verification defaults are untouched. Verified offline with a</p>
+<p>self-signed cert: curl <code>--http2</code> https (GET/POST/200000B/201),</p>
+<p>curl <code>--http1.1</code> fallback, a raw ssl oracle (server preference,</p>
+<p>no-ALPN, unknown-ALPN NOACK), KSHANA client builtins against a</p>
+<p>Python ALPN server (verify-reject + h2 offer), and a mixed</p>
+<p>h2+1.1 pool — both compilers. Limits: no server push, no h2c</p>
+<p>Upgrade, text request bodies, <code>krstream</code> collected before</p>
+<p>sending, <code>kr_readtimeout</code> does not apply to h2 connections.</p>
+<p>Full notes: <code>docs/releases/v8.44.0.md</code>.</p>
+<h2>What&#x27;s new in v8.43.0</h2>
+<p>HTTP/2 server (h2c prior-knowledge) on the kweb router:</p>
+<p><code>krserveh2(port,maxconn)</code>, <code>krserveh2fd(srv,maxconn)</code>,</p>
+<p><code>krserveh2conn(cli,budget)</code> and thread-pool</p>
+<p><code>krserveh2pool(port,maxconn,workers)</code> in <code>stdlib/kweb.ksh</code> — same</p>
+<p>handlers/middleware/<code>:param</code> routes as HTTP/1.1. Pure KSHANA:</p>
+<p>client preface, SETTINGS, HPACK decode (static+dynamic table,</p>
+<p>Huffman), multiplexed streams, DATA flow control both ways,</p>
+<p>CONTINUATION, trailers, PING/GOAWAY/RST, <code>Expect: 100-continue</code>,</p>
+<p>header validation, <code>kr_maxbody</code> cap (413). Verified offline with</p>
+<p>curl <code>--http2-prior-knowledge</code>, the node http2 client and a</p>
+<p>hand-built raw-frame oracle (both compilers). Secure WebSocket</p>
+<p>needed no work: wss client/server with verify-by-default already</p>
+<p>shipped in v7.5 (+ permessage-deflate in v7.6) and is re-tested</p>
+<p>here. Limits at the time: cleartext h2c only (https HTTP/2 via</p>
+<p>ALPN added in v8.44), no server push,</p>
+<p>no h2c Upgrade, text request bodies, <code>krstream</code> responses are</p>
+<p>collected before sending. Full notes: <code>docs/releases/v8.43.0.md</code>.</p>
 <h2>What&#x27;s new in v8.42.0</h2>
 <p>HTTP/2 client: <code>h2get(url):s</code>, <code>h2post(url,body):s</code> (JSON),</p>
 <p><code>h2req(method,url,body,headers:as):s</code>, <code>h2ver(url):s</code> (probe:</p>
@@ -144,7 +213,7 @@ out:=jobj([&quot;status&quot;,&quot;date&quot;],[&quot;ok&quot;,today()]);!hpost
 <p>Verified offline against a hand-built h2c Upgrade server in the test</p>
 <p>suite (both compilers) and manually against a public https endpoint</p>
 <p>(ALPN <code>2</code>). Needs a curl built with HTTP/2 (nghttp2); without it the</p>
-<p>builtins fail with a clear <code>fe()</code>. No HTTP/2 server yet.</p>
+<p>builtins fail with a clear <code>fe()</code>. (HTTP/2 server added in v8.43.)</p>
 <p>Full notes: <code>docs/releases/v8.42.0.md</code>.</p>
 <h2>What&#x27;s new in v8.41.0</h2>
 <p><code>stdlib/kmsgpack.ksh</code> — MessagePack binary serialization in pure</p>
@@ -1197,8 +1266,8 @@ self/bootstrap.sh                        # fixpoint: KSHANA compiler compiles it
 python3 self/run_self_tests.py /tmp/kshana-stage1  # all suites under the self-compiler
 python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle checks</code></pre>
 <p>Every test program is compiled to a native binary and verified against its</p>
-<p>expected output. Latest run (v8.42.0): **8/8 legacy, 95/95 canonical,</p>
-<p>103/103 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),</p>
+<p>expected output. Latest run (v8.45.0): **8/8 legacy, 98/98 canonical,</p>
+<p>106/106 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),</p>
 <p>48/50 v6.3 LSP/debugger/platform + 2 mingw skips (both compilers),</p>
 <p>70/70 v6.4 fuzz-regression/security/memory (both compilers),</p>
 <p>44/44 v6.6, 41/41 v6.7, 42/42 v6.8, 44/44 v6.9, 18/18 v7.0,</p>
@@ -1212,10 +1281,16 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 <p>12/12 v8.40 ORM exact round-trip (both compilers),</p>
 <p>6/6 v8.41 kmsgpack MessagePack oracle corpus (both compilers),</p>
 <p>9/9 v8.42 HTTP/2 client offline h2c oracle (both compilers),</p>
+<p>25/25 v8.43 HTTP/2 h2c server + WSS regression per compiler</p>
+<p>(curl/node/raw-frame oracle, offline),</p>
+<p>14/14 v8.44 TLS ALPN + HTTPS HTTP/2 server per compiler</p>
+<p>(curl --http2/--http1.1 https + raw ssl oracle, offline),</p>
+<p>7/7 v8.45 kcron cron parser + next-run per compiler</p>
+<p>(Python datetime brute-force oracle, offline),</p>
 <p>fixpoint identical</p>
-<p>(Python/stage1/stage2 emit byte-identical C, 28,675 lines),</p>
-<p>359/359 under the self-compiler with emit-c byte-identical</p>
-<p>251/251, playground 49/49 under node,</p>
+<p>(Python/stage1/stage2 emit byte-identical C, 28,841 lines),</p>
+<p>369/369 under the self-compiler with emit-c byte-identical</p>
+<p>258/258, playground 49/49 under node,</p>
 <p>version check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through</p>
 <p>the Python compiler, 2,400 through the self-hosted compiler under</p>
 <p>ASan/UBSan, zero crashes/hangs; v6.6.0 smoke re-run 3,000 + 200x3,</p>

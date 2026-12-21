@@ -8,7 +8,7 @@ overflow-x:auto} pre code{background:none;color:inherit;padding:0}
 table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
 nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
 h1,h2,h3{color:#16213e}
-</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Kshana Language Specification v8.42</h1>
+</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Kshana Language Specification v8.45</h1>
 <p><strong>KSHANA is a programming language designed exclusively for AI coding agents.</strong></p>
 <p>Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):</p>
 <p><code>$</code> function, <code>^</code> return, <code>?</code>/<code>:</code> if/else, <code>@i:a..b[;step]</code> for-range,</p>
@@ -384,6 +384,21 @@ tasks:aTask:=[Task{&quot;a&quot;,true,30}]  # aName = array of struct</code></pr
 <p>v8.4: LSP multi-diagnostics. Both language servers publish</p>
 <p>every lex/parse/analyzer error as diagnostics with code and</p>
 <p>hint.</p>
+<p>v8.45: pure-KSHANA stdlib kcron (cron parser + next-run:</p>
+<p>5/6 fields, lists/ranges/steps, month/dow names, @shortcuts,</p>
+<p>Vixie dom/dow rule, caller-supplied epoch + fixed offset).</p>
+<p>v8.44: TLS ALPN + HTTPS HTTP/2 server: opt-in runtime builtins</p>
+<p>tlslistenh2/tlsconnecth2/tlsconnecth2i/tlsalpn (server select</p>
+<p>callback prefers h2 over http/1.1, no overlap = NOACK fallback;</p>
+<p>client verify-by-default, explicit insecure variant; plain</p>
+<p>tlslisten/tlsconnect stay ALPN-free) and kweb krservetlsh2 /</p>
+<p>krservetlsh2fd / krservetlsh2conn / krservetlsh2pool dispatching</p>
+<p>per connection on the negotiated protocol, kralpn() in handlers.</p>
+<p>v8.43: HTTP/2 server (h2c prior-knowledge) on the kweb router:</p>
+<p>krserveh2/krserveh2fd/krserveh2conn/krserveh2pool, pure KSHANA</p>
+<p>HPACK decode (static+dynamic table, Huffman), multiplexed streams,</p>
+<p>flow control, CONTINUATION, trailers, PING/GOAWAY/RST,</p>
+<p>100-continue, header validation, kr_maxbody cap. Cleartext only.</p>
 <p>v8.42: HTTP/2 client builtins h2get/h2post/h2req/h2ver/h2last</p>
 <p>(curl --http2, strict negotiation; HTTP/1.1 fallback is error-as-</p>
 <p>value naming the real version).</p>
@@ -465,9 +480,35 @@ tasks:aTask:=[Task{&quot;a&quot;,true,30}]  # aName = array of struct</code></pr
 <tr><th><code>h2ver(url):s</code></th><th>probe negotiated version <code>&quot;2&quot;</code>/<code>&quot;1.1&quot;</code>/<code>&quot;1.0&quot;</code>; <code>&quot;&quot;</code> + <code>fe()</code> on failure</th></tr>
 <tr><th><code>h2last():s</code></th><th>version of last <code>h2*</code> request on this thread; <code>&quot;&quot;</code> if none/failed</th></tr>
 </table>
-<p>HTTP/2 (v8.42): https negotiates via ALPN, http via h2c Upgrade</p>
-<p>(curl <code>--http2</code> semantics; no prior-knowledge h2c, no HTTP/2</p>
-<p>server). Negotiation is strict — a server that falls back to</p>
+<p>HTTP/2 client (v8.42): https negotiates via ALPN, http via h2c</p>
+<p>Upgrade (curl <code>--http2</code> semantics; no prior-knowledge h2c).</p>
+<p>HTTP/2 server (v8.43, <code>stdlib/kweb.ksh</code>): h2c prior-knowledge —</p>
+<p><code>krserveh2(port,maxconn)</code> / <code>krserveh2fd(srv,maxconn)</code> /</p>
+<p><code>krserveh2conn(cli,budget)</code> / <code>krserveh2pool(port,maxconn,workers)</code></p>
+<p>dispatch through the same router as HTTP/1.1. HTTPS HTTP/2</p>
+<p>(v8.44): <code>krservetlsh2(port,cert,key,maxconn)</code> /</p>
+<p><code>krservetlsh2fd(srv,maxconn)</code> / <code>krservetlsh2conn(cli,budget)</code> /</p>
+<p><code>krservetlsh2pool(port,cert,key,maxconn,workers)</code> bind via</p>
+<p><code>tlslistenh2</code> (ALPN: h2 preferred, http/1.1 second, no/unknown</p>
+<p>ALPN falls back to HTTP/1.1 instead of failing the handshake)</p>
+<p>and dispatch per connection on <code>tlsalpn(cli)</code>; handlers read the</p>
+<p>negotiated protocol with <code>kralpn()</code> (&quot;h2&quot;/&quot;h2c&quot;/&quot;http/1.1&quot;/&quot;&quot;).</p>
+<p>Client side: <code>tlsconnecth2(host,port)</code> offers h2+http/1.1 with</p>
+<p>CA+hostname verification (default, like <code>tlsconnect</code>),</p>
+<p><code>tlsconnecth2i</code> is the explicit insecure opt-out, <code>tlsalpn(h):s</code></p>
+<p>returns the negotiated protocol. ALPN is opt-in: plain</p>
+<p><code>tlslisten</code>/<code>tlsconnect</code> offer/select nothing, so <code>krservetls</code></p>
+<p>(HTTP/1.1) and <code>kwservetls</code> (wss) never negotiate h2. HPACK decode covers</p>
+<p>the static and dynamic tables, Huffman strings and table-size</p>
+<p>updates; streams multiplex with DATA flow control in both</p>
+<p>directions, CONTINUATION header blocks, trailers, PING ACK,</p>
+<p>GOAWAY/RST_STREAM and <code>Expect: 100-continue</code> interim responses.</p>
+<p>Uppercase or connection-specific header names, missing</p>
+<p><code>:method</code>/<code>:path</code> and content-length mismatches are RST_STREAM</p>
+<p>PROTOCOL_ERROR; bodies over <code>kr_maxbody</code> get 413. No server</p>
+<p>push, no h2c Upgrade; request</p>
+<p>bodies are text and <code>krstream</code> responses are collected before</p>
+<p>sending. Negotiation is strict — a server that falls back to</p>
 <p>HTTP/1.1/1.0 makes <code>h2get/h2post/h2req</code> return <code>&quot;&quot;</code> with</p>
 <p>`fe() == &quot;http/2 not negotiated: server used HTTP/1.1 (use</p>
 <p>hget/hpost/hreq for HTTP/1.1 fallback)&quot;<code> and </code>h2last() == &quot;1.1&quot;`;</p>

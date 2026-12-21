@@ -678,4 +678,47 @@ kr_readtimeout:=5000</code></pre>
 <p><code>hget</code>/<code>hpost</code>/<code>hreq</code> explicitly for the fallback. <code>h2last()</code> is the</p>
 <p>version of the last <code>h2*</code> request on this thread. https uses ALPN,</p>
 <p>http uses h2c Upgrade; needs curl built with HTTP/2 (nghttp2).</p>
-<p>Demo: <code>examples/v842.ksh</code> (set <code>KSHANA_H2_URL</code>).</p></body></html>
+<p>Demo: <code>examples/v842.ksh</code> (set <code>KSHANA_H2_URL</code>).</p>
+<h2>v8.43: HTTP/2 server (h2c prior-knowledge)</h2>
+<p><code>&amp;&quot;stdlib/kweb.ksh&quot;</code> — the same router now serves HTTP/2 cleartext:</p>
+<p><code>krserveh2(port,maxconn)</code> (maxconn counts connections; streams</p>
+<p>multiplex inside one), <code>krserveh2pool(port,maxconn,workers)</code> for a</p>
+<p>thread pool. Try it:</p>
+<pre><code class="language-">kshana run examples/v843.ksh -- 8080
+curl --http2-prior-knowledge http://127.0.0.1:8080/echo?x=hi</code></pre>
+<p>HPACK (incl. Huffman), flow control, trailers and 100-continue are</p>
+<p>handled; handlers see the same <code>req</code> map as HTTP/1.1. Demo:</p>
+<p><code>examples/v843.ksh</code>.</p>
+<h2>v8.44: HTTPS HTTP/2 server (TLS ALPN)</h2>
+<p>One TLS port for both protocols: `krservetlsh2(port,cert,key,</p>
+<p>maxconn)` negotiates ALPN — h2 clients get HTTP/2, http/1.1 or</p>
+<p>no-ALPN clients get the HTTP/1.1 router, same handlers.</p>
+<p><code>kralpn()</code> inside a handler returns &quot;h2&quot;/&quot;http/1.1&quot;/&quot;&quot;. Try it:</p>
+<pre><code class="language-">openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+  -keyout key.pem -out cert.pem -subj /CN=localhost
+kshana run examples/v844.ksh -- 8443 cert.pem key.pem
+curl -k --http2   https://127.0.0.1:8443/echo?x=hi
+curl -k --http1.1 https://127.0.0.1:8443/echo?x=hi</code></pre>
+<p>Runtime side is opt-in: <code>tlslistenh2</code> (server, h2 preferred),</p>
+<p><code>tlsconnecth2</code> (client offer, cert verify by default),</p>
+<p><code>tlsconnecth2i</code> (explicit insecure), <code>tlsalpn(h)</code> (negotiated</p>
+<p>protocol). Plain <code>tlslisten</code>/<code>tlsconnect</code> offer no ALPN, so</p>
+<p><code>krservetls</code> and wss never negotiate a protocol they cannot</p>
+<p>speak. Demo: <code>examples/v844.ksh</code>.</p>
+<h2>v8.45: kcron cron expressions</h2>
+<p><code>&amp;&quot;stdlib/kcron.ksh&quot;</code> parses cron expressions and computes</p>
+<p>next fire times. Time is caller-supplied (epoch seconds + fixed</p>
+<p>offset minutes east of UTC, 330 = IST), so it is deterministic:</p>
+<pre><code class="language-kshana">&amp;&quot;stdlib/kcron.ksh&quot;
+!&quot;next weekday 9am IST:&quot;,kcronnext(&quot;0 9 * * MON-FRI&quot;,now(),330)
+!&quot;desc:&quot;,kcrondesc(&quot;*/15 9-17 * * MON-FRI&quot;)
+!&quot;valid:&quot;,kcronvalid(&quot;@daily&quot;),kcronvalid(&quot;61 * * * *&quot;)</code></pre>
+<p>5 fields (<code>min hour dom month dow</code>) or 6 (leading seconds);</p>
+<p><code><em></code>, lists, ranges, steps (<code></em>/15</code>, <code>9-17/2</code>, <code>5/20</code>),</p>
+<p><code>JAN</code>-<code>DEC</code>/<code>SUN</code>-<code>SAT</code> names, dow 7 = Sunday, <code>?</code> in dom/dow,</p>
+<p>and <code>@yearly</code>/<code>@monthly</code>/<code>@weekly</code>/<code>@daily</code>/<code>@midnight</code>/</p>
+<p><code>@hourly</code> shortcuts. When both dom and dow are restricted a</p>
+<p>day matches if either matches (standard cron OR); with a star</p>
+<p>field both must match. <code>kcronnextn</code> lists the next n fires,</p>
+<p><code>kcronmatch</code> tests an instant, invalid expressions throw</p>
+<p><code>kcron: ...</code>. Demo: <code>examples/v845.ksh</code>.</p></body></html>

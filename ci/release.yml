@@ -3,8 +3,8 @@
 # NOTE: ye file ci/ mein hai kyunki automation ko .github/workflows/
 # mein write permission nahi hai (403). Enable karne ke liye is file ko
 # .github/workflows/release.yml par move karo, phir:
-#   - Actions tab -> Release -> Run workflow -> version (jaise v8.42.0), ya
-#   - tag push karo: git tag v8.42.0 && git push origin v8.42.0
+#   - Actions tab -> Release -> Run workflow -> version (jaise v8.45.0), ya
+#   - tag push karo: git tag v8.45.0 && git push origin v8.45.0
 # Binaries asli OS runners par bante aur smoke-test hote hain.
 name: Release
 
@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version tag (jaise v8.42.0)"
+        description: "Version tag (jaise v8.45.0)"
         required: true
         type: string
   push:

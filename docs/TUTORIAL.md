@@ -987,3 +987,64 @@ return `""` and `fe()` names the real version — then use
 version of the last `h2*` request on this thread. https uses ALPN,
 http uses h2c Upgrade; needs curl built with HTTP/2 (nghttp2).
 Demo: `examples/v842.ksh` (set `KSHANA_H2_URL`).
+
+## v8.43: HTTP/2 server (h2c prior-knowledge)
+
+`&"stdlib/kweb.ksh"` — the same router now serves HTTP/2 cleartext:
+`krserveh2(port,maxconn)` (maxconn counts connections; streams
+multiplex inside one), `krserveh2pool(port,maxconn,workers)` for a
+thread pool. Try it:
+
+```
+kshana run examples/v843.ksh -- 8080
+curl --http2-prior-knowledge http://127.0.0.1:8080/echo?x=hi
+```
+
+HPACK (incl. Huffman), flow control, trailers and 100-continue are
+handled; handlers see the same `req` map as HTTP/1.1. Demo:
+`examples/v843.ksh`.
+
+## v8.44: HTTPS HTTP/2 server (TLS ALPN)
+
+One TLS port for both protocols: `krservetlsh2(port,cert,key,
+maxconn)` negotiates ALPN — h2 clients get HTTP/2, http/1.1 or
+no-ALPN clients get the HTTP/1.1 router, same handlers.
+`kralpn()` inside a handler returns "h2"/"http/1.1"/"". Try it:
+
+```
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+  -keyout key.pem -out cert.pem -subj /CN=localhost
+kshana run examples/v844.ksh -- 8443 cert.pem key.pem
+curl -k --http2   https://127.0.0.1:8443/echo?x=hi
+curl -k --http1.1 https://127.0.0.1:8443/echo?x=hi
+```
+
+Runtime side is opt-in: `tlslistenh2` (server, h2 preferred),
+`tlsconnecth2` (client offer, cert verify by default),
+`tlsconnecth2i` (explicit insecure), `tlsalpn(h)` (negotiated
+protocol). Plain `tlslisten`/`tlsconnect` offer no ALPN, so
+`krservetls` and wss never negotiate a protocol they cannot
+speak. Demo: `examples/v844.ksh`.
+
+## v8.45: kcron cron expressions
+
+`&"stdlib/kcron.ksh"` parses cron expressions and computes
+next fire times. Time is caller-supplied (epoch seconds + fixed
+offset minutes east of UTC, 330 = IST), so it is deterministic:
+
+```kshana
+&"stdlib/kcron.ksh"
+!"next weekday 9am IST:",kcronnext("0 9 * * MON-FRI",now(),330)
+!"desc:",kcrondesc("*/15 9-17 * * MON-FRI")
+!"valid:",kcronvalid("@daily"),kcronvalid("61 * * * *")
+```
+
+5 fields (`min hour dom month dow`) or 6 (leading seconds);
+`*`, lists, ranges, steps (`*/15`, `9-17/2`, `5/20`),
+`JAN`-`DEC`/`SUN`-`SAT` names, dow 7 = Sunday, `?` in dom/dow,
+and `@yearly`/`@monthly`/`@weekly`/`@daily`/`@midnight`/
+`@hourly` shortcuts. When both dom and dow are restricted a
+day matches if either matches (standard cron OR); with a star
+field both must match. `kcronnextn` lists the next n fires,
+`kcronmatch` tests an instant, invalid expressions throw
+`kcron: ...`. Demo: `examples/v845.ksh`.

@@ -1031,6 +1031,135 @@ body:=h2get(url)
 !&quot;h2last: &quot;+h2last()
 }
 </code></pre>
+<h2>v843.ksh</h2>
+<p>v843.ksh — v8.43 demo: HTTP/2 server (h2c prior-knowledge) on the</p>
+<pre><code># v843.ksh — v8.43 demo: HTTP/2 server (h2c prior-knowledge) on the
+# kweb router. WSS already shipped in v7.5/v7.6 (kwconnects /
+# kwservetls + permessage-deflate), so v8.43 adds the missing
+# server half of HTTP/2 (client builtins came in v8.42).
+# Run:  kshana run examples/v843.ksh -- 8080
+# Try:  curl --http2-prior-knowledge http://127.0.0.1:8080/echo?x=hi
+#       curl --http2-prior-knowledge -X POST --data hello \
+#            http://127.0.0.1:8080/echo
+# Args: [port] [maxconn] [pool-workers]   (defaults 8080, -1, 0)
+&amp;&quot;../stdlib/kweb.ksh&quot;
+%Echo{tag:s}
+$Echo.handle(req:ms):s{
+^krtext(&quot;h2 &quot;+req[&quot;method&quot;]+&quot; &quot;+req[&quot;path&quot;]+&quot; id=&quot;+mget(req,&quot;id&quot;,&quot;-&quot;)+&quot; q=&quot;+mget(req,&quot;q:x&quot;,&quot;-&quot;)+&quot; hdr=&quot;+mget(req,&quot;header:x-custom&quot;,&quot;-&quot;)+&quot; body=&quot;+req[&quot;body&quot;])
+}
+%Big{tag:s}
+$Big.handle(req:ms):s{^krtext(rpt(&quot;x&quot;,200000))}
+%Status{tag:s}
+$Status.handle(req:ms):s{^krresp(201,&quot;application/json&quot;,&quot;{\&quot;ok\&quot;:true}&quot;)}
+%Len{tag:s}
+$Len.handle(req:ms):s{^krtext(&quot;len=&quot;+ts(|req[&quot;body&quot;]|))}
+krget(&quot;/echo&quot;,Echo{&quot;e&quot;})
+krpost(&quot;/echo&quot;,Echo{&quot;e&quot;})
+krget(&quot;/users/:id&quot;,Echo{&quot;e&quot;})
+krget(&quot;/big&quot;,Big{&quot;b&quot;})
+krpost(&quot;/status&quot;,Status{&quot;s&quot;})
+krpost(&quot;/len&quot;,Len{&quot;l&quot;})
+mb:=env(&quot;KSHANA_H2_MAXBODY&quot;)
+?mb!=&quot;&quot;{kr_maxbody:=ti(mb)}
+a:=args()
+?|a|==0{
+!&quot;usage: kshana run examples/v843.ksh -- &lt;port&gt; [maxconn] [pool]&quot;
+!&quot;then: curl --http2-prior-knowledge http://127.0.0.1:&lt;port&gt;/echo?x=hi&quot;
+^^0
+}
+port:=ti(a[0])
+maxconn:=-1
+?|a|&gt;=2{maxconn:=ti(a[1])}
+pool:=0
+?|a|&gt;=3{pool:=ti(a[2])}
+srv:=tcplisten(port)
+?srv&lt;0{err(&quot;listen fail: &quot;+tcperr());^^1}
+!&quot;listening &quot;+ts(tcpport(srv))
+out(&quot;&quot;)
+?pool&gt;0{
+!&quot;served &quot;+ts(krserveh2poolfd(srv,maxconn,pool))
+}:{
+!&quot;served &quot;+ts(krserveh2fd(srv,maxconn))
+}
+</code></pre>
+<h2>v844.ksh</h2>
+<p>v844.ksh — v8.44 demo: HTTPS HTTP/2 server (TLS ALPN) on the</p>
+<pre><code># v844.ksh — v8.44 demo: HTTPS HTTP/2 server (TLS ALPN) on the
+# kweb router. One TLS port: clients offering ALPN &quot;h2&quot; get
+# HTTP/2, clients offering only &quot;http/1.1&quot; (or no ALPN) get the
+# HTTP/1.1 router — same handlers either way (krservetlsh2).
+# The runtime side is opt-in: tlslistenh2/tlsconnecth2(i) +
+# tlsalpn(h); plain tlslisten/tlsconnect stay ALPN-free, so
+# krservetls (HTTP/1.1) and kwservetls (wss) never negotiate a
+# protocol they cannot speak. Cert verification stays the
+# default on the client (tlsconnecth2); tlsconnecth2i is the
+# explicit insecure opt-out for self-signed dev servers.
+# Run:  openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+#         -keyout key.pem -out cert.pem -subj /CN=localhost
+#       kshana run examples/v844.ksh -- 8443 cert.pem key.pem
+# Try:  curl -k --http2   https://127.0.0.1:8443/echo?x=hi
+#       curl -k --http1.1 https://127.0.0.1:8443/echo?x=hi
+# Args: [port] [cert] [key] [maxconn] [pool-workers]
+#       (defaults 8443, cert.pem, key.pem, -1, 0; maxconn
+#        counts connections, streams multiplex inside h2 ones)
+&amp;&quot;../stdlib/kweb.ksh&quot;
+%Echo{tag:s}
+$Echo.handle(req:ms):s{
+^krtext(&quot;https &quot;+req[&quot;method&quot;]+&quot; &quot;+req[&quot;path&quot;]+&quot; alpn=&quot;+kralpn()+&quot; id=&quot;+mget(req,&quot;id&quot;,&quot;-&quot;)+&quot; q=&quot;+mget(req,&quot;q:x&quot;,&quot;-&quot;)+&quot; hdr=&quot;+mget(req,&quot;header:x-custom&quot;,&quot;-&quot;)+&quot; body=&quot;+req[&quot;body&quot;])
+}
+%Big{tag:s}
+$Big.handle(req:ms):s{^krtext(rpt(&quot;x&quot;,200000))}
+%Status{tag:s}
+$Status.handle(req:ms):s{^krresp(201,&quot;application/json&quot;,&quot;{\&quot;ok\&quot;:true}&quot;)}
+krget(&quot;/echo&quot;,Echo{&quot;e&quot;})
+krpost(&quot;/echo&quot;,Echo{&quot;e&quot;})
+krget(&quot;/users/:id&quot;,Echo{&quot;e&quot;})
+krget(&quot;/big&quot;,Big{&quot;b&quot;})
+krpost(&quot;/status&quot;,Status{&quot;s&quot;})
+a:=args()
+?|a|==0{
+!&quot;usage: kshana run examples/v844.ksh -- &lt;port&gt; &lt;cert.pem&gt; &lt;key.pem&gt; [maxconn] [pool]&quot;
+!&quot;then: curl -k --http2 https://127.0.0.1:&lt;port&gt;/echo?x=hi&quot;
+^^0
+}
+port:=ti(a[0])
+cert:=&quot;cert.pem&quot;
+key:=&quot;key.pem&quot;
+?|a|&gt;=3{cert:=a[1];key:=a[2]}
+maxconn:=-1
+?|a|&gt;=4{maxconn:=ti(a[3])}
+pool:=0
+?|a|&gt;=5{pool:=ti(a[4])}
+srv:=tlslistenh2(port,cert,key)
+?srv&lt;0{err(&quot;tls listen fail: &quot;+tlserr());^^1}
+!&quot;listening &quot;+ts(tlsport(srv))
+out(&quot;&quot;)
+?pool&gt;0{
+!&quot;served &quot;+ts(krservetlsh2poolfd(srv,maxconn,pool))
+}:{
+!&quot;served &quot;+ts(krservetlsh2fd(srv,maxconn))
+}
+</code></pre>
+<h2>v845.ksh</h2>
+<p>v845.ksh — v8.45 demo: kcron cron expressions in pure KSHANA.</p>
+<pre><code># v845.ksh — v8.45 demo: kcron cron expressions in pure KSHANA.
+# Deterministic: the caller supplies epoch + fixed offset
+# (330 = IST), so this prints the same on every run. In real
+# code pass now() instead of the fixed base epoch, then slp()
+# until the fire time and run the job yourself.
+&amp;&quot;../stdlib/kcron.ksh&quot;
+&amp;&quot;../stdlib/kdate.ksh&quot;
+base:=1767225600
+!&quot;base:&quot;,ktformat(base,330)
+!&quot;desc:&quot;,kcrondesc(&quot;*/15 9-17 * * MON-FRI&quot;)
+!&quot;next weekday 09:00 IST:&quot;,ktformat(kcronnext(&quot;0 9 * * MON-FRI&quot;,base,330),330)
+!&quot;next 3 @daily IST:&quot;
+@i:0..2{
+!&quot; &quot;,ktformat(kcronnextn(&quot;@daily&quot;,base,330,3)[i],330)
+}
+!&quot;next Feb 29:&quot;,ktdate(kcronnext(&quot;0 0 29 2 *&quot;,base,0),0)
+!&quot;valid @daily:&quot;,kcronvalid(&quot;@daily&quot;),&quot;valid 61 min:&quot;,kcronvalid(&quot;61 * * * *&quot;)
+</code></pre>
 <h2>v85.ksh</h2>
 <p>v85.ksh — v8.5 demo: playground Run subset now includes</p>
 <pre><code># v85.ksh — v8.5 demo: playground Run subset now includes

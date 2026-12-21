@@ -136,6 +136,81 @@ Legacy keyword syntax (Hinglish, English, and Unicode aliases) still
 compiles for backward compatibility, but it is non-canonical; `kshana fmt`
 rewrites any alias form into the canonical symbol form.
 
+## What's new in v8.45.0
+
+`stdlib/kcron.ksh` — cron expression parser + next-run
+calculator in pure KSHANA: 5-field (`min hour dom month dow`)
+and 6-field (leading seconds) expressions, `*`, lists, ranges,
+steps (`*/n`, `a-b/n`, `a/n`), `JAN`-`DEC` / `SUN`-`SAT` names
+(case-insensitive, also in ranges/lists), dow 0 and 7 both
+Sunday, `?` in dom/dow, and the `@yearly`/`@annually`/
+`@monthly`/`@weekly`/`@daily`/`@midnight`/`@hourly` shortcuts.
+`kcronparse(expr):Kcron`, `kcronvalid(expr):b`,
+`kcronnext(expr,epoch,off):i` (first fire strictly after the
+caller-supplied epoch at a fixed offset in minutes east of UTC,
+the kdate model — no tz database/DST), `kcronnextp` for a
+pre-parsed schedule, `kcronnextn(expr,epoch,off,n):ai`,
+`kcronmatch(expr,epoch,off):b` and `kcrondesc(expr):s`
+(expanded form). The dom/dow rule is standard Vixie cron: both
+restricted = OR, one star field = AND (so `0 0 */2 * 1` is odd
+Mondays). Leap years (including the 2100 century rule) and
+month lengths are exact; impossible dates (`0 0 30 2 *`) throw
+after a 10-year search instead of looping forever, and invalid
+expressions throw `kcron: ...` naming the field. `@reboot`,
+`L`/`W`/`#` extensions and wrapped ranges are clear errors,
+never silent guesses. Sleeping and running the job stay the
+caller's job (`slp()` + your code). Verified against an
+independent Python datetime brute-force oracle (34 next-run
+cases, 23 invalid expressions) on both compilers.
+Full notes: `docs/releases/v8.45.0.md`.
+
+## What's new in v8.44.0
+
+TLS ALPN + HTTPS HTTP/2 server. The TLS runtime gains opt-in
+ALPN: `tlslistenh2(port,cert,key)` (server select callback —
+h2 preferred over http/1.1, no overlap falls back to HTTP/1.1
+instead of failing the handshake), `tlsconnecth2(host,port)`
+(client offer, CA+hostname verify by default),
+`tlsconnecth2i(host,port)` (explicit insecure, self-signed dev
+only) and `tlsalpn(h):s` (negotiated protocol). On the kweb
+router, `krservetlsh2(port,cert,key,maxconn)`,
+`krservetlsh2fd(srv,maxconn)`, `krservetlsh2conn(cli,budget)`
+and `krservetlsh2pool(port,cert,key,maxconn,workers)` serve one
+TLS port: ALPN h2 clients get HTTP/2, http/1.1/no-ALPN clients
+get the HTTP/1.1 router, same handlers; `kralpn()` tells the
+handler which protocol the connection negotiated. ALPN is
+opt-in — plain `tlslisten`/`tlsconnect` stay ALPN-free, so
+`krservetls` and wss (`kwservetls`) are unchanged, and cert
+verification defaults are untouched. Verified offline with a
+self-signed cert: curl `--http2` https (GET/POST/200000B/201),
+curl `--http1.1` fallback, a raw ssl oracle (server preference,
+no-ALPN, unknown-ALPN NOACK), KSHANA client builtins against a
+Python ALPN server (verify-reject + h2 offer), and a mixed
+h2+1.1 pool — both compilers. Limits: no server push, no h2c
+Upgrade, text request bodies, `krstream` collected before
+sending, `kr_readtimeout` does not apply to h2 connections.
+Full notes: `docs/releases/v8.44.0.md`.
+
+## What's new in v8.43.0
+
+HTTP/2 server (h2c prior-knowledge) on the kweb router:
+`krserveh2(port,maxconn)`, `krserveh2fd(srv,maxconn)`,
+`krserveh2conn(cli,budget)` and thread-pool
+`krserveh2pool(port,maxconn,workers)` in `stdlib/kweb.ksh` — same
+handlers/middleware/`:param` routes as HTTP/1.1. Pure KSHANA:
+client preface, SETTINGS, HPACK decode (static+dynamic table,
+Huffman), multiplexed streams, DATA flow control both ways,
+CONTINUATION, trailers, PING/GOAWAY/RST, `Expect: 100-continue`,
+header validation, `kr_maxbody` cap (413). Verified offline with
+curl `--http2-prior-knowledge`, the node http2 client and a
+hand-built raw-frame oracle (both compilers). Secure WebSocket
+needed no work: wss client/server with verify-by-default already
+shipped in v7.5 (+ permessage-deflate in v7.6) and is re-tested
+here. Limits at the time: cleartext h2c only (https HTTP/2 via
+ALPN added in v8.44), no server push,
+no h2c Upgrade, text request bodies, `krstream` responses are
+collected before sending. Full notes: `docs/releases/v8.43.0.md`.
+
 ## What's new in v8.42.0
 
 HTTP/2 client: `h2get(url):s`, `h2post(url,body):s` (JSON),
@@ -149,7 +224,7 @@ used HTTP/1.1 ...` — HTTP/1.1 is never silently reported as HTTP/2.
 Verified offline against a hand-built h2c Upgrade server in the test
 suite (both compilers) and manually against a public https endpoint
 (ALPN `2`). Needs a curl built with HTTP/2 (nghttp2); without it the
-builtins fail with a clear `fe()`. No HTTP/2 server yet.
+builtins fail with a clear `fe()`. (HTTP/2 server added in v8.43.)
 Full notes: `docs/releases/v8.42.0.md`.
 
 ## What's new in v8.41.0
@@ -1253,8 +1328,8 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 ```
 
 Every test program is compiled to a native binary and verified against its
-expected output. Latest run (v8.42.0): **8/8 legacy, 95/95 canonical,
-103/103 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
+expected output. Latest run (v8.45.0): **8/8 legacy, 98/98 canonical,
+106/106 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
 48/50 v6.3 LSP/debugger/platform + 2 mingw skips (both compilers),
 70/70 v6.4 fuzz-regression/security/memory (both compilers),
 44/44 v6.6, 41/41 v6.7, 42/42 v6.8, 44/44 v6.9, 18/18 v7.0,
@@ -1268,10 +1343,16 @@ multi-diagnostics (both compilers), 5/5 v8.5 playground,
 12/12 v8.40 ORM exact round-trip (both compilers),
 6/6 v8.41 kmsgpack MessagePack oracle corpus (both compilers),
 9/9 v8.42 HTTP/2 client offline h2c oracle (both compilers),
+25/25 v8.43 HTTP/2 h2c server + WSS regression per compiler
+(curl/node/raw-frame oracle, offline),
+14/14 v8.44 TLS ALPN + HTTPS HTTP/2 server per compiler
+(curl --http2/--http1.1 https + raw ssl oracle, offline),
+7/7 v8.45 kcron cron parser + next-run per compiler
+(Python datetime brute-force oracle, offline),
 fixpoint identical
-(Python/stage1/stage2 emit byte-identical C, 28,675 lines),
-359/359 under the self-compiler with emit-c byte-identical
-251/251, playground 49/49 under node,
+(Python/stage1/stage2 emit byte-identical C, 28,841 lines),
+369/369 under the self-compiler with emit-c byte-identical
+258/258, playground 49/49 under node,
 version check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through
 the Python compiler, 2,400 through the self-hosted compiler under
 ASan/UBSan, zero crashes/hangs; v6.6.0 smoke re-run 3,000 + 200x3,

@@ -352,6 +352,52 @@ spellings visible in `check`/`--strict` first. Property testing is
 stdlib-only with its own seeded LCG (global `rnd()` untouched, so a
 reported seed reproduces the failure) and verified shrinking.
 
+## v8.45 additions (kcron cron expressions)
+
+`stdlib/kcron.ksh` is pure KSHANA and caller-timed like kret/
+krate: the caller passes epoch + fixed offset (kdate model, no
+tz database), so next-run computation is deterministic and
+oracle-testable. The dom/dow rule is Vixie-exact, including the
+star-flag subtlety (`*/2` dom + restricted dow = AND, not OR),
+because agents generating schedules expect system-cron
+semantics, not a simplified guess. Unsupported extensions
+(`@reboot`, `L`/`W`/`#`, wrapped ranges) throw named errors
+instead of being silently approximated; impossible dates throw
+after a bounded 10-year search. Next-run jumps by month/day/
+hour/minute instead of stepping, so Feb-29-across-a-century
+(2096 -> 2104) is a few hundred iterations.
+
+## v8.44 additions (TLS ALPN + HTTPS HTTP/2 server)
+
+ALPN is opt-in at the runtime layer (`tlslistenh2` server select
+callback preferring h2 over http/1.1 with NOACK fallback,
+`tlsconnecth2`/`tlsconnecth2i` client offer, `tlsalpn(h)` query)
+because making plain `tlslisten`/`tlsconnect` negotiate h2 would
+break every existing HTTP/1.1/wss peer that then receives frames
+it cannot speak. `krservetlsh2*` dispatches per connection on
+the negotiated protocol, reusing the v8.43 engine over
+`tlsrecvb`/`tlssendb` (transport is now a bool in `krh2conn`).
+Verify-by-default is untouched: `tlsconnecth2` verifies,
+`tlsconnecth2i` is the named insecure opt-out, mirroring
+`tlsconnect`/`tlsconnecti`.
+
+## v8.43 additions (HTTP/2 server, h2c)
+
+Phase BJ investigated secure WebSocket first: wss was already
+complete (v7.5 client verify-by-default + explicit insecure,
+server and pool; v7.6 permessage-deflate/subprotocols), so the
+phase shipped the fallback — the HTTP/2 server half.
+`krserveh2*` in `stdlib/kweb.ksh` speaks h2c prior-knowledge in
+pure KSHANA on the existing router: HPACK decode (static+dynamic
+table, Huffman for every header-legal byte), multiplexed streams,
+flow control with pending DATA flushed as windows open,
+CONTINUATION, trailers, protocol-error RST/GOAWAY. The Huffman
+table was extracted by probing a reference encoder and verified
+against curl, node and the RFC 7541 vectors. Cleartext only at
+the time (https via ALPN added in v8.44); the v8.42 client
+(Upgrade/ALPN) deliberately does not silently fall back to
+prior-knowledge.
+
 ## v8.42 additions (HTTP/2 client)
 
 `h2get/h2post/h2req/h2ver/h2last` over `curl --http2` (https ALPN,
@@ -359,7 +405,7 @@ http h2c Upgrade). Strict by design: an agent that asked for HTTP/2
 must never be handed an HTTP/1.1 response labelled as success, so
 fallback is `""` + `fe()` naming the negotiated version, and
 `h2last()`/`h2ver(url)` make the actual protocol observable.
-Fallback is explicit: call `hget/hpost/hreq`. No HTTP/2 server,
+Fallback is explicit: call `hget/hpost/hreq`. (Server: v8.43.)
 no prior-knowledge h2c, no server push/multiplexing API (one curl
 process per request, like the HTTP/1.1 builtins).
 

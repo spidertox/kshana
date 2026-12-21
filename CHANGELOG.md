@@ -10,6 +10,40 @@ before that), so early entries summarize what those documents record
 rather than quoting per-commit history. Dates are given only where the
 project record states them.
 
+## [8.45.0] - 2026-12-21
+
+Pure-KSHANA stdlib kcron: cron expression parser + next-run
+calculator (5/6 fields, lists/ranges/steps, JAN-DEC/SUN-SAT
+names, dow 7 = Sunday, ? in dom/dow, @yearly/@annually/
+@monthly/@weekly/@daily/@midnight/@hourly shortcuts, Vixie
+dom/dow OR-vs-AND rule, leap years incl. century rule, month
+lengths, caller-supplied epoch + fixed offset, impossible
+dates throw after a 10-year search, invalid expressions throw
+"kcron: ..." naming the field; @reboot/L/W/# unsupported).
+Docs/Termux/Intelli plugin synced (plugin v1.54.0).
+
+## [8.44.0] - 2026-12-21
+
+TLS ALPN + HTTPS HTTP/2 server: opt-in runtime builtins
+tlslistenh2 (server ALPN select callback, h2 > http/1.1, NOACK
+fallback), tlsconnecth2/tlsconnecth2i (client offer,
+verify-by-default / explicit insecure), tlsalpn(h) query; kweb
+krservetlsh2/krservetlsh2fd/krservetlsh2conn/krservetlsh2pool
+dispatch h2 vs HTTP/1.1 per connection on one TLS port,
+kralpn() in handlers. Plain tlslisten/tlsconnect stay ALPN-free
+(krservetls/wss unchanged). Docs/Termux/Intelli plugin synced
+(plugin v1.53.0).
+
+## [8.43.0] - 2026-12-21
+
+HTTP/2 server (h2c prior-knowledge) on the kweb router:
+krserveh2/krserveh2fd/krserveh2conn/krserveh2pool in pure KSHANA
+(HPACK decode incl. Huffman + dynamic table, multiplexed streams,
+flow control, CONTINUATION, trailers, PING/GOAWAY/RST, 100-continue,
+header validation, kr_maxbody 413). WSS was already complete
+(v7.5/v7.6) and is regression-tested. Cleartext h2c only (no ALPN).
+Docs/Termux/Intelli plugin synced (plugin v1.52.0).
+
 ## [8.42.0] - 2026-12-21
 
 HTTP/2 client builtins h2get/h2post/h2req/h2ver/h2last (curl
