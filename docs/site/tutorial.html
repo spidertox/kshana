@@ -654,4 +654,11 @@ kr_readtimeout:=5000</code></pre>
 <p>paths with spaces, <code>#</code>, <code>%</code>, <code>+</code> or Hindi names, <code>file://localhost</code></p>
 <p>URIs and Windows drive URIs (<code>file:///C:/...</code>) resolve to the same</p>
 <p>document for definition/references/rename.</p>
-<p>Demo: <code>examples/v839.ksh</code>.</p></body></html>
+<p>Demo: <code>examples/v839.ksh</code>.</p>
+<h2>v8.40: ORM exact round-trip (kqrunm + keyword identifiers)</h2>
+<p><code>kormfind/kormall</code> already round-tripped tab/newline values. Now</p>
+<p>the query builder does too: <code>kqrunm(db,q)</code> returns one map per row</p>
+<p>with exact values (raw <code>kqrun</code> rows stay tab-joined), and keyword</p>
+<p>table/column names like <code>&quot;order&quot;</code>/<code>&quot;select&quot;</code>/<code>&quot;from&quot;</code> work because</p>
+<p>generated SQL double-quotes identifiers.</p>
+<p>Demo: <code>examples/v840.ksh</code>.</p></body></html>

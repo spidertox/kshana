@@ -212,7 +212,7 @@ def suite(label, cmd, td):
 def termux_suite(td):
     build = (ROOT / "termux/kshana/build.sh").read_text()
     check("termux build.sh v7.4 + clang/curl deps",
-          "TERMUX_PKG_VERSION=8.39.0" in build
+          "TERMUX_PKG_VERSION=8.40.0" in build
           and 'TERMUX_PKG_DEPENDS="clang, curl"' in build
           and "release/kshana.c" in build, build[:200])
     # simulate install.sh with a fake Termux-style PREFIX and clang
@@ -235,7 +235,7 @@ def termux_suite(td):
                              cwd=td, timeout=180)
         ok = ok and "6765" in out.stdout
     check("termux install.sh simulate (clang, fake PREFIX)",
-          ok and "8.39.0" in ver, r.stdout + r.stderr + ver)
+          ok and "8.40.0" in ver, r.stdout + r.stderr + ver)
 
 
 def cross_suite(td):

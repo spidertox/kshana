@@ -1,6 +1,6 @@
 # KSHANA Cheatsheet (one page)
 
-Canonical syntax, v8.39.0 — for AI agents generating KSHANA.
+Canonical syntax, v8.40.0 — for AI agents generating KSHANA.
 Symbols in depth: [SYMBOLS.md](SYMBOLS.md) · Learn it: [TUTORIAL.md](TUTORIAL.md) ·
 Full spec: `SPEC.md` in the repo (github.com/spidertox/kshana).
 
@@ -207,9 +207,12 @@ yours), chunked request bodies decoded + `krchunked(code,ctype,
 body)` chunked response, `Expect: 100-continue` answered,
 `krhandle(...)` pure dispatch, `krtext/krjson/krresp`);
 `korm` query builder + ORM-lite (`kqselect/kqwhere/kqorder/kqlimit/
-kqrun`, `kormtable/korminsert/kormfind/kormall/kormupdate/
+kqrun` raw tab-joined rows, v8.40 `kqrunm` exact-value maps,
+`kormtable/korminsert/kormfind/kormall/kormupdate/
 kormdelete/kormcount`, v7.2 typed `kormtable2/kormtypes/kormgeti/
-kormgetf/kormgetb`; values `?`-bound, identifiers validated).
+kormgetf/kormgetb`; values `?`-bound, identifiers validated +
+double-quoted so keyword names work; tab/newline/CR/Hindi/empty
+values round-trip exactly, NULL reads as `""`).
 Packages: `kshana publish` + `kshana graph [--dot|--json]`, hosted
 git registry (`docs/REGISTRY.md`).
 Demo: `examples/v73.ksh`, servers: `examples/router.ksh`,
@@ -232,7 +235,7 @@ Warnings: `W201` unused var · `W202` unused function · `W203` missing return �
 `W204` unreachable · `W205` shadows global · `W206` duplicate match case ·
 `W207` constant condition · `W208` self-assignment · `W209` no-op `+=0`/`*=1` · `W210` deprecated spelling (legacy Hinglish/`sach`/`jhooth`; `kshana migrate --write` auto-fix).
 
-## Honest limitations (v8.39.0)
+## Honest limitations (v8.40.0)
 
 No classes/class inheritance (embedding + interfaces instead) or
 lambdas. Sockets are TCP (POSIX + Winsock2 on Windows since v7.5,

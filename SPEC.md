@@ -1,4 +1,4 @@
-# Kshana Language Specification v8.39
+# Kshana Language Specification v8.40
 
 **KSHANA is a programming language designed exclusively for AI coding agents.**
 Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):
@@ -321,8 +321,13 @@ ways, RSV1 on compressed data frames (control frames never
 compressed); `kwparse` still rejects RSV1, `kwparsex(raw,mask,allowdeflate)`
 returns `[status,fin,op,len,consumed,rsv1,payload...]`.
 ORM (`stdlib/korm.ksh`) reads hex-encode values in SQL
-(`'V'||hex(cast(c as blob))`, `'N'` for NULL) so tab/newline
-round-trip; NULL reads back as `""`. Self-hosted LSP
+(`'V'||hex(cast(c as blob))`, `'N'` for NULL) so tab/newline/CR/
+quotes/Hindi/empty values round-trip exactly through
+`kormfind/kormall/kormwhere` and (v8.40) query-builder `kqrunm`;
+raw `kqrun` rows stay tab-joined plain text. Generated SQL
+double-quotes identifiers (v8.40), so SQLite keywords work as
+table/column names. NULL reads back as `""`; typed int/float
+columns follow SQLite affinity (`"007"` reads back `"7"`). Self-hosted LSP
 percent-encodes workspace file URIs.
 
 v7.7: regex on Windows. `rxm/rxf/rxr` use POSIX `regcomp`
@@ -398,6 +403,9 @@ v8.4: LSP multi-diagnostics. Both language servers publish
 every lex/parse/analyzer error as diagnostics with code and
 hint.
 
+v8.40: ORM exact round-trip completion — `kqrunm` exact-value
+query-builder rows, generated SQL double-quotes identifiers
+(keyword table/column names work).
 v8.39: LSP file-URI canonicalization in both servers (RFC 3986
 percent-encoding/decoding, localhost authority, Windows drive
 colon, invalid % kept literal, remote/UNC authority unsupported).
@@ -1174,7 +1182,8 @@ syntax or builtin changes. Headers in each file are the API contract.
   access via the `req` map, `krserve` socket server, `krhandle`
   pure dispatch. HTTP/1.1, Content-Length bodies, no TLS.
 - **Query builder + ORM-lite** (`korm`): values always `?`-bound,
-  identifiers validated; TEXT columns + integer `id`.
+  identifiers validated and double-quoted; TEXT columns + integer
+  `id`; `kqrunm` exact-value rows (v8.40).
 - **Self-compile speed**: the self-hosted compiler validates source
   UTF-8 via the C `uvalid` builtin (identical strictness);
   `check self/cli.ksh` 1.85s -> 0.72s on the reference machine.

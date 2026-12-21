@@ -8,7 +8,7 @@ overflow-x:auto} pre code{background:none;color:inherit;padding:0}
 table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
 nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
 h1,h2,h3{color:#16213e}
-</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Kshana Language Specification v8.39</h1>
+</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Kshana Language Specification v8.40</h1>
 <p><strong>KSHANA is a programming language designed exclusively for AI coding agents.</strong></p>
 <p>Canonical syntax is ASCII sigils (see DESIGN-AI.md for design + research):</p>
 <p><code>$</code> function, <code>^</code> return, <code>?</code>/<code>:</code> if/else, <code>@i:a..b[;step]</code> for-range,</p>
@@ -311,8 +311,13 @@ tasks:aTask:=[Task{&quot;a&quot;,true,30}]  # aName = array of struct</code></pr
 <p>compressed); <code>kwparse</code> still rejects RSV1, <code>kwparsex(raw,mask,allowdeflate)</code></p>
 <p>returns <code>[status,fin,op,len,consumed,rsv1,payload...]</code>.</p>
 <p>ORM (<code>stdlib/korm.ksh</code>) reads hex-encode values in SQL</p>
-<p>(<code>&#x27;V&#x27;||hex(cast(c as blob))</code>, <code>&#x27;N&#x27;</code> for NULL) so tab/newline</p>
-<p>round-trip; NULL reads back as <code>&quot;&quot;</code>. Self-hosted LSP</p>
+<p>(<code>&#x27;V&#x27;||hex(cast(c as blob))</code>, <code>&#x27;N&#x27;</code> for NULL) so tab/newline/CR/</p>
+<p>quotes/Hindi/empty values round-trip exactly through</p>
+<p><code>kormfind/kormall/kormwhere</code> and (v8.40) query-builder <code>kqrunm</code>;</p>
+<p>raw <code>kqrun</code> rows stay tab-joined plain text. Generated SQL</p>
+<p>double-quotes identifiers (v8.40), so SQLite keywords work as</p>
+<p>table/column names. NULL reads back as <code>&quot;&quot;</code>; typed int/float</p>
+<p>columns follow SQLite affinity (<code>&quot;007&quot;</code> reads back <code>&quot;7&quot;</code>). Self-hosted LSP</p>
 <p>percent-encodes workspace file URIs.</p>
 <p>v7.7: regex on Windows. <code>rxm/rxf/rxr</code> use POSIX <code>regcomp</code></p>
 <p>(REG_EXTENDED|REG_NEWLINE) where available; on Windows (no</p>
@@ -379,6 +384,9 @@ tasks:aTask:=[Task{&quot;a&quot;,true,30}]  # aName = array of struct</code></pr
 <p>v8.4: LSP multi-diagnostics. Both language servers publish</p>
 <p>every lex/parse/analyzer error as diagnostics with code and</p>
 <p>hint.</p>
+<p>v8.40: ORM exact round-trip completion — <code>kqrunm</code> exact-value</p>
+<p>query-builder rows, generated SQL double-quotes identifiers</p>
+<p>(keyword table/column names work).</p>
 <p>v8.39: LSP file-URI canonicalization in both servers (RFC 3986</p>
 <p>percent-encoding/decoding, localhost authority, Windows drive</p>
 <p>colon, invalid % kept literal, remote/UNC authority unsupported).</p>
@@ -1135,7 +1143,8 @@ kshana remove repo</code></pre>
 <ul>
 <li><strong>Query builder + ORM-lite</strong> (<code>korm</code>): values always <code>?</code>-bound,</li>
 </ul>
-<p>  identifiers validated; TEXT columns + integer <code>id</code>.</p>
+<p>  identifiers validated and double-quoted; TEXT columns + integer</p>
+<p>  <code>id</code>; <code>kqrunm</code> exact-value rows (v8.40).</p>
 <ul>
 <li><strong>Self-compile speed</strong>: the self-hosted compiler validates source</li>
 </ul>

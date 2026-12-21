@@ -2,7 +2,8 @@
   "name": "vscode-kshana",
   "displayName": "KSHANA",
   "description": "KSHANA language support: highlighting, snippets, and LSP (diagnostics, hover, completion, symbols, formatting) via `kshana lsp`",
-  "version": "0.4.0",
+  "version": "0.5.0",
+  "icon": "icon.png",
   "publisher": "kshana-lang",
   "license": "MIT",
   "engines": {

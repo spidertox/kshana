@@ -160,7 +160,7 @@ def suite(label, cmd, td):
               "HTTP/1.1 401 Unauthorized",
               '1 2 2 {"id": "1", "name": "kr\'); drop table users;--", '
               '"age": "20"}',
-              'select name from users where age > ? order by age desc '
+              'select "name" from "users" where "age" > ? order by "age" desc '
               'limit 10 ["20"] ["shiv"]',
               "true true 1",
               "korm: bad identifier 'users;drop'"],

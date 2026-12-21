@@ -9,7 +9,7 @@ table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
 nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
 h1,h2,h3{color:#16213e}
 </style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>KSHANA Cheatsheet (one page)</h1>
-<p>Canonical syntax, v8.39.0 — for AI agents generating KSHANA.</p>
+<p>Canonical syntax, v8.40.0 — for AI agents generating KSHANA.</p>
 <p>Symbols in depth: <a href="symbols.html">SYMBOLS.md</a> · Learn it: <a href="tutorial.html">TUTORIAL.md</a> ·</p>
 <p>Full spec: <code>SPEC.md</code> in the repo (github.com/spidertox/kshana).</p>
 <pre><code class="language-kshana">$fib(n){?n&lt;2{^n}^fib(n-1)+fib(n-2)}t:=0;@i:1..10{t+=fib(i)}!t</code></pre>
@@ -176,9 +176,12 @@ n:=kjparse(&quot;{\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&q
 <p>body)<code> chunked response, </code>Expect: 100-continue` answered,</p>
 <p><code>krhandle(...)</code> pure dispatch, <code>krtext/krjson/krresp</code>);</p>
 <p><code>korm</code> query builder + ORM-lite (`kqselect/kqwhere/kqorder/kqlimit/</p>
-<p>kqrun<code>, </code>kormtable/korminsert/kormfind/kormall/kormupdate/</p>
+<p>kqrun<code> raw tab-joined rows, v8.40 </code>kqrunm` exact-value maps,</p>
+<p>`kormtable/korminsert/kormfind/kormall/kormupdate/</p>
 <p>kormdelete/kormcount<code>, v7.2 typed </code>kormtable2/kormtypes/kormgeti/</p>
-<p>kormgetf/kormgetb<code>; values </code>?`-bound, identifiers validated).</p>
+<p>kormgetf/kormgetb<code>; values </code>?`-bound, identifiers validated +</p>
+<p>double-quoted so keyword names work; tab/newline/CR/Hindi/empty</p>
+<p>values round-trip exactly, NULL reads as <code>&quot;&quot;</code>).</p>
 <p>Packages: <code>kshana publish</code> + <code>kshana graph [--dot|--json]</code>, hosted</p>
 <p>git registry (<code>docs/REGISTRY.md</code>).</p>
 <p>Demo: <code>examples/v73.ksh</code>, servers: <code>examples/router.ksh</code>,</p>
@@ -198,7 +201,7 @@ n:=kjparse(&quot;{\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&q
 <p>Warnings: <code>W201</code> unused var · <code>W202</code> unused function · <code>W203</code> missing return ·</p>
 <p><code>W204</code> unreachable · <code>W205</code> shadows global · <code>W206</code> duplicate match case ·</p>
 <p><code>W207</code> constant condition · <code>W208</code> self-assignment · <code>W209</code> no-op <code>+=0</code>/<code>*=1</code> · <code>W210</code> deprecated spelling (legacy Hinglish/<code>sach</code>/<code>jhooth</code>; <code>kshana migrate --write</code> auto-fix).</p>
-<h2>Honest limitations (v8.39.0)</h2>
+<h2>Honest limitations (v8.40.0)</h2>
 <p>No classes/class inheritance (embedding + interfaces instead) or</p>
 <p>lambdas. Sockets are TCP (POSIX + Winsock2 on Windows since v7.5,</p>
 <p>compile-verified via zig, not yet run on real Windows), bool prints <code>true</code>/<code>false</code> (<code>sach</code>/<code>jhooth</code> input still accepted);</p>

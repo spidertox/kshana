@@ -341,6 +341,14 @@ h1,h2,h3{color:#16213e}
 <p>spellings visible in <code>check</code>/<code>--strict</code> first. Property testing is</p>
 <p>stdlib-only with its own seeded LCG (global <code>rnd()</code> untouched, so a</p>
 <p>reported seed reproduces the failure) and verified shrinking.</p>
+<h2>v8.40 additions (ORM exact round-trip)</h2>
+<p><code>stdlib/korm.ksh</code>: <code>kqrunm(db,q):ams</code> returns exact values from the</p>
+<p>query builder (hex-encoded select rewrite; raw <code>kqrun</code> stays</p>
+<p>tab-joined). All generated SQL double-quotes identifiers, so</p>
+<p>SQLite keyword table/column names (<code>order</code>/<code>select</code>/<code>from</code>) work</p>
+<p>through table/insert/find/all/where/update/delete/count and typed</p>
+<p>tables. Prefer <code>kqrunm</code> over <code>kqrun</code> whenever values may contain</p>
+<p>tab/newline.</p>
 <h2>v8.39 additions (LSP URI canonicalization)</h2>
 <p>Both language servers share one canonical file-URI form: path -&gt;</p>
 <p>URI percent-encodes every byte except unreserved, &quot;/&quot; and the</p>

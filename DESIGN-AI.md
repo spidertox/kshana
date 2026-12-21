@@ -352,6 +352,16 @@ spellings visible in `check`/`--strict` first. Property testing is
 stdlib-only with its own seeded LCG (global `rnd()` untouched, so a
 reported seed reproduces the failure) and verified shrinking.
 
+## v8.40 additions (ORM exact round-trip)
+
+`stdlib/korm.ksh`: `kqrunm(db,q):ams` returns exact values from the
+query builder (hex-encoded select rewrite; raw `kqrun` stays
+tab-joined). All generated SQL double-quotes identifiers, so
+SQLite keyword table/column names (`order`/`select`/`from`) work
+through table/insert/find/all/where/update/delete/count and typed
+tables. Prefer `kqrunm` over `kqrun` whenever values may contain
+tab/newline.
+
 ## v8.39 additions (LSP URI canonicalization)
 
 Both language servers share one canonical file-URI form: path ->

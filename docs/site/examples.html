@@ -978,6 +978,25 @@ ch:=p[k]
 # with the KSHANA extension and all errors underline at once.
 !&quot;lsp multi-diagnostics: see run_v84_tests.py&quot;
 </code></pre>
+<h2>v840.ksh</h2>
+<p>v840.ksh — v8.40 demo: ORM exact round-trip completion.</p>
+<pre><code># v840.ksh — v8.40 demo: ORM exact round-trip completion.
+# kormfind/kormall already round-tripped tab/newline values (v7.6
+# hex-encoded reads). v8.40 closes the rest: kqrunm returns exact
+# values from the query builder (raw kqrun rows stay tab-joined),
+# and generated SQL double-quotes identifiers, so SQLite keywords
+# work as table/column names.
+&amp;&quot;../stdlib/korm.ksh&quot;
+db:=sqlopen(&quot;:memory:&quot;)
+kormtable(db,&quot;order&quot;,[&quot;select&quot;,&quot;from&quot;,&quot;note&quot;])
+id:=korminsert(db,&quot;order&quot;,{&quot;select&quot;:&quot;a\tb&quot;,&quot;from&quot;:&quot;l1\nl2&quot;,&quot;note&quot;:&quot;हिंदी क्षण&quot;})
+row:=kormfind(db,&quot;order&quot;,id)
+!&quot;keyword table round-trip: &quot;+ts(row[&quot;select&quot;]==&quot;a\tb&quot;&amp;&amp;row[&quot;from&quot;]==&quot;l1\nl2&quot;&amp;&amp;row[&quot;note&quot;]==&quot;हिंदी क्षण&quot;)
+q:=kqwhere(kqselect(&quot;order&quot;,[&quot;select&quot;,&quot;from&quot;]),&quot;note&quot;,&quot;=&quot;,&quot;हिंदी क्षण&quot;)
+rows:=kqrunm(db,q)
+!&quot;kqrunm exact: &quot;+ts(|rows|==1&amp;&amp;rows[0][&quot;select&quot;]==&quot;a\tb&quot;&amp;&amp;rows[0][&quot;from&quot;]==&quot;l1\nl2&quot;)
+!&quot;builder sql: &quot;+q.sql
+</code></pre>
 <h2>v85.ksh</h2>
 <p>v85.ksh — v8.5 demo: playground Run subset now includes</p>
 <pre><code># v85.ksh — v8.5 demo: playground Run subset now includes

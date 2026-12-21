@@ -55,8 +55,8 @@ def main():
         inp = f"Content-Length: {len(msg)}\r\n\r\n{msg}"
         r = subprocess.run(cmd + ["lsp"], input=inp,
                            capture_output=True, text=True, timeout=60)
-        check(f"{label} lsp initialize v8.39.0",
-              '"version":"8.39.0"' in r.stdout.replace(" ", ""),
+        check(f"{label} lsp initialize v8.40.0",
+              '"version":"8.40.0"' in r.stdout.replace(" ", ""),
               f"out={r.stdout[:200]!r}")
     if len(outputs) == 2:
         check("krand identical across compilers",

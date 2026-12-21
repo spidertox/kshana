@@ -10,6 +10,14 @@ before that), so early entries summarize what those documents record
 rather than quoting per-commit history. Dates are given only where the
 project record states them.
 
+## [8.40.0] - 2026-12-21
+
+ORM exact round-trip completion: `kqrunm` exact-value query-builder
+rows + double-quoted identifiers (keyword table/column names work)
+in `stdlib/korm.ksh`; VS Code gold clock marketplace icon
+(extension v0.5.0).
+Docs/Termux/Intelli plugin synced (plugin v1.49.0).
+
 ## [8.39.0] - 2026-12-21
 
 LSP file-URI canonicalization in both servers (RFC 3986

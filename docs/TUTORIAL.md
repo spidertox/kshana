@@ -957,3 +957,12 @@ paths with spaces, `#`, `%`, `+` or Hindi names, `file://localhost`
 URIs and Windows drive URIs (`file:///C:/...`) resolve to the same
 document for definition/references/rename.
 Demo: `examples/v839.ksh`.
+
+## v8.40: ORM exact round-trip (kqrunm + keyword identifiers)
+
+`kormfind/kormall` already round-tripped tab/newline values. Now
+the query builder does too: `kqrunm(db,q)` returns one map per row
+with exact values (raw `kqrun` rows stay tab-joined), and keyword
+table/column names like `"order"`/`"select"`/`"from"` work because
+generated SQL double-quotes identifiers.
+Demo: `examples/v840.ksh`.
