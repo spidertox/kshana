@@ -70,15 +70,15 @@ def suite(label, cmd, td):
     r = run(cmd, ["version"], work, home)
     r2 = run(cmd, ["--version"], work, home)
     check(f"{label} version subcommand + flag",
-          r.returncode == 0 and r.stdout.strip() == "Kshana 8.53.0"
-          and r2.stdout.strip() == "Kshana 8.53.0",
+          r.returncode == 0 and r.stdout.strip() == "Kshana 8.64.0"
+          and r2.stdout.strip() == "Kshana 8.64.0",
           r.stdout + r.stderr + r2.stdout)
 
     r = run(cmd, ["doctor"], work, home)
     try:
         rj = run(cmd, ["doctor", "--json"], work, home)
         doc = json.loads(rj.stdout)
-        jok = (doc["ok"] and doc["version"] == "8.53.0"
+        jok = (doc["ok"] and doc["version"] == "8.64.0"
                and doc["cc"]["ok"] and doc["cc"]["path"]
                and doc["stdlib_modules"] >= 50 and doc["cache_ok"]
                and "curl" in doc and "git" in doc)

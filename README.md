@@ -36,7 +36,7 @@ The same Fibonacci program in the legacy keyword syntax is 139 characters;
 in canonical KSHANA it is 61 — less than half.
 
 Structs, modules, pattern matching and file I/O (v4) look like this
-(full program in `examples/app.ksh`; all 87 examples are
+(full program in `examples/app.ksh`; all 98 examples are
 indexed by category in [`examples/README.md`](examples/README.md)):
 
 ```kshana
@@ -137,6 +137,268 @@ else is quoted/escaped.
 Legacy keyword syntax (Hinglish, English, and Unicode aliases) still
 compiles for backward compatibility, but it is non-canonical; `kshana fmt`
 rewrites any alias form into the canonical symbol form.
+
+## What's new in v8.64.0
+
+`stdlib/kmqtt.ksh` (60th module) is an MQTT 3.1.1 client in
+pure KSHANA over the TCP/TLS byte builtins: CONNECT (clean
+session, username/password, keepalive, CONNACK refusal codes),
+PUBLISH QoS 0/1 (PUBACK wait; an incoming PUBLISH interleaved
+before the PUBACK is queued for `kmqttnext`), SUBSCRIBE/
+SUBACK (a 128 refusal keeps the session usable),
+UNSUBSCRIBE, PINGREQ/PINGRESP, DISCONNECT, plain or TLS, and
+a soft `kmqttnext` timeout that keeps the session usable.
+`stdlib/kredis.ksh` gains pub/sub (`kredispublish`,
+`kredissubscribe`/`kredispsubscribe` confirmations,
+`kredisunsubscribe`/`kredispunsubscribe`, `kredisnext` with
+soft timeout; messages arriving during another command are
+queued) and cluster redirects: in cluster mode
+(`kredisconnectcluster`, enable before `kredisauth`) a
+MOVED/ASK error reply is retried exactly once against the
+named node — ASK sends ASKING and keeps the original session,
+MOVED adopts the new node, credentials are re-sent. No QoS 2,
+no last-will, no MQTT 5, no slot-map cache. Verified offline
+against a fake MQTT broker and a fake Redis pub/sub + two-node
+cluster oracle with a self-signed cert (credential/keepalive
+asserts, split QoS 1 delivery, interleaved publish, refused
+subscription/CONNACK, MOVED/ASK retry asserts, one-retry
+limit, silent timeouts), under both compilers. Full notes:
+`docs/releases/v8.64.0.md`.
+
+## What's new in v8.63.0
+
+`tlsrecvbt(handle,max,ms):ai` (raw TLS byte receive with
+timeout, `[]` + `tlserr()="timeout"`) joins both compilers —
+the TLS twin of `tcprecvbt` — and `stdlib/kftp.ksh` data
+reads use it, so an FTPS transfer whose data channel stalls
+now times out instead of blocking until EOF. On top of the
+byte builtins, `stdlib/kredis.ksh` (59th module) is a Redis
+client in pure KSHANA: RESP2 encode/parse (RESP3
+null/bool/double/map/set/push flattened), AUTH, PING,
+SET/SETEX/GET (binary-safe `c.bytes:ai`), DEL/EXISTS,
+EXPIRE/TTL, INCR/INCRBY, HSET/HGET/HGETALL,
+LPUSH/RPUSH/LRANGE/LLEN, SELECT, generic `krediscmd`, and
+`kredispipeline` (all replies drained, error replies do not
+desync the session), plain or TLS. Sessions are values
+(`c:=kredisget(c,"k")`), errors are values. No pub/sub, no
+cluster redirects. Verified offline against a stateful fake
+Redis oracle with a self-signed cert (NOAUTH gate, binary
+payload, split-reply reassembly, WRONGTYPE session reuse,
+pipeline, implicit TLS, wrong password, silent timeout),
+a direct `tlsrecvbt` loopback test, and a slow-data FTPS
+oracle, under both compilers. Full notes:
+`docs/releases/v8.63.0.md`.
+
+## What's new in v8.62.0
+
+FTP client (ecosystem/runtime-in-KSHANA): `stdlib/kftp.ksh`
+(58th module) speaks FTP in pure KSHANA over the TCP/TLS
+builtins — multiline reply parsing, FEAT feature discovery,
+USER/PASS login, TYPE I/A, passive data channels (EPSV first,
+PASV fallback; the data connection always goes to the control
+host, ignoring the PASV-advertised address), LIST/MLSD/NLST
+entry parsing, binary RETR/STOR (`c.bytes:ai` is the exact
+payload), DELE/RMD/MKD/CWD/CDUP/PWD, SIZE/MDTM, NOOP/QUIT.
+Explicit FTPS rides the v8.59 `tlsstart(fd,host)` upgrade via
+AUTH TLS + PBSZ 0 + PROT P, so the data channel is TLS too;
+implicit FTPS uses `tlsconnect`/`tlsconnecti` with the same
+PBSZ/PROT negotiation (a server rejecting PROT P fails the
+connect rather than silently sending clear data). Sessions are
+values (`c:=kftplist(c,"")`), errors are values
+(`c.ok`/`c.err`/`c.code`). Passive mode only (no PORT/EPRT),
+no REST/APPE. Verified offline against a fake FTP oracle with
+a self-signed cert (plain full session with binary payload
+asserts, EPSV-refused PASV fallback, AUTH TLS upgrade,
+implicit TLS, 421 greeting, silent timeout, 530 PASS) under
+both compilers. Full notes: `docs/releases/v8.62.0.md`.
+
+## What's new in v8.61.0
+
+POP3 client (ecosystem/runtime-in-KSHANA): `stdlib/kpop3.ksh`
+(57th module) speaks POP3 in pure KSHANA over the TCP/TLS
+builtins — greeting + APOP timestamp capture, CAPA capability
+discovery, USER/PASS and APOP (md5 digest, password never
+sent), STAT/LIST/UIDL, RETR/TOP with multiline dot-unstuffing,
+DELE/NOOP/RSET/QUIT. STLS rides the v8.59 `tlsstart(fd,host)`
+upgrade (pre-TLS capabilities discarded, CAPA re-run inside
+TLS); implicit TLS uses `tlsconnect`/`tlsconnecti`. Sessions
+are values (`c:=kpopstat(c)`), errors are values
+(`c.ok`/`c.err`/`c.status`). No AUTH (SASL) extension, no
+PIPELINING. Verified offline against a fake POP3 oracle with a
+self-signed cert (plain full session, APOP digest assert, STLS
+upgrade, implicit TLS, -ERR greeting, silent timeout, -ERR
+PASS) under both compilers. Full notes:
+`docs/releases/v8.61.0.md`.
+
+## What's new in v8.60.0
+
+IMAP client (ecosystem/runtime-in-KSHANA): `stdlib/kimap.ksh`
+(56th module) speaks IMAP in pure KSHANA over the TCP/TLS
+builtins — greeting/capability discovery, quoted LOGIN,
+SELECT/EXAMINE state, SEARCH/UID SEARCH, FETCH/UID FETCH with
+literal (`{n}`) parsing for headers/body, STORE flags,
+EXPUNGE, LIST, APPEND literal, LOGOUT. STARTTLS rides the
+v8.59 `tlsstart(fd,host)` upgrade (pre-TLS capabilities
+discarded, CAPABILITY re-run inside TLS); implicit TLS uses
+`tlsconnect`/`tlsconnecti`. Sessions are values
+(`c:=kimselect(c,"INBOX")`), errors are values
+(`c.ok`/`c.err`/`c.status`). No IDLE, no AUTHENTICATE (LOGIN
+only — use TLS). Verified offline against a fake IMAP oracle
+with a self-signed cert (plain full session, STARTTLS upgrade,
+implicit TLS, BYE greeting, silent timeout, NO login) under
+both compilers. Full notes: `docs/releases/v8.60.0.md`.
+
+## What's new in v8.59.0
+
+SMTP client (ecosystem/runtime-in-KSHANA): `stdlib/ksmtp.ksh`
+(55th module) speaks SMTP in pure KSHANA over the TCP/TLS
+builtins — multiline reply parsing, EHLO extension and AUTH
+mechanism discovery (HELO fallback for old servers), AUTH PLAIN
+(initial response) and AUTH LOGIN, MAIL/RCPT/DATA with
+dot-stuffing and per-recipient accepted/rejected lists,
+CRLF-injection guards on envelope addresses and headers, and a
+one-shot `ksmsend`/`ksmsend2` (modes `plain`, `starttls`,
+`starttls-i`, `tls`, `tls-i`). STARTTLS needed one runtime
+addition in both compilers: `tlsstart(fd,host):i` /
+`tlsstarti(fd,host):i` upgrade an already-connected TCP fd to
+client TLS (CA+hostname verify by default, explicit insecure
+opt-out; fd ownership moves to the TLS handle and the fd is
+closed on failure), which also unlocks IMAP/POP3 STARTTLS
+later. Implicit TLS uses `tlsconnect`/`tlsconnecti`. Sessions
+are values (`c:=ksmmail(c,from)`), errors are values
+(`c.ok`/`c.err`/`c.code`). Verified offline against a fake SMTP
+oracle with a self-signed cert (plain, AUTH PLAIN/LOGIN
+credential asserts, dot-stuffed DATA assert, rejected recipient,
+STARTTLS upgrade mid-session, implicit TLS, 554 greeting,
+silent-server timeout, 535 auth failure) under both compilers.
+Full notes: `docs/releases/v8.59.0.md`.
+
+## What's new in v8.58.0
+
+DNS maturity (EDNS0 + TCP fallback): the two limits v8.57 shipped
+with are closed. `kdquery`/`kdresolve` now advertise EDNS0 at 1232
+bytes (OPT pseudo-record), so big TXT/SPF answers fit over UDP
+instead of truncating at the classic 512; a FORMERR answer retries
+once without EDNS0 for old servers, and a TC (truncated) answer
+retries over TCP with the 2-byte length prefix (RFC 1035 4.2.2),
+reassembling split reads to the exact message length. `kdquery2`
+exposes the knobs (EDNS size clamped 512..4096, fallback on/off),
+`kdquerytcp` goes straight over TCP, and results carry `via_tcp`
+and the server's `edns_size`; extended rcode bits from the OPT TTL
+fold into `rcode`. That needed one runtime addition in both
+compilers: `tcprecvbt(fd,max,ms):ai`, raw byte receive with timeout
+(`[]` + `tcperr()="timeout"`; POSIX poll, Winsock2 select, WASI
+stub), the byte twin of `tcprecvt`. Verified offline against a
+local fake DNS oracle serving UDP and TCP on the same port
+(>512-byte TXT over EDNS0, TC completed over TCP in split chunks,
+FORMERR retry, TC surfaced with fallback off, direct TCP) under
+both compilers. Full notes: `docs/releases/v8.58.0.md`.
+
+## What's new in v8.57.0
+
+UDP + DNS (runtime-in-KSHANA / ecosystem): the runtime had TCP/TLS
+sockets but no UDP at all, so a DNS client was impossible. Seven UDP
+builtins now exist in both compilers — `udpconnect(host,port):i`
+(connected datagram socket), `udpbind(port):i`, `udpsendb(fd,bytes:ai):i`
+(one send = one datagram), `udpsendto(fd,host,port,bytes:ai):i`,
+`udprecvb(fd,max,ms):ai` (poll timeout, `[]` + `udperr()="timeout"`;
+an empty datagram is `[]` with `udperr()==""`), `udpclose(fd):b`,
+`udperr():s` — POSIX, Winsock2 and WASI-stub variants, hush-aware,
+error-as-value like the TCP family. On top, `stdlib/kdns.ksh` (the
+54th stdlib module) is a DNS client written in KSHANA itself:
+`kdquery(server,port,name,qtype,timeout_ms,tries)` /
+`kdresolve(server,name,qtype)` with caller-configured per-attempt
+timeout and retry count, stray-ID packets ignored until the attempt
+deadline, A/AAAA (RFC 5952 formatting)/CNAME/MX/TXT records plus
+authority/additional sections, name-compression parsing with
+backwards-only pointers (loops are errors, not hangs), NXDOMAIN and
+malformed packets as error values. No EDNS0 and no TCP fallback: a
+truncated (TC) answer returns `ok=true, tc=true` for the caller to
+decide. Verified offline against a local fake DNS server (normal
+records, NXDOMAIN, wrong-ID-then-right, truncated rdata, pointer
+loop, dropped-first-query retry) under both compilers. Full notes:
+`docs/releases/v8.57.0.md`.
+
+## What's new in v8.56.0
+
+Release readiness (maturity): `ci/release.yml` was audited by
+simulating every step locally exactly as a GitHub runner would run it
+(build flags, smoke, zip package, checksums, notes path, both the
+workflow-dispatch version input and the tag-push path), plus a
+fresh-extract run and `install.sh --prefix` simulation. The audit
+found the release zip carried only the binary + README — the
+`LICENSE` copy was masked by `|| true` and no LICENSE file existed
+despite the README linking one — so `&"stdlib/..."` imports failed
+from an extracted release; any version string was accepted (a typo
+could label an 8.56.0 binary `v9.9.9`, missing notes silently fell
+back to generated notes, and the input was interpolated into shell);
+build jobs held `contents: write`; and a dispatch release would tag
+the default-branch head instead of the dispatched commit. Fixed:
+MIT `LICENSE` added; the workflow validates strict `vX.Y.Z` ==
+compiler `VERSION` with `docs/releases/<version>.md` present, passes
+the version through the environment, packages `stdlib/` + `LICENSE`
+beside the binary, smokes version/fib/stdlib-import on each OS, uses
+least-privilege permissions, `--verify-tag` on tag push and
+`--target $GITHUB_SHA` on dispatch, and verifies exactly 4 assets +
+checksums before publishing. `scripts/release_audit.py` mirrors the
+workflow locally; `install.sh` now parses arguments (`--help` exits
+without building, unknown flags exit 2, a relative `--prefix` is
+caller-relative); the cross-release zip carries `stdlib/` +
+`LICENSE` too, and five invalid-YAML step names in
+`ci/github-actions.yml` (unquoted colons) are quoted. Full notes: `docs/releases/v8.56.0.md`.
+
+## What's new in v8.55.0
+
+AI-agent error ergonomics (maturity): an audit of 116 agent-mistake
+programs (wrong sigil, `=` vs `:=`, missing return, type mismatch,
+unknown builtin/field/method, wrong arity, import path, reserved
+name, string/int mix, array index type, other-language names,
+multi-error) through both compilers' `check --json-errors` found the
+errors an agent could not fix in one retry — bare-`^` return and
+void-result were E999 with a generic hint, unknown field/method gave
+no did-you-mean and no field/method list, `str`/`int`/`append`/
+`length`/`null` hinted "define it", calling a variable suggested
+itself, `&"std:json"` hinted "relative path", `expected`/`got` were
+empty for almost every semantic error, canonical violations printed
+one JSON object per violation, `--strict` JSON had no
+`error`/`errors` fields, and the self compiler added cascade
+"unknown type" errors. All fixed in both compilers with identical
+parsed JSON (114/116 audit cases byte-equal after parsing; the two
+exceptions are a legacy-`def` parser-recovery difference and
+exe-relative stdlib lookup): specific-before-generic error
+classification, per-character unknown-char hints, `expected`/`got`
+derivation, alias hints with the canonical form, field/method lists,
+import canonical-form + nearby-`.ksh` hints, got types in messages,
+`errors[]` always present, one multi-error JSON object, warning
+hints. New one-page [docs/AGENT-QUICKSTART.md](docs/AGENT-QUICKSTART.md):
+spec load order, canonical rules, other-language traps, and how to
+read the error JSON. Full notes: `docs/releases/v8.55.0.md`.
+
+## What's new in v8.54.0
+
+Cold-start / first-run speed (maturity performance): profiling the
+v8.53 cold first run (3.65s; warm hit 18ms, changed program with a
+cached runtime object 146ms, `--no-cache` 310ms, `emit-c` 3ms)
+showed ~3.4s was `cc -O2` optimising the whole de-static'd runtime
+translation unit (376 functions, most unused by the program) to
+build the cached runtime object *synchronously*. The same program
+as one TU with the static runtime dead-stripped by cc compiles in
+~0.31s, so a cold cache now does exactly that and warms the runtime
+object in a detached, nice'd, lock-guarded background process
+(atomic rename; the v8.50 cache keys — generated C + cc
+name/version fingerprint + flags + platform + version + mode — are
+unchanged). Measured after, same machine: **cold 333ms (was
+3,653ms, ~11x), warm 17ms, changed-immediately 322ms,
+changed-after-warm 144ms, `--no-cache` 322ms**; `install.sh`
+16.6s -> 13.1s in the same session (its smoke run was a cold run).
+`KSHANA_NO_WARM=1` opts out, `KSHANA_WARM_SYNC=1` forces the old
+synchronous split build, `KSHANA_WARM_BG=1` forces background
+warming on single-core machines (skipped there and on Windows by
+default, where cold is still single-TU fast). `kshana doctor`
+reports runtime-cache warm/cold. Runtime slicing was measured and
+rejected: even hello needs 56/423 runtime functions (~0.46s to
+compile the slice, worse than single-TU). Full notes:
+`docs/releases/v8.54.0.md`.
 
 ## What's new in v8.53.0
 
@@ -1295,7 +1557,7 @@ echo '!"hello",40+2' > hello.ksh
 ./install.sh --prefix ~/.local        # optional: ~/.local/bin/kshana + stdlib
 kshana doctor                         # same check for the installed binary
 kshana --help                         # all commands; kshana help run for one
-kshana version                        # Kshana 8.53.0
+kshana version                        # Kshana 8.57.0
 printf '3\n1\n2\n' | ./kshana-bin run examples/data.ksh   # stdin stats demo
 ./kshana build demo.ksh               # build a native binary (./demo)
 ./kshana build demo.ksh -o myapp      # choose the binary name
@@ -1348,6 +1610,7 @@ kshana run examples/data.ksh
 
 ## Docs and tooling
 
+- [docs/AGENT-QUICKSTART.md](docs/AGENT-QUICKSTART.md) — one page for AI agents: load order, canonical rules, error-JSON repair loop
 - [docs/TUTORIAL.md](docs/TUTORIAL.md) — learn KSHANA end to end
 - [docs/SYMBOLS.md](docs/SYMBOLS.md) — every symbol in depth
 - [docs/CHEATSHEET.md](docs/CHEATSHEET.md) — one-page builtin reference
@@ -1471,8 +1734,8 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 ```
 
 Every test program is compiled to a native binary and verified against its
-expected output. Latest run (v8.53.0): **8/8 legacy, 106/106 canonical,
-114/114 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
+expected output. Latest run (v8.64.0): **8/8 legacy, 117/117 canonical,
+125/125 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
 50/50 v6.3 LSP/debugger/platform (both compilers),
 70/70 v6.4 fuzz-regression/security/memory (both compilers),
 44/44 v6.6, 41/41 v6.7, 42/42 v6.8, 44/44 v6.9, 18/18 v7.0,
@@ -1516,15 +1779,55 @@ containment, offline),
 12/12 v8.53 first-run experience per compiler + install.sh
 prefix simulation (doctor/help/version, did-you-mean, stdlib
 search path, cc-missing, registry worked example, offline),
-75/75 suites total, fixpoint identical
-(Python/stage1/stage2 emit byte-identical C, 30,152 lines),
-397/397 under the self-compiler with emit-c byte-identical
-278/278, lexer 283/283, expr 23/23, AST 283/283,
+12/12 v8.54 cold-start per compiler + install.sh smoke/warm
+simulation (cold 333ms was 3,653ms, bg runtime warm, stale-cache/
+lock/empty-entry/cc-fingerprint regressions, offline),
+49/49 v8.55 agent error ergonomics per compiler + cross-compiler
+identical error JSON oracle + agent-quickstart doc check (100
+checks total, offline),
+18/18 v8.56 release readiness (workflow guards, version-validation
+cases, install.sh arguments, packaged-layout extract + stdlib
+import, both compilers, offline),
+12/12 v8.57 UDP builtins + kdns DNS client (loopback UDP, fake-DNS
+oracle: A/AAAA/MX/TXT/CNAME/NXDOMAIN/wrong-ID/malformed/retry,
+both compilers, offline),
+12/12 v8.58 kdns EDNS0 + TCP fallback + tcprecvbt (fake-DNS
+UDP+TCP oracle, both compilers, offline),
+26/26 v8.59 ksmtp SMTP client + tlsstart STARTTLS upgrade
+(fake-SMTP oracle with self-signed cert: AUTH PLAIN/LOGIN,
+dot-stuffing, STARTTLS, implicit TLS, error paths, both
+compilers, offline),
+22/22 v8.60 kimap IMAP client (fake-IMAP oracle with
+self-signed cert: LOGIN/SELECT/SEARCH/FETCH literals/STORE/
+EXPUNGE/APPEND, STARTTLS, implicit TLS, error paths, both
+compilers, offline),
+24/24 v8.61 kpop3 POP3 client (fake-POP3 oracle with
+self-signed cert: USER/PASS + APOP digest, STAT/LIST/UIDL/
+RETR dot-unstuffing/TOP/DELE/RSET, STLS, implicit TLS, error
+paths, both compilers, offline),
+24/24 v8.62 kftp FTP client (fake-FTP oracle with
+self-signed cert: FEAT, USER/PASS, EPSV/PASV fallback,
+LIST/MLSD/NLST, binary RETR/STOR, AUTH TLS + PROT P,
+implicit FTPS, error paths, both compilers, offline),
+21/21 v8.63 tlsrecvbt + kredis Redis client (fake-Redis
+oracle with self-signed cert: AUTH, binary GET/SET,
+HSET/HGETALL, LPUSH/LRANGE, pipeline, TLS, error paths;
+tlsrecvbt loopback; slow-data FTPS timeout; both
+compilers, offline),
+25/25 v8.64 kmqtt MQTT client + kredis pub/sub/cluster
+(fake-MQTT broker + fake-Redis pub/sub and two-node cluster
+oracles with self-signed cert: QoS 0/1, SUBACK refusal,
+MOVED/ASK one-retry, TLS, error paths; both compilers,
+offline),
+87/87 suite files total, fixpoint identical
+(Python/stage1/stage2 emit byte-identical C, 31,568 lines),
+437/437 under the self-compiler with emit-c byte-identical
+307/307, lexer 312/312, expr 23/23, AST 312/312,
 playground 49/49 under node,
 version check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through
 the Python compiler, 2,400 through the self-hosted compiler under
 ASan/UBSan, zero crashes/hangs; v6.6.0 smoke re-run 3,000 + 200x3,
-zero bugs. fib(35) is ~73ms on the development machine with the
+zero bugs. fib(35) is ~75ms on the development machine with the
 always-on stack trace, ~24ms with `--fast` (see Benchmarks).
 
 **v5.2.0** — Termux/Android fixes (temp files under `$TMPDIR`, default C

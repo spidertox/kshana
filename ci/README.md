@@ -56,11 +56,17 @@ KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/fuzz_compiler.py \
 `release.yml` in this directory publishes a GitHub Release with
 native binaries. It builds `release/kshana.c` on real GitHub
 runners (Linux x86_64, Windows x86_64, macOS arm64, macOS x86_64),
-smoke-tests each binary on that OS (`fib(20)=6765`), zips the
-assets with `SHA256SUMS.txt`, and creates (or updates) the release
-with notes from `docs/releases/<version>.md`. No secrets are
-needed; it uses the built-in `GITHUB_TOKEN` with
-`permissions: contents: write`.
+smoke-tests each binary on that OS (reported version equals the
+tag, `fib(20)=6765`, and a `&"stdlib/kjson.ksh"` import from the
+packaged layout), zips binary + `stdlib/` + `README.md` + `LICENSE`
+per platform with `SHA256SUMS.txt`, and creates (or updates) the
+release with notes from `docs/releases/<version>.md`. The version
+must be strict `vX.Y.Z`, equal the compiler `VERSION`, and have a
+notes file, or the workflow fails before publishing. No secrets are
+needed; it uses the built-in `GITHUB_TOKEN`, read-only for build
+jobs and `contents: write` only for the publish job. Audit the
+workflow locally any time with
+`python3 scripts/release_audit.py` (mirrors every step).
 
 Enable it the same way as CI — move the file once (the Muse
 GitHub App cannot write under `.github/workflows/`, 403):
@@ -83,8 +89,10 @@ git push
 Then publish a release either way:
 
 - **Actions** tab → **Release** → **Run workflow** → enter the
-  version (for example `v8.53.0`) → **Run workflow**, or
-- push a tag: `git tag v8.53.0 && git push origin v8.53.0`.
+  version (for example `v8.64.0`) → **Run workflow**, or
+- push a tag: `git tag v8.64.0 && git push origin v8.64.0`.
 
 The release appears under the repo's **Releases** with one zip per
-platform plus `SHA256SUMS.txt`.
+platform (binary + `stdlib/` + `README.md` + `LICENSE`) plus
+`SHA256SUMS.txt`. Keep `stdlib/` beside the extracted binary so
+`&"stdlib/..."` imports resolve.

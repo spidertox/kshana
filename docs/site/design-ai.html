@@ -8,7 +8,7 @@ overflow-x:auto} pre code{background:none;color:inherit;padding:0}
 table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
 nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
 h1,h2,h3{color:#16213e}
-</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>KSHANA — Design for AI Coding Agents</h1>
+</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="agent-quickstart.html">Agent-Quickstart</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>KSHANA — Design for AI Coding Agents</h1>
 <p>**KSHANA is a programming language designed exclusively for AI coding</p>
 <p>agents.** Humans are not the audience. The only metrics are: total tokens</p>
 <p>from intent to working code (spec loading + generation + error feedback +</p>
@@ -657,6 +657,68 @@ h1,h2,h3{color:#16213e}
 <p>  <code>kr_readtimeout</code> default 30000 ms. <code>krstaticpath</code>/</p>
 <p>  <code>krstaticfile</code> contained static serving. Method-override</p>
 <p>  headers are not honored.</p>
+<h2>v8.55 additions (agent error ergonomics)</h2>
+<ul>
+<li>Audit method: 116 agent-mistake programs x both compilers x</li>
+</ul>
+<p>  <code>check --json-errors</code>, scored on one-retry fixability (line/col,</p>
+<p>  expected, hint, did-you-mean, canonical form). 114/116 now emit</p>
+<p>  identical parsed JSON; exceptions: legacy <code>def</code> parser recovery</p>
+<p>  position, exe-relative stdlib lookup outside the repo.</p>
+<ul>
+<li>Error classification is a specific-before-generic table shared</li>
+</ul>
+<p>  byte-identically by both compilers (a field/argument/condition</p>
+<p>  message mentioning &quot;string&quot; must not fall into the generic string</p>
+<p>  rule); unknown characters get per-character canonical hints</p>
+<p>  (<code>&amp;</code> -&gt; import/<code>&amp;&amp;</code>, backtick -&gt; concatenation).</p>
+<ul>
+<li><code>expected</code>/<code>got</code> are derived from the message in both compilers</li>
+</ul>
+<p>  (arity, types, canonical spelling, field/method, import path), so</p>
+<p>  the JSON is actionable without parsing Hinglish prose. Text mode</p>
+<p>  prints the same expected/got + hint lines.</p>
+<ul>
+<li>Unknown names: other-language aliases (<code>str</code>-&gt;<code>ts(x)</code>,</li>
+</ul>
+<p>  <code>a.append(v)</code>-&gt;<code>a&lt;&lt;v</code>, <code>a.length</code>-&gt;<code>|a|</code>, <code>null</code>-&gt;default/Result)</p>
+<p>  beat did-you-mean; unknown field/method list the struct&#x27;s</p>
+<p>  fields/methods; calling a variable names its type.</p>
+<ul>
+<li>Multi-error: <code>errors[]</code> always present, canonical violations and</li>
+</ul>
+<p>  --strict warnings use the same one-object shape, cascade</p>
+<p>  &quot;unknown type&quot; errors are suppressed so every listed error is</p>
+<p>  independently fixable.</p>
+<ul>
+<li>docs/AGENT-QUICKSTART.md: spec load order (quickstart -&gt;</li>
+</ul>
+<p>  cheatsheet -&gt; symbols -&gt; spec feature), canonical rules, traps</p>
+<p>  table, error-JSON repair loop.</p>
+<h2>v8.54 additions (cold-start speed)</h2>
+<ul>
+<li>Profiled cold first run (v8.53: 3.65s cold, 18ms warm, 146ms</li>
+</ul>
+<p>  changed-with-rt.o, 310ms --no-cache, 3ms emit-c): ~3.4s was</p>
+<p>  cc -O2 optimising the whole de-static&#x27;d runtime TU (376</p>
+<p>  functions, mostly unused) synchronously for the cached rt.o.</p>
+<p>  Single-TU with static runtime dead-stripped: ~0.31s. Runtime</p>
+<p>  slicing measured and rejected (hello needs 56/423 functions,</p>
+<p>  59KB slice, ~0.46s compile -- worse than single-TU; user-TU</p>
+<p>  header compile 80ms + link 40ms explain the 146ms changed path).</p>
+<ul>
+<li>Fix (both compilers): cold cache = single-TU compile + rt.o</li>
+</ul>
+<p>  warmed by a detached, nice&#x27;d (19), lock-guarded background</p>
+<p>  process (sleep 2 so an immediate edit-rerun does not fight it;</p>
+<p>  stale lock stolen after 180s; atomic rename; v8.50 cache keys</p>
+<p>  identical, cross-compiler bin/rt hashes verified equal).</p>
+<p>  KSHANA_NO_WARM=1 / KSHANA_WARM_SYNC=1 (old path) /</p>
+<p>  KSHANA_WARM_BG=1 (force on single-core; skipped there and on</p>
+<p>  Windows by default). Measured: cold 333ms, warm 17ms,</p>
+<p>  changed-immediately 322ms, changed-after-warm 144ms,</p>
+<p>  install.sh 16.6s -&gt; 13.1s same session. doctor reports</p>
+<p>  runtime-cache warm/cold.</p>
 <h2>v8.53 additions (first-run experience)</h2>
 <ul>
 <li>Simulated new-user audit (fresh install, first program, typo,</li>
@@ -676,4 +738,123 @@ h1,h2,h3{color:#16213e}
 </ul>
 <p>  <code>version</code>, unknown-command did-you-mean, extra-arg and</p>
 <p>  directory errors, cc-missing preflight with install hint,</p>
-<p>  did-you-mean threshold raised (no more <code>prnt</code> -&gt; <code>csprng</code>).</p></body></html>
+<p>  did-you-mean threshold raised (no more <code>prnt</code> -&gt; <code>csprng</code>).</p>
+<h2>v8.56 additions (release readiness)</h2>
+<p>The release workflow (<code>ci/release.yml</code>) is audited locally before</p>
+<p>its first GitHub run: <code>scripts/release_audit.py</code> simulates version</p>
+<p>validation (dispatch input and tag path), the build flags, the</p>
+<p>version/fib/stdlib smoke, zip packaging, a fresh extract and</p>
+<p>checksum verification. Release zips carry <code>stdlib/</code> and <code>LICENSE</code></p>
+<p>beside the binary, so <code>&amp;&quot;stdlib/...&quot;</code> imports work from an extracted</p>
+<p>release with no repository checkout. The workflow refuses a version</p>
+<p>that does not match the compiler <code>VERSION</code> or lacks</p>
+<p><code>docs/releases/&lt;version&gt;.md</code>. Demo: <code>examples/v856.ksh</code>.</p>
+<h2>v8.57 additions (UDP + DNS)</h2>
+<p>The socket family gains UDP in both compilers</p>
+<p>(udpconnect/udpbind/udpsendb/udpsendto/udprecvb/udpclose/udperr,</p>
+<p>POSIX + Winsock2 + WASI stub, hush-aware, error-as-value), closing</p>
+<p>the gap that made DNS impossible. <code>stdlib/kdns.ksh</code> is the DNS</p>
+<p>client in pure KSHANA: wire codec, compression-pointer parsing</p>
+<p>(backwards-only, so loops error instead of hanging), A/AAAA/CNAME/</p>
+<p>MX/TXT, caller-configured timeout/retry, stray-ID packets ignored.</p>
+<p>Honest limits: no EDNS0, no TCP fallback (TC is surfaced, not</p>
+<p>followed), no DNSSEC. Demo: <code>examples/v857.ksh</code>.</p>
+<h2>v8.58 additions (DNS EDNS0 + TCP fallback)</h2>
+<p>The v8.57 kdns limits (no EDNS0, no TCP fallback) are closed in</p>
+<p>pure KSHANA: OPT pseudo-record build/parse, FORMERR retry without</p>
+<p>EDNS0, TC retry over length-prefixed TCP with exact-length</p>
+<p>reassembly. One runtime builtin was added to both compilers,</p>
+<p><code>tcprecvbt(fd,max,ms):ai</code>, because raw byte receive had no timeout</p>
+<p>variant and a DNS TCP read must not block forever.</p>
+<h2>v8.64 additions (MQTT client + Redis pub/sub/cluster)</h2>
+<p><code>stdlib/kmqtt.ksh</code> is an MQTT 3.1.1 client in pure KSHANA:</p>
+<p>remaining-length varint codec, CONNECT with clean session/</p>
+<p>username/password/keepalive, CONNACK refusal codes as error</p>
+<p>values, QoS 1 PUBLISH waiting for the matching PUBACK while</p>
+<p>queueing (and PUBACKing) interleaved incoming publishes for</p>
+<p><code>kmqttnext</code>, SUBACK 128 as a session-preserving refusal, and</p>
+<p>a soft receive timeout (<code>kind=&quot;timeout&quot;</code>, fd kept) so a</p>
+<p>subscriber loop can poll without reconnecting. No runtime</p>
+<p>change: it rides <code>tcprecvbt</code>/<code>tlsrecvbt</code>. <code>stdlib/kredis.ksh</code></p>
+<p>closes its v8.63 limits: pub/sub confirmations and messages</p>
+<p>share the RESP array shape, so <code>kredisnext</code> is a soft-timeout</p>
+<p>read plus a queue for messages that arrive during other</p>
+<p>commands; cluster mode retries MOVED/ASK exactly once (ASK</p>
+<p>keeps the original session after ASKING, MOVED adopts the</p>
+<p>new node and resets subscriptions), re-sending credentials</p>
+<p>recorded at AUTH time only when cluster mode was already on.</p>
+<p>Honest limits: no QoS 2, no last-will, no MQTT 5, keepalive</p>
+<p>PINGREQ is the caller&#x27;s job, no slot-map cache, pipelines</p>
+<p>and (p)subscribe are not redirect-retried. Demo:</p>
+<p><code>examples/v864.ksh</code>.</p>
+<h2>v8.63 additions (tlsrecvbt + Redis client)</h2>
+<p>The v8.62 FTP limit — TLS data reads blocking until EOF — is</p>
+<p>closed by one runtime builtin in both compilers,</p>
+<p><code>tlsrecvbt(handle,max,ms):ai</code>, mirroring <code>tcprecvbt</code> (v8.58):</p>
+<p>socket-level poll/select on the underlying fd, then</p>
+<p><code>SSL_read</code>, <code>[]</code> + <code>tlserr()=&quot;timeout&quot;</code> on timeout, same</p>
+<p>buffered-plaintext caveat as <code>tlsrecvt</code>. kftp data reads use</p>
+<p>it with the session timeout per chunk, so a stalled FTPS</p>
+<p>data channel is a timeout error, not a hang (slow-data</p>
+<p>oracle). On the byte builtins, <code>stdlib/kredis.ksh</code> is a</p>
+<p>Redis client in pure KSHANA: RESP2 encode/parse with RESP3</p>
+<p>shapes flattened, AUTH/PING/SET/GET (binary-safe)/DEL/</p>
+<p>EXPIRE/TTL/INCR/HSET/HGETALL/LPUSH/LRANGE, generic</p>
+<p><code>krediscmd</code>, and <code>kredispipeline</code> that drains every reply so</p>
+<p>an error reply cannot desync the session. Server errors keep</p>
+<p>the session usable; transport failures close it. Honest</p>
+<p>limits: no pub/sub, no cluster redirects, bulk cap 10 MB (pub/sub + cluster closed in v8.64).</p>
+<p>Demo: <code>examples/v863.ksh</code>.</p>
+<h2>v8.62 additions (FTP client)</h2>
+<p><code>stdlib/kftp.ksh</code> is the FTP client in pure KSHANA: multiline</p>
+<p>reply-code parsing, FEAT discovery (a 5xx FEAT is tolerated</p>
+<p>with empty feats), USER/PASS (direct-230 login needs no PASS),</p>
+<p>EPSV-first passive data channels with PASV fallback — the data</p>
+<p>connection always targets the control host, so a spoofed PASV</p>
+<p>address cannot bounce the client elsewhere — LIST (Unix +</p>
+<p>Windows lines) / MLSD (RFC 3659 facts) / NLST entry parsing,</p>
+<p>binary RETR/STOR over the raw-byte builtins (<code>c.bytes:ai</code> is</p>
+<p>authoritative; <code>c.data</code> is a text view because NUL cannot live</p>
+<p>in a KSHANA string). No runtime change: explicit FTPS reuses</p>
+<p>the v8.59 <code>tlsstart</code> upgrade (AUTH TLS, then PBSZ 0 + PROT P</p>
+<p>so data is TLS too, FEAT re-run inside TLS) and implicit FTPS</p>
+<p>reuses <code>tlsconnect</code> with the same PBSZ/PROT negotiation.</p>
+<p>Errors never echo the PASS argument — only the verb. Honest</p>
+<p>limits: passive mode only (no PORT/EPRT), no REST/APPE,</p>
+<p>transfer cap 10 MB, TLS data reads block until EOF (there is</p>
+<p>no <code>tlsrecvbt</code> builtin yet — closed in v8.63). Demo:</p>
+<p><code>examples/v862.ksh</code>.</p>
+<h2>v8.61 additions (POP3 client)</h2>
+<p><code>stdlib/kpop3.ksh</code> is the POP3 client in pure KSHANA: +OK/-ERR</p>
+<p>status lines, multiline dot-unstuffing, CAPA discovery (a -ERR</p>
+<p>CAPA is tolerated with empty caps), USER/PASS and APOP (the</p>
+<p>greeting timestamp is captured at connect; the digest reuses</p>
+<p>the <code>md5</code> builtin, so the password never crosses the wire),</p>
+<p>STAT/LIST/UIDL/RETR/TOP/DELE/NOOP/RSET/QUIT. No runtime</p>
+<p>change: STLS reuses the v8.59 <code>tlsstart</code> upgrade (pre-TLS caps</p>
+<p>discarded, CAPA re-run) and implicit TLS reuses <code>tlsconnect</code>.</p>
+<p>Errors never echo the PASS/APOP argument — only the verb.</p>
+<p>Honest limits: no AUTH (SASL), no PIPELINING, message cap</p>
+<p>10 MB. Demo: <code>examples/v861.ksh</code>.</p>
+<h2>v8.60 additions (IMAP client)</h2>
+<p><code>stdlib/kimap.ksh</code> is the IMAP client in pure KSHANA: tagged</p>
+<p>responses, untagged data, literal ({n}) parsing (literals are</p>
+<p>stashed in <code>c.lits</code> and replaced by placeholders in the logical</p>
+<p>line, so message bytes never confuse structure parsing),</p>
+<p>capability discovery, LOGIN/SELECT/SEARCH/FETCH/STORE/</p>
+<p>EXPUNGE/LIST/APPEND. No runtime change: STARTTLS reuses the</p>
+<p>v8.59 <code>tlsstart</code> upgrade and implicit TLS reuses <code>tlsconnect</code>.</p>
+<p>Honest limits: no IDLE, no AUTHENTICATE (LOGIN only), literal</p>
+<p>cap 10 MB. Demo: <code>examples/v860.ksh</code>.</p>
+<h2>v8.59 additions (SMTP client + STARTTLS upgrade)</h2>
+<p><code>stdlib/ksmtp.ksh</code> is the SMTP client in pure KSHANA: multiline</p>
+<p>reply parsing, EHLO extension/AUTH discovery, AUTH PLAIN/LOGIN,</p>
+<p>dot-stuffed DATA, per-recipient outcomes. The one runtime gap</p>
+<p>was STARTTLS: <code>tlsconnect</code> always dials a fresh connection, so</p>
+<p>an established plaintext session could not be upgraded. Both</p>
+<p>compilers gained <code>tlsstart(fd,host)</code>/<code>tlsstarti(fd,host)</code>,</p>
+<p>which wrap a connected TCP fd in client TLS (verify-by-default</p>
+<p>like <code>tlsconnect</code>, fd closed on failure). The same builtin</p>
+<p>unlocks IMAP/POP3 STARTTLS clients later. Honest limits: no</p>
+<p>PIPELINING/CHUNKING/BINARYMIME, no CRAM-MD5/XOAUTH2, AUTH</p>
+<p>credentials are base64 (use TLS). Demo: <code>examples/v859.ksh</code>.</p></body></html>

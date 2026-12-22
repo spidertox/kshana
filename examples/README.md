@@ -108,3 +108,14 @@ suites, so they always work with the current compiler.
 | [`v851.ksh`](v851.ksh) | v851.ksh — v8.51 demo: string/stdlib performance round 2. |
 | [`v852.ksh`](v852.ksh) | v852.ksh — v8.52 demo: package + router security round 2 (static-path containment, header cleaning, chunk trailers). |
 | [`v853.ksh`](v853.ksh) | v853.ksh — v8.53 demo: first-run experience (stdlib search-path import, doctor/help). |
+| [`v854.ksh`](v854.ksh) | v854.ksh — v8.54 demo: cold-start speed (single-TU cold run, background runtime warm). |
+| [`v855.ksh`](v855.ksh) | v855.ksh — v8.55 demo: AI-agent error ergonomics (one JSON object, expected/got, canonical hints). |
+| [`v856.ksh`](v856.ksh) | v856.ksh — v8.56 demo: release readiness (stdlib + LICENSE travel with the binary). |
+| [`v857.ksh`](v857.ksh) | v857.ksh — v8.57 demo: UDP builtins + pure-KSHANA DNS client (kdns, offline packet parse). |
+| [`v858.ksh`](v858.ksh) | v858.ksh — v8.58 demo: kdns EDNS0 query build + OPT response parse (TCP fallback on TC). |
+| [`v859.ksh`](v859.ksh) | v859.ksh — v8.59 demo: ksmtp SMTP client reply parse + dot-stuffing (STARTTLS via tlsstart). |
+| [`v860.ksh`](v860.ksh) | v860.ksh — v8.60 demo: kimap IMAP client capability/search parse + header lookup. |
+| [`v864.ksh`](v864.ksh) | v864.ksh — v8.64 demo: kmqtt MQTT packet build/parse + kredis cluster redirect parse. |
+| [`v863.ksh`](v863.ksh) | v863.ksh — v8.63 demo: tlsrecvbt builtin + kredis Redis RESP encode/parse. |
+| [`v862.ksh`](v862.ksh) | v862.ksh — v8.62 demo: kftp FTP client PASV/EPSV reply + LIST/MLSD line parse. |
+| [`v861.ksh`](v861.ksh) | v861.ksh — v8.61 demo: kpop3 POP3 client greeting/APOP timestamp + dot-unstuffing parse. |

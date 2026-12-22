@@ -251,8 +251,8 @@ def suite(label, cmd, td):
         send({"jsonrpc": "2.0", "id": 1, "method": "initialize",
               "params": {"rootUri": wsdir.as_uri()}})
         init = read()
-        check(f"{label} lsp initialize v8.53.0",
-              init["result"]["serverInfo"]["version"] == "8.53.0",
+        check(f"{label} lsp initialize v8.64.0",
+              init["result"]["serverInfo"]["version"] == "8.64.0",
               json.dumps(init)[:200])
         send({"jsonrpc": "2.0", "method": "initialized", "params": {}})
         send({"jsonrpc": "2.0", "id": 2, "method": "workspace/symbol",

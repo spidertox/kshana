@@ -10,6 +10,211 @@ before that), so early entries summarize what those documents record
 rather than quoting per-commit history. Dates are given only where the
 project record states them.
 
+## [8.64.0] - 2026-12-22
+
+MQTT client + Redis pub/sub/cluster (maturity/ecosystem):
+stdlib/kmqtt.ksh (60th module) implements an MQTT 3.1.1
+client in pure KSHANA over the TCP/TLS byte builtins —
+CONNECT (clean session, username/password, keepalive,
+CONNACK refusal codes), PUBLISH QoS 0/1 with PUBACK wait
+(interleaved incoming publishes queue for kmqttnext),
+SUBSCRIBE/SUBACK (128 refusal keeps the session),
+UNSUBSCRIBE, PINGREQ/PINGRESP, DISCONNECT, TLS option,
+soft kmqttnext timeout. No QoS 2, no last-will, no MQTT 5.
+stdlib/kredis.ksh gains pub/sub (PUBLISH, SUBSCRIBE/
+PSUBSCRIBE confirmations, UNSUBSCRIBE/PUNSUBSCRIBE,
+kredisnext with soft timeout and message queueing during
+other commands) and cluster redirects: cluster mode
+(kredisconnectcluster/kredisconnectclustertls, enable
+before kredisauth so credentials can be re-sent) retries a
+MOVED/ASK error exactly once — ASK sends ASKING and keeps
+the original session, MOVED adopts the new node.
+Pipelines and (p)subscribe are not redirect-retried; no
+slot-map cache. Offline fake-MQTT broker and fake-Redis
+pub/sub + two-node cluster oracles with self-signed cert,
+both compilers.
+
+## [8.63.0] - 2026-12-22
+
+tlsrecvbt builtin + Redis client (maturity/ecosystem):
+`tlsrecvbt(handle,max,ms):ai` raw TLS byte receive with
+timeout in both compilers (POSIX poll + Winsock2 select +
+WASI stub, `[]` + `tlserr()="timeout"`), closing the v8.62
+kftp limit — FTPS data reads now time out per chunk instead
+of blocking until EOF (slow-data fake-FTP oracle).
+stdlib/kredis.ksh (59th module) implements a Redis client in
+pure KSHANA over the TCP/TLS byte builtins — RESP2
+encode/parse (RESP3 null/bool/double/map/set/push
+flattened), AUTH, PING, SET/SETEX/GET (binary-safe),
+DEL/EXISTS, EXPIRE/TTL, INCR/INCRBY, HSET/HGET/HGETALL,
+LPUSH/RPUSH/LRANGE/LLEN, SELECT, generic krediscmd,
+kredispipeline (error replies drained, session stays in
+sync), TLS option. No pub/sub, no cluster redirects.
+Offline stateful fake-Redis oracle with self-signed cert
+(plain, TLS, wrong password, silent timeout) plus direct
+tlsrecvbt loopback, under both compilers. Regression suite
+run_v863_tests.py.
+
+## [8.62.0] - 2026-12-22
+
+FTP client (ecosystem/runtime-in-KSHANA): stdlib/kftp.ksh
+(58th module) implements FTP in pure KSHANA over the existing
+TCP/TLS builtins — multiline replies, FEAT discovery,
+USER/PASS login, TYPE I/A, EPSV/PASV passive data channels
+(control-host connect, bounce protection), LIST/MLSD/NLST
+parsing, binary RETR/STOR, DELE/RMD/MKD/CWD/PWD, SIZE/MDTM,
+explicit AUTH TLS + PBSZ/PROT P via the v8.59 tlsstart upgrade
+and implicit FTPS. No new runtime builtin. Passive only, no
+REST/APPE. Offline fake-FTP oracle with self-signed cert
+(plain, PASV fallback, AUTH TLS, implicit TLS, error paths)
+under both compilers. Regression suite run_v862_tests.py.
+
+## [8.61.0] - 2026-12-22
+
+POP3 client (ecosystem/runtime-in-KSHANA): stdlib/kpop3.ksh
+(57th module) implements POP3 in pure KSHANA over the existing
+TCP/TLS builtins — greeting + APOP timestamp capture, CAPA
+discovery, USER/PASS and APOP (md5 digest) auth, STAT/LIST/
+UIDL, RETR/TOP with multiline dot-unstuffing, DELE/NOOP/RSET/
+QUIT, STLS via the v8.59 tlsstart upgrade (capabilities
+re-fetched inside TLS) and implicit TLS. No new runtime
+builtin. No AUTH (SASL), no PIPELINING. Offline fake-POP3
+oracle with self-signed cert (plain, APOP, STLS, implicit TLS,
+error paths) under both compilers. Regression suite
+run_v861_tests.py.
+
+## [8.60.0] - 2026-12-22
+
+IMAP client (ecosystem/runtime-in-KSHANA): stdlib/kimap.ksh
+(56th module) implements IMAP in pure KSHANA over the existing
+TCP/TLS builtins — greeting/capability discovery, quoted LOGIN,
+SELECT/EXAMINE state, SEARCH/UID SEARCH, FETCH/UID FETCH with
+literal ({n}) parsing for headers/body, STORE/UID STORE flags,
+EXPUNGE, LIST, APPEND literal, NOOP/CLOSE/LOGOUT, STARTTLS via
+the v8.59 tlsstart upgrade (capabilities re-fetched inside TLS)
+and implicit TLS. No new runtime builtin. No IDLE, no
+AUTHENTICATE. Offline fake-IMAP oracle with self-signed cert
+(plain, STARTTLS, implicit TLS, error paths) under both
+compilers. Regression suite run_v860_tests.py.
+
+## [8.59.0] - 2026-12-22
+
+SMTP client (ecosystem/runtime-in-KSHANA): stdlib/ksmtp.ksh (55th
+module) implements SMTP in pure KSHANA over TCP/TLS — multiline
+reply parsing, EHLO extension/AUTH discovery with HELO fallback,
+AUTH PLAIN (initial response) and AUTH LOGIN, MAIL/RCPT/DATA
+with dot-stuffing, per-recipient accepted/rejected, CRLF
+injection guards, ksmmsg header builder, one-shot
+ksmsend/ksmsend2 (plain/starttls/starttls-i/tls/tls-i modes).
+New builtins in both compilers: tlsstart(fd,host):i and
+tlsstarti(fd,host):i upgrade a connected TCP fd to client TLS
+(verify-by-default / explicit insecure; fd ownership moves to
+the TLS handle, closed on failure) — the missing piece for
+STARTTLS. Offline fake-SMTP oracle with self-signed cert
+(plain, AUTH credential asserts, STARTTLS, implicit TLS, error
+paths) under both compilers. Regression suite
+run_v859_tests.py.
+
+## [8.58.0] - 2026-12-22
+
+DNS maturity (EDNS0 + TCP fallback): closed the two limits v8.57
+shipped with. stdlib/kdns.ksh now advertises EDNS0 at 1232 bytes in
+kdquery/kdresolve (OPT pseudo-record, kdbuild2 with size clamped
+512..4096), retries once without EDNS0 on FORMERR, and retries a
+TC (truncated) answer over TCP with the 2-byte length prefix and
+exact-length reassembly; kdquery2 exposes EDNS size + fallback
+switch, kdquerytcp goes straight over TCP, results carry via_tcp
+and the server edns_size, extended rcode bits fold into rcode, TXT
+spaces print readably (SPF). New builtin in both compilers:
+tcprecvbt(fd,max,ms):ai raw byte receive with timeout (POSIX poll,
+Winsock2 select, WASI stub; [] + tcperr()="timeout"). Offline fake
+DNS oracle (UDP+TCP same port: >512-byte TXT, TC over split-chunk
+TCP, FORMERR retry) under both compilers. Regression suite
+run_v858_tests.py.
+
+## [8.57.0] - 2026-12-21
+
+UDP builtins + pure-KSHANA DNS client (runtime-in-KSHANA /
+ecosystem): the runtime had TCP/TLS sockets but no UDP, so DNS was
+impossible. Added udpconnect/udpbind/udpsendb/udpsendto/udprecvb/
+udpclose/udperr to both compilers (POSIX + Winsock2 + WASI stub,
+hush-aware, error-as-value; udprecvb polls with a timeout, one send
+is one datagram). stdlib/kdns.ksh (54th module) implements the DNS
+wire codec in KSHANA: kdquery/kdresolve with caller timeout/retry,
+stray-ID packets ignored, A/AAAA/CNAME/MX/TXT + authority/additional
+sections, compression pointers must point backwards (loops error),
+NXDOMAIN/malformed as error values; no EDNS0, no TCP fallback (TC
+flag surfaced). Offline fake-DNS-server oracle under both compilers.
+Regression suite run_v857_tests.py.
+
+## [8.56.0] - 2026-12-21
+
+Release readiness (maturity): audited ci/release.yml by simulating
+every step locally as a GitHub runner would run it (build flags,
+smoke, zip package, checksums, notes path, workflow-dispatch input
+and tag-push paths), plus fresh-extract and install.sh --prefix
+simulations. Found and fixed: the release zip lacked stdlib/ and
+LICENSE (the LICENSE copy was masked by `|| true`; no LICENSE file
+existed), so stdlib imports failed from an extracted release; any
+version string was accepted (mislabelled assets, generated-notes
+fallback, shell interpolation of the input); build jobs held
+contents:write; dispatch releases would tag the default-branch head.
+Now: MIT LICENSE in repo and zips, strict vX.Y.Z == compiler VERSION
++ notes-file validation, version via env, stdlib/ packaged and
+smoke-tested on each OS, least-privilege permissions, --verify-tag /
+--target $GITHUB_SHA, exactly-4-assets + checksum verification.
+scripts/release_audit.py mirrors the workflow locally; install.sh
+argument parsing fixed (--help no build, unknown flags exit 2,
+relative --prefix caller-relative); cross-release zip carries
+stdlib/ + LICENSE; five invalid-YAML CI step names quoted.
+Regression suite run_v856_tests.py.
+
+## [8.55.0] - 2026-12-21
+
+AI-agent error ergonomics (maturity): audited 116 agent-mistake
+programs through both compilers' check --json-errors (wrong sigil,
+= vs :=, missing return, type mismatch, unknown builtin/field/
+method, wrong arity, import path, reserved name, string/int mix,
+array index type, other-language names, multi-error). Fixed, both
+compilers with identical parsed JSON: E999 bare-return/void-result
+now E203 with canonical hints; unknown field/method list the
+struct's fields/methods with did-you-mean (incl. prefix matches);
+other-language names (str/int/append/length/null/True/...) hint the
+canonical form; calling a variable no longer suggests itself;
+import hints give canonical forms (no std: prefix) plus nearby
+.ksh files; expected/got derived for semantic errors; got types
+named in index/condition/string+ messages; errors[] always present
+(self compiler single errors too); canonical violations are one
+multi-error JSON object; --strict JSON gains error/errors and all
+warnings carry hints; cascade "unknown type" errors suppressed;
+specific-before-generic classification (arg-type, index-non-array,
+missing-paren codes/hints now agree). New docs/AGENT-QUICKSTART.md
+(one page: spec load order, canonical rules, traps, error-JSON
+repair loop). Regression suite run_v855_tests.py is the
+error-snapshot oracle (both compilers, identical parsed JSON).
+
+## [8.54.0] - 2026-12-21
+
+Cold-start / first-run speed (maturity performance): profiled the
+v8.53 cold first run (3.65s; warm 18ms, changed-with-cached-runtime
+146ms, --no-cache 310ms) -- ~3.4s was cc -O2 optimising the whole
+de-static'd runtime TU (376 functions, mostly unused) to build the
+cached runtime object synchronously. Cold cache now compiles
+single-TU with the static runtime dead-stripped by cc (~0.31s) and
+warms the runtime object in a detached, nice'd, lock-guarded
+background process (sleep 2 first, atomic rename, v8.50 cache keys
+unchanged); both compilers. Measured same machine: cold 333ms
+(~11x), warm 17ms, changed-immediately 322ms, changed-after-warm
+144ms; install.sh 16.6s -> 13.1s same session. KSHANA_NO_WARM=1
+opts out, KSHANA_WARM_SYNC=1 forces the old synchronous split
+build, KSHANA_WARM_BG=1 forces background warming on single-core
+(skipped there and on Windows by default). kshana doctor reports
+runtime-cache warm/cold (+ JSON fields). Runtime slicing measured
+and rejected (hello slice 56/423 functions, ~0.46s compile).
+Regression suite run_v854_tests.py (12 checks per compiler +
+install.sh smoke/warm simulation; stale-cache, lock, empty-entry,
+cc-fingerprint cases).
+
 ## [8.53.0] - 2026-12-21
 
 First-run experience (ecosystem maturity): simulated new-user

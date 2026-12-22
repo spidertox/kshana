@@ -5,25 +5,129 @@
 &"analyze.ksh"
 &"codegen.ksh"
 &"fmtlib.ksh"
-VERSION:s:="8.53.0"
+VERSION:s:="8.64.0"
 clifile:s:=""
 jsonerr:b:=false
 $classify(msg:s):as{
 m:=lo(msg)
-needles:as:=["literal range","utf-8 nahi","nesting bahut gehri","string band nahi","unknown escape","c compiler","index sirf","array nahi hai","builtin","reserved naam","khaali array","push sirf statement","define nahi hai","argument chahiye","nahi daal sakte","wapas karta hai","sirf int","string","argument","indent","string band nahi","unknown escape","expected tha","expected thi","samajh nahi aaya","sirf loop ke andar","sirf kaam","top level","do baar define","duplicate parameter","khaali hai","file nahi mili","struct","import","match pattern","constant"]
-codes:as:=["E105","E100","E105","E102","E102","E900","E203","E203","E202","E205","E203","E204","E201","E202","E203","E203","E203","E203","E203","E101","E102","E102","E103","E103","E100","E204","E204","E204","E205","E205","E103","E901","E203","E206","E203","E205"]
-hints:as:=["Int literals fit in signed 64-bit (max 9223372036854775807; write INT64_MIN as -9223372036854775807-1) and float literals must be finite.","Source files must be UTF-8 text without NUL bytes.","Reduce expression/block nesting depth.","Close the string with the matching quote on the same line.","Valid escapes are backslash followed by n, t, r, backslash, quote or 0.","Check the C compiler works (kshana doctor); if it does, report this as a compiler bug.","Index/slice bounds must be int: a[0], s[1:3].","Only arrays (ai/aai/...), maps (mi/mai/...) and strings can be indexed or iterated; push needs an array.","Check the built-in name and argument count in DESIGN-AI.md.","Built-in names (abs/min/max/sort/rd/...) cannot be redefined as functions; variables may shadow them.","Annotate an empty array/map: a:ai:=[], m:mi:={}, or push an element so the type is inferred.","Use a<<value as a statement, not inside an expression.","Define it before use: name := value, or $name(...) { ... } for a function.","Call the function with exactly the declared number of arguments.","Assign a value of the variable's inferred/declared type.","Return a value of the function's return type.","Use int operands here (range bounds and % are int-only).","Check operand types; strings support +, ==/!=, </>, index, slice, sp/jn.","Pass an argument of the parameter's type.","Use { } blocks (symbol syntax) or consistent 4-space indent.","Close the string with the matching quote on the same line.","Valid escapes: \\n \\t \\r \\\\ \\\" \\' \\0.","Insert the expected symbol at this position; see DESIGN-AI.md symbol table.","End the statement with ; or a newline, or close the block with }.","Remove/replace this character; see DESIGN-AI.md for valid symbols.","!! (break) and ~~ (continue) are only valid inside @/~ loops.","^ (return) is only valid inside a $ function body.","Define $ functions only at file top level.","Rename or remove the duplicate definition.","Give each parameter a unique name.","A block needs at least one statement.","Check the source file path.","Structs: %Name{field:type} defines, Name{v,...} constructs, p.field reads.","Import with &\"path.ksh\" relative to the importing file; cycles are rejected.","Match patterns are literals of the subject type, or :{ } for default.","pi/tau/eu are reserved math constants and cannot be assigned."]
+?has(msg,"samajh nahi aaya: '&'"){^["E100","Import is &\"path.ksh\"; logical AND is && (a single & is not an operator)."]}
+?has(msg,"samajh nahi aaya: '`'"){^["E100","No template strings: use \"text\"+ts(x) concatenation, or print parts: !\"text\",x."]}
+?has(msg,"samajh nahi aaya: '\'"){^["E100","Backslash only appears in string escapes (\\n \\\\ \\\"); division is /, comments start with #."]}
+?has(msg,"samajh nahi aaya: '#'"){^["E100","# starts a comment; print is !expr."]}
+?has(msg,"samajh nahi aaya: '$'"){^["E100","$ defines a function: $name(args){...}; variables are plain names, x:=1."]}
+?has(msg,"samajh nahi aaya: '@'"){^["E100","@ starts a loop: @i:1..10{...} or @x:arr{...}."]}
+?has(msg,"samajh nahi aaya: '~'"){^["E100","~ starts a while loop: ~cond{...}; ~~ is continue inside a loop."]}
+?has(msg,"samajh nahi aaya: '^'"){^["E100","^ returns from a $function: ^value; ^^code exits the process."]}
+?has(msg,"samajh nahi aaya: '?'"){^["E100","? is if: ?cond{...}:{...}; ?=x{...} is match, ??{...}:{...} is try."]}
+?has(m,"samajh nahi aaya:")&&|msg|>0{
+tail:=tr(sp(msg,":")[|sp(msg,":")|-1])
+?|tail|>=3&&ord(tail,1)>127{^["E100","Unicode glyphs are aliases only; use the ASCII sigil: $ ^ ? @ ~ ! := && || (docs/SYMBOLS.md)."]}
+}
+needles:as:=["literal range","utf-8 nahi","nesting bahut gehri","string band nahi","unknown escape","c compiler","statement ke baad","expected tha","expected thi","non-canonical","unknown type","result type samajh","block khaali","khaali array","value wapas karni","void","index sirf","array/map nahi hai","map ki key","condition","ka field","ka argument","match pattern","string ke saath","string par","string ki tulna","mix nahi","struct nahi hai","mein field","ka method","builtin","reserved naam","push sirf statement","define nahi hai","argument chahiye","nahi daal sakte","wapas karta hai","sirf int","indent","samajh nahi aaya","sirf loop ke andar","sirf kaam","top level","cycle hai","do baar define","duplicate","file nahi mili","import","array nahi hai","map nahi hai","khaali hai","struct","constant","string","argument"]
+codes:as:=["E105","E100","E105","E102","E102","E900","E103","E103","E103","E104","E203","E203","E103","E203","E203","E203","E203","E203","E203","E203","E203","E203","E203","E203","E203","E203","E203","E203","E203","E201","E202","E205","E204","E201","E202","E203","E203","E203","E101","E100","E204","E204","E204","E206","E205","E205","E901","E206","E203","E203","E103","E203","E205","E203","E203"]
+hints:as:=["Int literals fit in signed 64-bit (max 9223372036854775807; write INT64_MIN as -9223372036854775807-1) and float literals must be finite.","Source files must be UTF-8 text without NUL bytes.","Reduce expression/block nesting depth (limit 1000); split into $functions or intermediate variables.","Close the string with the matching quote on the same line: \"text\".","Valid escapes: \\n \\t \\r \\\\ \\\" \\' \\0. For a literal backslash write \\\\; regex patterns need doubled backslashes.","Check the C compiler works (kshana doctor); if it does, report this as a compiler bug.","One statement per line (or ; separator). Missing sigil? $f(){...} function, ?cond{...} if, @x:a{...} loop, !expr print, x:=value assign, ^value return.","Insert the expected symbol at this position; arguments are comma-separated f(a,b), blocks use { }. See docs/AGENT-QUICKSTART.md.","End the statement with ; or a newline, or close the block with }.","Use the canonical spelling in the message (one construct, one spelling), or run: kshana fmt -w <file.ksh>.","Canonical types: i f s b v, arrays ai/af/as/ab/aai, maps mi/ms/ni, Result ri/rs, or a %StructName. int->i, float->f, string->s, bool->b, void->v.","Annotate the Result type: r:ri:=bad(\"msg\") or return bad(...) from a function declared :ri.","A block needs at least one statement: ?cond{!0} -- or remove the empty block/branch.","Annotate an empty array/map: a:ai:=[], m:mi:={}, or push/assign so the type is inferred.","Return a value on every path: ^value. For no value, declare the function :v and use bare ^.","void (:v) means no value: call it as a statement f(), do not assign/print/return its result.","Index/slice bounds must be int: a[0], s[1:3]. Convert with ti(x); string keys only work on maps m[\"k\"].","Only arrays (ai/af/as/ab/aai/...), maps (mi/ms/...) and strings can be indexed; length is |x|.","String-key maps are m<val>: m[\"k\"]; int-key maps are n<val>: n[1]. Match the key type to the map type.","Conditions must be bool or int (0=false): write an explicit comparison, e.g. s!=\"\" or |a|>0.","Pass a value of the field's declared type (convert with ti/tf/ts if needed); fields are positional in %Name{...} order.","Pass an argument of the parameter's type (convert with ti/tf/ts if needed).","Match patterns are literals of the subject type, or :{ } for default: ?=x{1{...}:{{...}}}.","Convert the other side first: \"a\"+ts(1), or print separately: !\"a\",1.","Strings support +, ==/!=, </>, index s[0], slice s[1:3], sp/jn. Convert numbers with ts(x).","Compare strings with strings: convert with ts(x), or parse the string with ti(s)/tf(s).","Arrays/maps are homogeneous: make every element the same type (convert with ts/ti/tf) or use separate variables.",".field/.method() only work on %structs. Length is |a|, push is a<<v, other operations are builtins f(x).","Use one of the struct's fields (listed in the hint), or add the field to the %Name{...} definition.","Use a method listed in the hint, or define $Type.name(...){...} first. Builtins are called as f(x), not x.f().","Check the built-in name and argument count in docs/CHEATSHEET.md; fixed arity everywhere, no defaults.","Built-in names (abs/min/max/sort/rd/...) cannot be redefined as functions/structs; rename it. Variables may shadow builtins, but avoid that too.","Use a<<value as a statement on its own line, not inside an expression.","Define it before use: name:=value, $name(...){...} for a function, %Name{...} for a struct. Check spelling against the hint.","Pass exactly the declared number of arguments (no defaults, no varargs); struct fields are positional in definition order.","Assign a value of the variable's declared/inferred type (convert with ti/tf/ts), or rename for a new variable of the other type.","Return a value of the function's declared return type (convert with ti/tf/ts), or change the :type in the $header.","Use int operands here (range bounds @i:a..b and % are int-only); convert with ti(x).","Use { } blocks (canonical symbol syntax, indentation ignored) or consistent 4-space indent.","Remove/replace this character; canonical sigils: $ ^ ? @ ~ ! := && ||. See docs/AGENT-QUICKSTART.md.","!! (break) and ~~ (continue) are only valid inside @/~ loops.","^ (return) is only valid inside a $ function body; at top level use ^^code to exit.","Define $ functions, %structs and &imports only at file top level.","Remove the cycle: imports must form a DAG, structs cannot contain themselves by value.","Rename or remove the duplicate definition (one definition per name).","Give each parameter/field/case a unique name/value.","Check the path: imports are &\"relative/path.ksh\" (relative to the importing file), &\"stdlib/kjson.ksh\", or &\"pkg:name\" after kshana install.","Import with &\"path.ksh\" relative to the importing file; cycles are rejected.","Only arrays (ai/af/as/ab/aai/...) can be pushed/sliced/iterated like that; maps use m[\"k\"], strings use s[lo:hi].","Maps are mi/ms/mai/... (string keys) or ni/ns/... (int keys): m[\"k\"], |m|, @k:m{...}, mhas/mdel/mkeys/mget.","A block needs at least one statement: ?cond{!0} -- or remove the empty block/branch.","Structs: %Name{field:type} defines, Name{v,...} constructs (positional), p.field reads, $Name.m(){...} defines a method.","pi/tau/eu are reserved math constants and cannot be assigned; rename the variable.","Check operand types; strings support +, ==/!=, </>, index, slice, sp/jn. Convert with ts(x)/ti(s).","Pass an argument of the parameter's type (convert with ti/tf/ts if needed)."]
 @k:0..|needles|-1{?has(m,needles[k]){^[codes[k],hints[k]]}}
-^["E999","See DESIGN-AI.md / SPEC.md for the valid syntax."]
+^["E999","See docs/AGENT-QUICKSTART.md for canonical forms; kshana check --canonical --json-errors <file> gives the machine-readable error."]
+}
+
+$q1(msg:s):s{
+parts:=sp(msg,"'")
+?|parts|>=3{^parts[1]}
+^""
+}
+$lastword(t:s):s{
+w:=sp(t," ")
+^w[|w|-1]
+}
+$firstword(t:s):s{
+^sp(t," ")[0]
+}
+$expgot(msg:s):as{
+?has(msg," expected tha, lekin "){
+parts:=sp(msg," expected tha, lekin ")
+got:=parts[1]
+?has(got," mila"){got:=got[0:|got|-5]}
+^[parts[0],got]
+}
+?has(msg," argument chahiye, "){
+parts:=sp(msg," argument chahiye, ")
+^[lastword(parts[0])+" arguments",firstword(parts[1])+" arguments"]
+}
+?has(msg," argument chahiye"){
+parts:=sp(msg," argument chahiye")
+^[lastword(parts[0])+" arguments",""]
+}
+?has(msg," hai, usme ")&&has(msg," nahi daal"){
+parts:=sp(msg," hai, usme ")
+^[lastword(parts[0]),firstword(parts[1])]
+}
+?(has(msg," ka argument ")||has(msg," ka field "))&&has(msg," hai, ")&&has(msg," diya"){
+parts:=sp(msg," hai, ")
+^[lastword(parts[0]),firstword(parts[1])]
+}
+?has(msg," wapas karta hai, "){
+parts:=sp(msg," wapas karta hai, ")
+^[lastword(parts[0]),firstword(parts[1])]
+}
+?has(msg," value wapas karni hai"){
+parts:=sp(msg," ko ")
+^[firstword(parts[1])+" value","bare ^ (no value)"]
+}
+?has(msg,"index sirf int hota hai, "){
+parts:=sp(msg,"index sirf int hota hai, ")
+^["int",firstword(parts[1])]
+}
+?has(msg,"map ki key sirf "){
+exp:=firstword(sp(msg,"map ki key sirf ")[1])
+got:=""
+?has(msg,", "){
+tail:=sp(msg,", ")[|sp(msg,", ")|-1]
+got:=firstword(tail)
+}
+^[exp,got]
+}
+?has(msg,"string ke saath sirf string jod sakte ho, "){
+parts:=sp(msg,"string ke saath sirf string jod sakte ho, ")
+^["string",firstword(parts[1])]
+}
+?has(msg,"condition ")&&has(msg," diya"){
+tail:=sp(msg,", ")[|sp(msg,", ")|-1]
+^["bool or int",firstword(tail)]
+}
+?has(msg,"mein field '"){
+qs:=sp(msg,"'")
+^["field of "+qs[1],qs[3]]
+}
+?has(msg,"' ka method '"){
+qs:=sp(msg,"'")
+^["method of "+qs[1],qs[3]]
+}
+?has(msg," define nahi hai")&&(pre(msg,"function '")||pre(msg,"variable '")||pre(msg,"struct '")||pre(msg,"interface '")){
+^["defined "+firstword(msg),q1(msg)]
+}
+?has(msg,"import file nahi mili: "){
+^["existing .ksh file",sp(msg,"import file nahi mili: ")[1]]
+}
+?has(msg,"reserved naam hai"){
+^["non-reserved name",q1(msg)]
+}
+?has(msg,"unknown type '"){
+^["i/f/s/b/v/ai/mi/StructName",q1(msg)]
+}
+?has(msg,"canonical hai '"){
+qs:=sp(msg,"'")
+^[qs[3],qs[1]]
+}
+?has(msg,"match pattern "){
+got:=firstword(sp(msg,"match pattern ")[1])
+exp:=firstword(sp(msg,"subject ")[1])
+^[exp,got]
+}
+^["",""]
 }
 $errjson1(msg:s,line:i,col:i,hint:s):s{
 ch:=classify(msg);code:=ch[0];?hint==""{hint:=ch[1]}
-expv:="";got:=""
-?has(msg," expected tha, lekin "){
-parts:=sp(msg," expected tha, lekin ")
-expv:=parts[0];got:=parts[1]
-?has(got," mila"){got:=got[0:|got|-5]}
-}
+eg:=expgot(msg);expv:=eg[0];got:=eg[1]
 ctx:=""
 ?clifile!=""&&line>0{
 srclines:=sp(fr(clifile),"\n")
@@ -63,6 +167,8 @@ ch:=classify(aerrmsgs[k]);h2:=aerrhints[k];?h2==""{h2:=ch[1]}
 loc:="";?clifile!=""{loc:=clifile+":"}
 ?aerrlines[k]>0{loc+=ts(aerrlines[k])+":"+ts(aerrcols[k])+": "}
 err(loc+"error["+ch[0]+"]: "+aerrmsgs[k])
+eg2:=expgot(aerrmsgs[k])
+?eg2[0]!=""||eg2[1]!=""{err("  expected: "+eg2[0]+", got: "+eg2[1])}
 ?h2!=""{err("  hint: "+h2)}
 }
 ?|aerrmsgs|>1{err("  ("+ts(|aerrmsgs|)+" errors)")}
@@ -70,24 +176,21 @@ err(loc+"error["+ch[0]+"]: "+aerrmsgs[k])
 ^
 }
 ?code==""{ch:=classify(msg);code:=ch[0];?hint==""{hint:=ch[1]}}
-expv:="";got:=""
-?has(msg," expected tha, lekin "){
-parts:=sp(msg," expected tha, lekin ")
-expv:=parts[0];got:=parts[1]
-?has(got," mila"){got:=got[0:|got|-5]}
-}
+eg:=expgot(msg);expv:=eg[0];got:=eg[1]
 ?jsonerr{
 ctx:=""
 ?clifile!=""&&line>0{
 srclines:=sp(fr(clifile),"\n")
 ?line<=|srclines|{ctx:=tr(srclines[line-1])}
 }
-err("{\"ok\":false,\"error\":{\"file\":\""+jesc(clifile)+"\",\"line\":"+ts(line)+",\"col\":"+ts(col)+",\"code\":\""+code+"\",\"severity\":\"error\",\"message\":\""+jesc(msg)+"\",\"hint\":\""+jesc(hint)+"\",\"expected\":\""+jesc(expv)+"\",\"got\":\""+jesc(got)+"\",\"context\":\""+jesc(ctx)+"\"}}")
+one:="{\"file\":\""+jesc(clifile)+"\",\"line\":"+ts(line)+",\"col\":"+ts(col)+",\"code\":\""+code+"\",\"severity\":\"error\",\"message\":\""+jesc(msg)+"\",\"hint\":\""+jesc(hint)+"\",\"expected\":\""+jesc(expv)+"\",\"got\":\""+jesc(got)+"\",\"context\":\""+jesc(ctx)+"\"}"
+err("{\"ok\":false,\"error\":"+one+",\"errors\":["+one+"]}")
 }:{
 loc:=""
 ?clifile!=""{loc:=clifile+":"}
 ?line>0{?col>0{loc+=ts(line)+":"+ts(col)+": "}:{loc+=ts(line)+": "}}
 err(loc+"error["+code+"]: "+msg)
+?expv!=""||got!=""{err("  expected: "+expv+", got: "+got)}
 ?hint!=""{err("  hint: "+hint)}
 }
 }
@@ -96,6 +199,17 @@ r:="["
 @k:0..|warncode|-1{
 ?k>0{r+=","}
 r+="{\"code\":\""+warncode[k]+"\",\"message\":\""+jesc(warnmsg[k])+"\",\"line\":"+ts(warnline[k])+",\"col\":"+ts(warncol[k])+",\"hint\":\""+jesc(warnhint[k])+"\"}"
+}
+^r+"]"
+}
+$warnerrjson1(w:i):s{
+^"{\"file\":\""+jesc(clifile)+"\",\"line\":"+ts(warnline[w])+",\"col\":"+ts(warncol[w])+",\"code\":\""+warncode[w]+"\",\"severity\":\"error\",\"message\":\""+jesc(warnmsg[w])+"\",\"hint\":\""+jesc(warnhint[w])+"\",\"expected\":\"\",\"got\":\"\",\"context\":\"\"}"
+}
+$warnerrjson():s{
+r:="["
+@w:0..|warncode|-1{
+?w>0{r+=","}
+r+=warnerrjson1(w)
 }
 ^r+"]"
 }
@@ -315,7 +429,14 @@ loaderr:=true;^-1
 ?!fx(target){
 hint:="Path is relative to the importing .ksh file."
 ?pre(nv[c],"pkg:"){hint:="Install it first: kshana install <user/repo>, then &\"pkg:name\"."}
+?pre(nv[c],"std:"){hint:="Stdlib imports look like &\"stdlib/kjson.ksh\" (stdlib files are k*.ksh); there is no std: prefix. Relative imports are &\"path.ksh\", packages &\"pkg:name\"."}
 ?pre(nv[c],"stdlib/"){hint:="Stdlib module not found in the search path. Run 'kshana doctor' to see where stdlib was looked for, reinstall with ./install.sh --prefix ~/.local, or set KSHANA_STDLIB to the stdlib directory."}
+?!pre(nv[c],"pkg:")&&!pre(nv[c],"std:")&&!pre(nv[c],"stdlib/"){
+?has(nv[c],":")||!suf(nv[c],".ksh"){hint:="Canonical import forms: &\"relative/path.ksh\", &\"stdlib/kjson.ksh\", &\"pkg:name\"."}
+nearby:as:=[]
+@e:ls(dirname(path)){?suf(e,".ksh"){nearby<<e}}
+?|nearby|>0&&|nearby|<=10{hint+=" Nearby .ksh files: "+jn(nearby,", ")+"."}
+}
 emiterror("import file nahi mili: "+nv[c],nl[c],nc[c],"E901",hint)
 loaderr:=true;^-1
 }
@@ -343,28 +464,34 @@ c:=nx
 }
 ^outv
 }
+$canonadd(msg:s,line:i,col:i,hint:s){
+*aerrmsgs,aerrlines,aerrcols,aerrhints
+aerrmsgs<<msg;aerrlines<<line;aerrcols<<col;aerrhints<<hint
+}
 $canonviolations(src:s,strict:b):i{
 words:as:=["kaam","wapas","agar","warna","jabtak","dohrao","in","bolo","sach","jhooth","aur","ya","nahi","roko","jaari","kadam","if","else","while","for","return","print","and","or","not","break","continue","fn","ret","exit","len","push","int","float","string","bool","void"]
 repl:as:=["$","^","?",":","~","@",":","!","true","false","&&","||","!","!!","~~",";step","?",":","~","@","^","!","&&","||","!","!!","~~","$","^","^^","|a|","a<<v","i","f","s","b","v"]
 ts2:=lexall(src)
 ?failed{emitlexerrors();^1}
 count:=0
+*aerrmsgs,aerrlines,aerrcols,aerrhints
+aerrmsgs:=[];aerrlines:=[];aerrcols:=[];aerrhints:=[]
 ?strict{
 @k:0..|sqline|-1{
-emiterror("non-canonical single-quote string; canonical hai double quote",sqline[k],sqcol[k],"E104","Use \"text\" (one construct, one spelling).")
+canonadd("non-canonical single-quote string; canonical hai double quote",sqline[k],sqcol[k],"Use \"text\" (one construct, one spelling).")
 count+=1
 }
 @k:0..|usline|-1{
-emiterror("non-canonical number underscore; canonical hai plain digits",usline[k],uscol[k],"E104","Write 1000000, not 1_000_000.")
+canonadd("non-canonical number underscore; canonical hai plain digits",usline[k],uscol[k],"Write 1000000, not 1_000_000.")
 count+=1
 }
 @t:ts2{
 ?(t.kind=="++")||(t.kind=="--"){
-emiterror("non-canonical '"+t.kind+"'; canonical hai '+=1'/'-=1'",t.line,t.col,"E104","Use a+=1 (one construct, one spelling).")
+canonadd("non-canonical '"+t.kind+"'; canonical hai '+=1'/'-=1'",t.line,t.col,"Use a+=1 (one construct, one spelling).")
 count+=1
 }
 ?t.kind=="->"{
-emiterror("non-canonical return-type '->'; canonical hai ':type'",t.line,t.col,"E104","Use $f(x):i{...}.")
+canonadd("non-canonical return-type '->'; canonical hai ':type'",t.line,t.col,"Use $f(x):i{...}.")
 count+=1
 }
 }
@@ -372,28 +499,29 @@ count+=1
 @t:ts2{
 ix:=idx(words,t.val)
 ?ix>=0&&t.kind!="STRING"{
-emiterror("non-canonical spelling '"+t.val+"'; canonical hai '"+repl[ix]+"'",t.line,t.col,"E104","Replace '"+t.val+"' with '"+repl[ix]+"' (one construct, one spelling).")
+canonadd("non-canonical spelling '"+t.val+"'; canonical hai '"+repl[ix]+"'",t.line,t.col,"Replace '"+t.val+"' with '"+repl[ix]+"' (one construct, one spelling).")
 count+=1;~~
 }
 uni:=false
 @k:0..|t.val|-1{?ord(t.val,k)>=128{uni:=true}}
 ?uni&&t.kind!="STRING"{
-emiterror("non-canonical Unicode symbol '"+t.val+"'; ASCII sigil use karo",t.line,t.col,"E104","Unicode glyphs split into multiple LLM tokens; use the ASCII sigil from DESIGN-AI.md.")
+canonadd("non-canonical Unicode symbol '"+t.val+"'; ASCII sigil use karo",t.line,t.col,"Unicode glyphs split into multiple LLM tokens; use the ASCII sigil from DESIGN-AI.md.")
 count+=1;~~
 }
 ?t.kind=="="&&t.val=="="{
-emiterror("non-canonical assignment '='; canonical hai ':='",t.line,t.col,"E104","Use := for declare/assign so == comparison is never confused.")
+canonadd("non-canonical assignment '='; canonical hai ':='",t.line,t.col,"Use := for declare/assign so == comparison is never confused.")
 count+=1;~~
 }
 ?t.kind=="BOLO"&&t.val==">>"{
-emiterror("non-canonical print '>>'; canonical hai '!'",t.line,t.col,"E104","Use !expr to print.")
+canonadd("non-canonical print '>>'; canonical hai '!'",t.line,t.col,"Use !expr to print.")
 count+=1;~~
 }
 ?t.kind=="INDENT"{
-emiterror("non-canonical indent block; canonical hai { } block",t.line,t.col,"E104","Wrap the block in { } so indentation carries no meaning.")
+canonadd("non-canonical indent block; canonical hai { } block",t.line,t.col,"Wrap the block in { } so indentation carries no meaning.")
 count+=1
 }
 }
+?count>0{emiterror(aerrmsgs[0],aerrlines[0],aerrcols[0],"",aerrhints[0])}
 ^count
 }
 $depwarn(src:s){
@@ -523,6 +651,28 @@ x:=l
 outv<<rep(x,"; static ","; ")
 }
 ^jn(outv,"\n")
+}
+# v8.54 cold-start: a cold cache used to block the first run ~3.4s
+# while cc -O2 optimised the whole de-static'd runtime TU (376
+# functions, most unused by the program; measured cold 3.65s vs
+# single-TU static-runtime dead-stripped ~0.31s, warm hit 18ms,
+# changed-with-rt.o ~0.15s). Now cold = single-TU compile (like
+# --no-cache) + rt.o warmed in a detached, nice'd, lock-guarded
+# background process (atomic rename, same v8.50 cache key/trust
+# model); the next changed program takes the incremental path.
+# KSHANA_NO_WARM=1 opts out, KSHANA_WARM_SYNC=1 forces the old
+# synchronous split build, KSHANA_WARM_BG=1 forces background warming
+# on single-core machines (skipped there and on Windows by default).
+$warmbg(cc:s,flags:s,rt:s,rtobj:s):b{
+?env("OS")=="Windows_NT"||env("KSHANA_NO_WARM")!=""{^false}
+?env("KSHANA_WARM_BG")==""&&nproc()<2{^false}
+lock:=rtobj+".lock";src:=rtobj+".c";tmpobj:=cachedir()+"/rt-tmp-"+ts(pid())+".o"
+?isd(lock)&&now()-fmtm(lock)>180{sys("rm -rf "+shquote(lock))}
+?sys("mkdir "+shquote(lock)+" 2>/dev/null")!=0{^false}
+?!fw(src,runtimec(rt)){sys("rmdir "+shquote(lock)+" 2>/dev/null");^false}
+script:="(sleep 2;NICE=\"\";command -v nice >/dev/null 2>&1&&NICE=\"nice -n 19\";$NICE "+cc+flags+"-c "+shquote(src)+" -o "+shquote(tmpobj)+" >/dev/null 2>&1&&mv "+shquote(tmpobj)+" "+shquote(rtobj)+";rm -f "+shquote(src)+" "+shquote(tmpobj)+";rmdir "+shquote(lock)+" 2>/dev/null) >/dev/null 2>&1 &"
+sys(script)
+^true
 }
 $stripksh(p:s):s{
 ?suf(p,".ksh"){^p[0:|p|-4]}
@@ -1850,8 +2000,8 @@ lspscol:ai:=[]
 lspsdetail:as:=[]
 lspkw:as:=["true","false","pi","tau","eu","i","f","s","b","v","ai","af","as","ab","ui"]
 lspkwdoc:as:=["true — boolean literal","false — boolean literal","pi:f — 3.141592653589793","tau:f — 6.283185307179586","eu:f — 2.718281828459045 (Euler)","i — int type","f — float type","s — string type","b — bool type","v — void type","ai — array of int (recursive: aai, aaPoint, ...)","af — array of float","as — array of string","ab — array of bool","ui — future of int (fut/await); aui = array of futures","us — future of string (futs/awaits); aus = array of string futures"]
-lspbname:as:=["abs","min","max","sqrt","pow","floor","ceil","sort","rev","sum","pop","sp","jn","rd","rdi","rdf","eof","ti","tf","ts","len","push","fr","fw","fa","fx","fe","up","lo","tr","has","rep","pre","suf","map","flt","red","idx","args","err","ord","chr","alp","dig","aln","spc","sys","pid","cwd","env","js","jget","jnum","jarr","jkeys","jesc","jobj","hget","hpost","hcode","now","today","date","clock","rnd","rndi","seed","rxm","rxf","rxr","sh","shc","ls","mkd","rm","cp","mv","isd","base","dir","ext","sin","cos","tan","asin","acos","atan","atan2","log","log10","exp","sinh","cosh","tanh","hypot","sgn","clamp","padl","padr","rpt","rvs","cap","ttl","cnt","fsz","fmtm","apth","home","tmpd","exe","slp","hgeth","hposth","hhead","sha256","md5","b64e","b64d","hex","unhex","uuid","thr","ex","spn","join","nproc","rln","tty","out","mhas","mdel","mkeys","mget","lnew","lock","unlock","ltry","chnew","chsend","chrecv","chsendt","chrecvt","chclose","ok","bad","trace","rdb","chnews","chsends","chrecvs","chsendts","chrecvts","hush","tcplisten","tcpaccept","tcpacceptt","tcpconnect","tcpsend","tcprecv","tcpclose","tcpport","tcperr","ulen","uat","ucode","uchr","uslice","uvalid","fut","await","awaitt","futdone","futall","futrace","futs","awaits","awaitts","futsall","futsrace","assert","assertm","hreq","tlslisten","tlsaccept","tlsacceptt","tlsconnect","tlsconnectv","tlssend","tlsrecv","tlsclose","tlsport","tlserr","sqlopen","sqlexec","sqlquery","sqlclose","sqlerr","sorted","sortcmp","jparse","jgeth","jfree","memmark","memreset","memstat","tlsset","tlsget","sha1","memcheck","tcpsendb","tcprecvb","tlssendb","tlsrecvb","zdef","zinf","zdefl","zinfl","tcprecvt","tlsrecvt","h2get","h2post","h2req","h2ver","h2last","tlslistenh2","tlsconnecth2","tlsconnecth2i","tlsalpn","csprng","csprnghex","csprngb64"]
-lspbdoc:as:=["abs(x) — absolute value","min(a,b) — smaller value","max(a,b) — larger value","sqrt(x):f — square root","pow(a,b):f — a raised to b","floor(x):f — round down","ceil(x):f — round up","sort(a) — sort ai/af/as/ab in place (void); sorted(a) returns a copy","rev(a) — reverse array in place, returns a","sum(a) — sum of numeric array","pop(a) — remove and return last element","sp(s,sep):as — split string (sep \"\" = chars... note: empty sep does not split)","jn(a,sep):s — join string array","rd():s — read one stdin line (loads all stdin)","rdi():i — read int from stdin","rdf():f — read float from stdin","eof():b — stdin exhausted?","ti(x):i — to int","tf(x):f — to float","ts(x):s — to string","len(a):i — length (canonical: |a|)","push(a,v) — append (canonical: a<<v)","fr(path):s — read file, \"\"+fe() on error","fw(path,s):b — write file","fa(path,s):b — append to file","fx(path):b — file exists?","fe():s — last I/O error message, \"\" if ok","up(s):s — uppercase","lo(s):s — lowercase","tr(s):s — trim whitespace","has(s,sub):b — contains substring","rep(s,old,new):s — replace all","pre(s,p):b — starts with prefix","suf(s,p):b — ends with suffix","map(a,f) — apply $f to each element","flt(a,f) — keep elements where $f(x) is true","red(a,f,init) — fold/reduce","idx(a,v):i — index of v or -1 (also idx(as,s) substring search in strings via has)","args():as — command-line arguments after --","err(s) — print to stderr","ord(s[,i]):i — byte code at i","chr(n):s — one-char string from code","alp(c):b — is letter/underscore","dig(c):b — is digit","aln(c):b — is alphanumeric","spc(c):b — is whitespace","sys(cmd):i — run shell command, exit code","pid():i — process id","cwd():s — current directory","env(name):s — environment variable","js(s):b — is valid JSON?","jget(json,path):s — value at dotted path a.b.0.c","jnum(json,path):f — numeric value at path","jarr(json,path):as — array elements as strings","jkeys(json[,path]):as — object keys","jesc(s):s — JSON-escape string contents","jobj(keys:as,vals:as):s — build JSON object","hget(url):s — HTTP GET via curl","hpost(url,body):s — HTTP POST via curl","hcode(url):i — HTTP status code","now():i — unix time seconds","today():s — YYYY-MM-DD","date(fmt):s — strftime format","clock():f — monotonic seconds","rnd():f — random [0,1)","rndi(lo,hi):i — random int inclusive","seed(n) — seed RNG (deterministic)","rxm(s,pat):b — POSIX regex match","rxf(s,pat):s — first regex match or \"\"","rxr(s,pat,repl):s — regex replace (& = match)","sh(cmd):s — shell capture stdout","shc(cmd):i — shell exit code","ls(dir):as — sorted directory entries","mkd(path):b — mkdir -p","rm(path):b — remove file/empty dir","cp(src,dst):b — copy file","mv(src,dst):b — move/rename","isd(path):b — is directory?","base(path):s — basename","dir(path):s — dirname","ext(path):s — extension without dot","sin(x):f — sine (radians)","cos(x):f — cosine","tan(x):f — tangent","asin(x):f — arc sine","acos(x):f — arc cosine","atan(x):f — arc tangent","atan2(y,x):f — atan2","log(x):f — natural log","log10(x):f — log base 10","exp(x):f — e^x","sinh(x):f — hyperbolic sine","cosh(x):f — hyperbolic cosine","tanh(x):f — hyperbolic tangent","hypot(a,b):f — sqrt(a*a+b*b)","sgn(x):i — sign -1/0/1","clamp(x,lo,hi) — clamp to range","padl(s,n,c):s — left-pad to width n","padr(s,n,c):s — right-pad to width n","rpt(s,n):s — repeat string","rvs(s):s — reverse string","cap(s):s — capitalize","ttl(s):s — title case","cnt(s,sub):i — count occurrences","fsz(path):i — file size, -1 on error","fmtm(path):i — file mtime, -1 on error","apth(path):s — absolute/canonical path","home():s — home directory","tmpd():s — temp directory","exe():s — argv[0]","slp(ms) — sleep milliseconds","hgeth(url,headers:as):s — GET with headers","hposth(url,body,headers:as):s — POST with headers","hhead(url):s — HEAD response headers","sha256(s):s — hex digest","md5(s):s — hex digest","b64e(s):s — base64 encode","b64d(s):s — base64 decode","hex(s):s — hex encode","unhex(s):s — hex decode","uuid():s — random UUID v4","thr(msg) — throw, catch with ??{ }:{ }","ex():s — caught exception message","spn(f,arg):i — spawn thread running $f(i):i, returns handle","join(h):i — join thread, result","nproc():i — CPU count","rln():s — read one line interactively (fe()==\"eof\" at EOF)","tty():b — stdin is a terminal?","out(s) — print without newline, flushed","mhas(m,k):b — map has key","mdel(m,k):b — delete map key","mkeys(m):as — map keys","mget(m,k,default) — map value or default","lnew():i — new errorcheck mutex lock handle","lock(h) — acquire lock (R106 on misuse)","unlock(h) — release lock","ltry(h):b — try acquire, false if held","chnew(cap):i — new int channel (0=rendezvous)","chsend(ch,v) — send (blocks; R107 if closed)","chrecv(ch):i — receive (blocks)","chsendt(ch,v,ms):b — timed send","chrecvt(ch,ms):ai — timed receive [ok,value]","chclose(ch) — close channel","ok(v) — Result success value","bad(msg) — Result error value (needs expected r<T> type)","trace():s — last error stack trace / current stack","rdb(n):s — read exactly n bytes from stdin (fe()==\"eof\" if short)","chnews(cap):i — new string channel (0=rendezvous)","chsends(ch,s) — send string (blocks; R107 closed, R111 wrong kind)","chrecvs(ch):s — receive string (blocks)","chsendts(ch,s,ms):b — timed string send","chrecvts(ch,ms):as — timed string receive [\"1\",value]/[\"0\",\"\"]","hush(b):b — dry-run mode: suppress !/out/err, side-effect builtins no-op; returns previous","tcplisten(port):i — TCP listen socket fd, -1+tcperr() on error (port 0 = ephemeral)","tcpaccept(srv):i — accept one client (blocks), fd or -1","tcpacceptt(srv,ms):i — accept with timeout, -1 + tcperr()==\"timeout\"","tcpconnect(host,port):i — connect to host:port, fd or -1+tcperr()","tcpsend(fd,data):i — send all bytes, count or -1","tcprecv(fd,max):s — receive up to max bytes, \"\" on close/error","tcpclose(fd):b — close socket","tcpport(fd):i — bound local port (after tcplisten(0))","tcperr():s — last socket error, \"\" when ok","ulen(s):i — UTF-8 codepoint count (not bytes)","uat(s,i):s — codepoint string at index i (negative from end), \"\" out of range","ucode(s,i):i — codepoint value at index i, -1 out of range","uchr(cp):s — one-codepoint UTF-8 string, \"\" if invalid","uslice(s,lo,hi):s — codepoint slice [lo,hi), clamped","uvalid(s):b — strict UTF-8 validity","fut(f,arg):ui — start $f(i):i on a thread, future handle","await(f):i — join future, result (consumes it)","awaitt(f,ms):ai — timed await [1,value]/[0,0]","futdone(f):b — future finished? (peek, does not consume)","futall(fs:aui):ai — await all futures in order","futrace(fs:aui):i — await first future to finish","futs(f,arg):us — start $f(s):s on a thread, string future handle","awaits(f):s — join string future, result (consumes it)","awaitts(f,ms):as — timed await [\"1\",value]/[\"0\",\"\"]","futsall(fs:aus):as — await all string futures in order","futsrace(fs:aus):s — await first string future to finish","assert(cond):b — R112 error if false (catchable, test framework)","assertm(cond,msg):b — assert with message","hreq(method,url,body,headers:as):s — generic HTTP request via curl","tlslisten(port,cert,key):i — TLS server handle (PEM files), -1+tlserr()","tlsaccept(srv):i — accept TLS client (blocks), handle or -1","tlsacceptt(srv,ms):i — accept TLS client with timeout","tlsconnect(host,port):i — TLS connect (no cert verify), handle or -1","tlsconnectv(host,port):i — TLS connect with CA+hostname verify","tlssend(h,data):i — send over TLS, bytes or -1","tlsrecv(h,max):s — receive over TLS, \"\" on close/error","tlsclose(h):b — close TLS handle","tlsport(h):i — bound local port of TLS server","tlserr():s — last TLS error, \"\" when ok","sqlopen(path):i — open SQLite db (\":memory:\" ok), -1+sqlerr()","sqlexec(db,sql):b — execute SQL statement(s)","sqlquery(db,sql):as — rows, columns tab-joined","sqlclose(db):b — close SQLite db","sqlerr():s — last SQLite error, \"\" when ok","sorted(a):ai/af/as/ab — sorted copy, original unchanged","sortcmp(a,cmp) — in-place sort with $cmp(x,y):i, returns a","jparse(json):i — parse+validate once, handle or -1+fe()","jgeth(h,path):s — lookup in parsed JSON handle","jfree(h):b — release JSON handle","memmark():i — arena mark handle for scoped reset, -1 if table full","memreset(mark):i — free arena chunks after mark, freed bytes or -1 (no live pointers from after mark!)","memstat():s — arena stats JSON (allocs/live_bytes/chunks/peak_chunks/resets/freed_bytes)","tlsset(key,value):b — thread-local string slot (32 keys/thread)","tlsget(key):s — thread-local string slot, \"\" if unset","sha1(s):s — hex digest (websocket accept)","memcheck():s — arena debug JSON (KSHANA_MEM_DEBUG=1 canary+poison)","tcpsendb(fd,bytes:ai):i — send raw bytes 0-255 (NUL-safe)","tcprecvb(fd,max):ai — receive raw bytes 0-255, [] on close","tlssendb(h,bytes:ai):i — send raw bytes 0-255 over TLS (NUL-safe, wss)","tlsrecvb(h,max):ai — receive raw bytes 0-255 over TLS, [] on close","zdef(bytes:ai):ai — raw DEFLATE compress (zlib), [] + fe() on error","zinf(bytes:ai):ai — raw DEFLATE decompress (zlib), [] + fe() on error","zdefl(bytes:ai,sync:b):ai — DEFLATE; sync=true = Z_SYNC_FLUSH (websocket)","zinfl(bytes:ai,partial:b):ai — inflate; partial=true accepts sync-flushed stream","tcprecvt(fd,max,ms):s — receive with timeout, \"\" + tcperr()=\"timeout\"","tlsrecvt(handle,max,ms):s — TLS receive with timeout, \"\" + tlserr()=\"timeout\"","h2get(url):s — HTTP/2 GET via curl --http2; body only if HTTP/2 negotiated, else \"\" + fe() (h2last() tells actual version)","h2post(url,body):s — HTTP/2 JSON POST, strict like h2get","h2req(method,url,body,headers:as):s — generic HTTP/2 request, strict like h2get","h2ver(url):s — probe negotiated HTTP version \"2\"/\"1.1\"/\"1.0\", \"\" + fe() on failure","h2last():s — version of last h2* request on this thread, \"\" if none/failed","tlslistenh2(port,cert,key):i — TLS server with ALPN (h2 preferred, http/1.1 fallback), -1+tlserr()","tlsconnecth2(host,port):i — TLS connect offering ALPN h2/http1.1, CA+hostname verify","tlsconnecth2i(host,port):i — ALPN TLS connect WITHOUT cert verify (explicit insecure, self-signed dev only)","tlsalpn(h):s — negotiated ALPN protocol \"h2\"/\"http/1.1\", \"\" if none","csprng(n):ai — n OS secure random bytes 0-255 (getrandom/getentropy//dev/urandom/BCryptGenRandom/WASI random_get), [] + fe() on failure, never weak fallback; n 1..1048576; hush suppresses","csprnghex(n):s — n secure random bytes as 2n lowercase hex chars, \"\" + fe() on failure (see csprng)","csprngb64(n):s — n secure random bytes as standard base64 with padding, \"\" + fe() on failure (see csprng)"]
+lspbname:as:=["abs","min","max","sqrt","pow","floor","ceil","sort","rev","sum","pop","sp","jn","rd","rdi","rdf","eof","ti","tf","ts","len","push","fr","fw","fa","fx","fe","up","lo","tr","has","rep","pre","suf","map","flt","red","idx","args","err","ord","chr","alp","dig","aln","spc","sys","pid","cwd","env","js","jget","jnum","jarr","jkeys","jesc","jobj","hget","hpost","hcode","now","today","date","clock","rnd","rndi","seed","rxm","rxf","rxr","sh","shc","ls","mkd","rm","cp","mv","isd","base","dir","ext","sin","cos","tan","asin","acos","atan","atan2","log","log10","exp","sinh","cosh","tanh","hypot","sgn","clamp","padl","padr","rpt","rvs","cap","ttl","cnt","fsz","fmtm","apth","home","tmpd","exe","slp","hgeth","hposth","hhead","sha256","md5","b64e","b64d","hex","unhex","uuid","thr","ex","spn","join","nproc","rln","tty","out","mhas","mdel","mkeys","mget","lnew","lock","unlock","ltry","chnew","chsend","chrecv","chsendt","chrecvt","chclose","ok","bad","trace","rdb","chnews","chsends","chrecvs","chsendts","chrecvts","hush","tcplisten","tcpaccept","tcpacceptt","tcpconnect","tcpsend","tcprecv","tcpclose","tcpport","tcperr","ulen","uat","ucode","uchr","uslice","uvalid","fut","await","awaitt","futdone","futall","futrace","futs","awaits","awaitts","futsall","futsrace","assert","assertm","hreq","tlslisten","tlsaccept","tlsacceptt","tlsconnect","tlsconnectv","tlssend","tlsrecv","tlsclose","tlsport","tlserr","sqlopen","sqlexec","sqlquery","sqlclose","sqlerr","sorted","sortcmp","jparse","jgeth","jfree","memmark","memreset","memstat","tlsset","tlsget","sha1","memcheck","tcpsendb","tcprecvb","tlssendb","tlsrecvb","zdef","zinf","zdefl","zinfl","tcprecvt","tlsrecvt","h2get","h2post","h2req","h2ver","h2last","tlslistenh2","tlsconnecth2","tlsconnecth2i","tlsalpn","csprng","csprnghex","csprngb64","udpconnect","udpbind","udpsendb","udpsendto","udprecvb","udpclose","udperr","tcprecvbt","tlsstart","tlsstarti","tlsrecvbt"]
+lspbdoc:as:=["abs(x) — absolute value","min(a,b) — smaller value","max(a,b) — larger value","sqrt(x):f — square root","pow(a,b):f — a raised to b","floor(x):f — round down","ceil(x):f — round up","sort(a) — sort ai/af/as/ab in place (void); sorted(a) returns a copy","rev(a) — reverse array in place, returns a","sum(a) — sum of numeric array","pop(a) — remove and return last element","sp(s,sep):as — split string (sep \"\" = chars... note: empty sep does not split)","jn(a,sep):s — join string array","rd():s — read one stdin line (loads all stdin)","rdi():i — read int from stdin","rdf():f — read float from stdin","eof():b — stdin exhausted?","ti(x):i — to int","tf(x):f — to float","ts(x):s — to string","len(a):i — length (canonical: |a|)","push(a,v) — append (canonical: a<<v)","fr(path):s — read file, \"\"+fe() on error","fw(path,s):b — write file","fa(path,s):b — append to file","fx(path):b — file exists?","fe():s — last I/O error message, \"\" if ok","up(s):s — uppercase","lo(s):s — lowercase","tr(s):s — trim whitespace","has(s,sub):b — contains substring","rep(s,old,new):s — replace all","pre(s,p):b — starts with prefix","suf(s,p):b — ends with suffix","map(a,f) — apply $f to each element","flt(a,f) — keep elements where $f(x) is true","red(a,f,init) — fold/reduce","idx(a,v):i — index of v or -1 (also idx(as,s) substring search in strings via has)","args():as — command-line arguments after --","err(s) — print to stderr","ord(s[,i]):i — byte code at i","chr(n):s — one-char string from code","alp(c):b — is letter/underscore","dig(c):b — is digit","aln(c):b — is alphanumeric","spc(c):b — is whitespace","sys(cmd):i — run shell command, exit code","pid():i — process id","cwd():s — current directory","env(name):s — environment variable","js(s):b — is valid JSON?","jget(json,path):s — value at dotted path a.b.0.c","jnum(json,path):f — numeric value at path","jarr(json,path):as — array elements as strings","jkeys(json[,path]):as — object keys","jesc(s):s — JSON-escape string contents","jobj(keys:as,vals:as):s — build JSON object","hget(url):s — HTTP GET via curl","hpost(url,body):s — HTTP POST via curl","hcode(url):i — HTTP status code","now():i — unix time seconds","today():s — YYYY-MM-DD","date(fmt):s — strftime format","clock():f — monotonic seconds","rnd():f — random [0,1)","rndi(lo,hi):i — random int inclusive","seed(n) — seed RNG (deterministic)","rxm(s,pat):b — POSIX regex match","rxf(s,pat):s — first regex match or \"\"","rxr(s,pat,repl):s — regex replace (& = match)","sh(cmd):s — shell capture stdout","shc(cmd):i — shell exit code","ls(dir):as — sorted directory entries","mkd(path):b — mkdir -p","rm(path):b — remove file/empty dir","cp(src,dst):b — copy file","mv(src,dst):b — move/rename","isd(path):b — is directory?","base(path):s — basename","dir(path):s — dirname","ext(path):s — extension without dot","sin(x):f — sine (radians)","cos(x):f — cosine","tan(x):f — tangent","asin(x):f — arc sine","acos(x):f — arc cosine","atan(x):f — arc tangent","atan2(y,x):f — atan2","log(x):f — natural log","log10(x):f — log base 10","exp(x):f — e^x","sinh(x):f — hyperbolic sine","cosh(x):f — hyperbolic cosine","tanh(x):f — hyperbolic tangent","hypot(a,b):f — sqrt(a*a+b*b)","sgn(x):i — sign -1/0/1","clamp(x,lo,hi) — clamp to range","padl(s,n,c):s — left-pad to width n","padr(s,n,c):s — right-pad to width n","rpt(s,n):s — repeat string","rvs(s):s — reverse string","cap(s):s — capitalize","ttl(s):s — title case","cnt(s,sub):i — count occurrences","fsz(path):i — file size, -1 on error","fmtm(path):i — file mtime, -1 on error","apth(path):s — absolute/canonical path","home():s — home directory","tmpd():s — temp directory","exe():s — argv[0]","slp(ms) — sleep milliseconds","hgeth(url,headers:as):s — GET with headers","hposth(url,body,headers:as):s — POST with headers","hhead(url):s — HEAD response headers","sha256(s):s — hex digest","md5(s):s — hex digest","b64e(s):s — base64 encode","b64d(s):s — base64 decode","hex(s):s — hex encode","unhex(s):s — hex decode","uuid():s — random UUID v4","thr(msg) — throw, catch with ??{ }:{ }","ex():s — caught exception message","spn(f,arg):i — spawn thread running $f(i):i, returns handle","join(h):i — join thread, result","nproc():i — CPU count","rln():s — read one line interactively (fe()==\"eof\" at EOF)","tty():b — stdin is a terminal?","out(s) — print without newline, flushed","mhas(m,k):b — map has key","mdel(m,k):b — delete map key","mkeys(m):as — map keys","mget(m,k,default) — map value or default","lnew():i — new errorcheck mutex lock handle","lock(h) — acquire lock (R106 on misuse)","unlock(h) — release lock","ltry(h):b — try acquire, false if held","chnew(cap):i — new int channel (0=rendezvous)","chsend(ch,v) — send (blocks; R107 if closed)","chrecv(ch):i — receive (blocks)","chsendt(ch,v,ms):b — timed send","chrecvt(ch,ms):ai — timed receive [ok,value]","chclose(ch) — close channel","ok(v) — Result success value","bad(msg) — Result error value (needs expected r<T> type)","trace():s — last error stack trace / current stack","rdb(n):s — read exactly n bytes from stdin (fe()==\"eof\" if short)","chnews(cap):i — new string channel (0=rendezvous)","chsends(ch,s) — send string (blocks; R107 closed, R111 wrong kind)","chrecvs(ch):s — receive string (blocks)","chsendts(ch,s,ms):b — timed string send","chrecvts(ch,ms):as — timed string receive [\"1\",value]/[\"0\",\"\"]","hush(b):b — dry-run mode: suppress !/out/err, side-effect builtins no-op; returns previous","tcplisten(port):i — TCP listen socket fd, -1+tcperr() on error (port 0 = ephemeral)","tcpaccept(srv):i — accept one client (blocks), fd or -1","tcpacceptt(srv,ms):i — accept with timeout, -1 + tcperr()==\"timeout\"","tcpconnect(host,port):i — connect to host:port, fd or -1+tcperr()","tcpsend(fd,data):i — send all bytes, count or -1","tcprecv(fd,max):s — receive up to max bytes, \"\" on close/error","tcpclose(fd):b — close socket","tcpport(fd):i — bound local port (after tcplisten(0))","tcperr():s — last socket error, \"\" when ok","ulen(s):i — UTF-8 codepoint count (not bytes)","uat(s,i):s — codepoint string at index i (negative from end), \"\" out of range","ucode(s,i):i — codepoint value at index i, -1 out of range","uchr(cp):s — one-codepoint UTF-8 string, \"\" if invalid","uslice(s,lo,hi):s — codepoint slice [lo,hi), clamped","uvalid(s):b — strict UTF-8 validity","fut(f,arg):ui — start $f(i):i on a thread, future handle","await(f):i — join future, result (consumes it)","awaitt(f,ms):ai — timed await [1,value]/[0,0]","futdone(f):b — future finished? (peek, does not consume)","futall(fs:aui):ai — await all futures in order","futrace(fs:aui):i — await first future to finish","futs(f,arg):us — start $f(s):s on a thread, string future handle","awaits(f):s — join string future, result (consumes it)","awaitts(f,ms):as — timed await [\"1\",value]/[\"0\",\"\"]","futsall(fs:aus):as — await all string futures in order","futsrace(fs:aus):s — await first string future to finish","assert(cond):b — R112 error if false (catchable, test framework)","assertm(cond,msg):b — assert with message","hreq(method,url,body,headers:as):s — generic HTTP request via curl","tlslisten(port,cert,key):i — TLS server handle (PEM files), -1+tlserr()","tlsaccept(srv):i — accept TLS client (blocks), handle or -1","tlsacceptt(srv,ms):i — accept TLS client with timeout","tlsconnect(host,port):i — TLS connect (no cert verify), handle or -1","tlsconnectv(host,port):i — TLS connect with CA+hostname verify","tlssend(h,data):i — send over TLS, bytes or -1","tlsrecv(h,max):s — receive over TLS, \"\" on close/error","tlsclose(h):b — close TLS handle","tlsport(h):i — bound local port of TLS server","tlserr():s — last TLS error, \"\" when ok","sqlopen(path):i — open SQLite db (\":memory:\" ok), -1+sqlerr()","sqlexec(db,sql):b — execute SQL statement(s)","sqlquery(db,sql):as — rows, columns tab-joined","sqlclose(db):b — close SQLite db","sqlerr():s — last SQLite error, \"\" when ok","sorted(a):ai/af/as/ab — sorted copy, original unchanged","sortcmp(a,cmp) — in-place sort with $cmp(x,y):i, returns a","jparse(json):i — parse+validate once, handle or -1+fe()","jgeth(h,path):s — lookup in parsed JSON handle","jfree(h):b — release JSON handle","memmark():i — arena mark handle for scoped reset, -1 if table full","memreset(mark):i — free arena chunks after mark, freed bytes or -1 (no live pointers from after mark!)","memstat():s — arena stats JSON (allocs/live_bytes/chunks/peak_chunks/resets/freed_bytes)","tlsset(key,value):b — thread-local string slot (32 keys/thread)","tlsget(key):s — thread-local string slot, \"\" if unset","sha1(s):s — hex digest (websocket accept)","memcheck():s — arena debug JSON (KSHANA_MEM_DEBUG=1 canary+poison)","tcpsendb(fd,bytes:ai):i — send raw bytes 0-255 (NUL-safe)","tcprecvb(fd,max):ai — receive raw bytes 0-255, [] on close","tlssendb(h,bytes:ai):i — send raw bytes 0-255 over TLS (NUL-safe, wss)","tlsrecvb(h,max):ai — receive raw bytes 0-255 over TLS, [] on close","zdef(bytes:ai):ai — raw DEFLATE compress (zlib), [] + fe() on error","zinf(bytes:ai):ai — raw DEFLATE decompress (zlib), [] + fe() on error","zdefl(bytes:ai,sync:b):ai — DEFLATE; sync=true = Z_SYNC_FLUSH (websocket)","zinfl(bytes:ai,partial:b):ai — inflate; partial=true accepts sync-flushed stream","tcprecvt(fd,max,ms):s — receive with timeout, \"\" + tcperr()=\"timeout\"","tlsrecvt(handle,max,ms):s — TLS receive with timeout, \"\" + tlserr()=\"timeout\"","h2get(url):s — HTTP/2 GET via curl --http2; body only if HTTP/2 negotiated, else \"\" + fe() (h2last() tells actual version)","h2post(url,body):s — HTTP/2 JSON POST, strict like h2get","h2req(method,url,body,headers:as):s — generic HTTP/2 request, strict like h2get","h2ver(url):s — probe negotiated HTTP version \"2\"/\"1.1\"/\"1.0\", \"\" + fe() on failure","h2last():s — version of last h2* request on this thread, \"\" if none/failed","tlslistenh2(port,cert,key):i — TLS server with ALPN (h2 preferred, http/1.1 fallback), -1+tlserr()","tlsconnecth2(host,port):i — TLS connect offering ALPN h2/http1.1, CA+hostname verify","tlsconnecth2i(host,port):i — ALPN TLS connect WITHOUT cert verify (explicit insecure, self-signed dev only)","tlsalpn(h):s — negotiated ALPN protocol \"h2\"/\"http/1.1\", \"\" if none","csprng(n):ai — n OS secure random bytes 0-255 (getrandom/getentropy//dev/urandom/BCryptGenRandom/WASI random_get), [] + fe() on failure, never weak fallback; n 1..1048576; hush suppresses","csprnghex(n):s — n secure random bytes as 2n lowercase hex chars, \"\" + fe() on failure (see csprng)","csprngb64(n):s — n secure random bytes as standard base64 with padding, \"\" + fe() on failure (see csprng)","udpconnect(host,port):i — connected UDP socket fd, -1+udperr() on error","udpbind(port):i — bound UDP server socket fd (port 0 = ephemeral, tcpport reads it), -1+udperr()","udpsendb(fd,bytes:ai):i — send one datagram on a connected UDP socket, count or -1","udpsendto(fd,host,port,bytes:ai):i — send one datagram to host:port, count or -1","udprecvb(fd,max,ms):ai — receive one datagram, [] + udperr()=\"timeout\" on timeout (ms<0 blocks)","udpclose(fd):b — close UDP socket","udperr():s — last socket error (shared with tcperr), \"\" when ok","tcprecvbt(fd,max,ms):ai — receive raw bytes with timeout, [] + tcperr()=\"timeout\"","tlsstart(fd,host):i — STARTTLS upgrade of a connected TCP fd, CA+hostname verify, TLS handle or -1 (fd closed on failure)","tlsstarti(fd,host):i — STARTTLS upgrade WITHOUT cert verify (explicit insecure, self-signed dev only)","tlsrecvbt(handle,max,ms):ai — TLS receive raw bytes with timeout, [] + tlserr()=\"timeout\""]
 lspsnip:as:=["$fn","?if","?else","@for","@each","~while","!print","^ret","%struct","%%iface","?=match","??try","&import","arr","maplit","result","method"]
 lspsnipins:as:=["$${1:name}(${2:args}){\n\t$0\n}","?${1:cond}{\n\t$0\n}","?${1:cond}{$2}:{$0}","@${1:i}:${2:1}..${3:10}{\n\t$0\n}","@${1:x}:${2:arr}{\n\t!$1$0\n}","~${1:cond}{\n\t$0\n}","!$0","^$0","%${1:Name}{\n\t${2:field}:${3:i}\n}","%%${1:Name}{\n\t${2:method}():${3:i}\n}","?=${1:x}{\n\t${2:1}{!$3}:{$0}\n}","??{\n\t$1\n}:{!ex()$0}","&\"${1:mod}.ksh\"","${1:a}:${2:ai}:=[$0]","${1:m}:${2:mi}:={\"${3:k}\":$0}","${1:r}:${2:ri}:=ok($0)","$${1:Type}.${2:method}():${3:i}{\n\t^self.$0\n}"]
 $lsp_send(body:s){
@@ -2676,6 +2826,8 @@ cacheok:=false;cacheprobe:=cache
 cacheprobe:=dirname(cacheprobe)
 }
 }
+rtcount:=0
+?isd(cache){@n:ls(cache){?pre(n,"rt-")&&suf(n,".o")&&fsz(cache+"/"+n)>0{rtcount+=1}}}
 sdir:=stdlibdir();scount:=0
 ?sdir!=""{@n:ls(sdir){?suf(n,".ksh"){scount+=1}}}
 pcount:=0
@@ -2688,10 +2840,11 @@ warns:as:=[]
 ?jsonout{
 ccoktxt:="false";?ccpath!=""{ccoktxt:="true"}
 cacheoktxt:="false";?cacheok{cacheoktxt:="true"}
+rtwarmtxt:="false";?rtcount>0{rtwarmtxt:="true"}
 oktxt:="false";?okv{oktxt:="true"}
 wparts:as:=[]
 @w:warns{wparts<<"\""+jesc(w)+"\""}
-!"{\"ok\":"+oktxt+",\"version\":\""+VERSION+"\",\"exe\":\""+jesc(exepath())+"\",\"platform\":\""+jesc(platformtag())+"\",\"cc\":{\"name\":\""+jesc(cc)+"\",\"path\":\""+jesc(ccpath)+"\",\"version\":\""+jesc(ccver)+"\",\"ok\":"+ccoktxt+"},\"curl\":\""+jesc(curlpath)+"\",\"git\":\""+jesc(gitpath)+"\",\"cache_dir\":\""+jesc(cache)+"\",\"cache_ok\":"+cacheoktxt+",\"packages_dir\":\""+jesc(pkgdir())+"\",\"packages\":"+ts(pcount)+",\"stdlib_dir\":\""+jesc(sdir)+"\",\"stdlib_modules\":"+ts(scount)+",\"home\":\""+jesc(home())+"\",\"tmp_dir\":\""+jesc(tmpdir())+"\",\"warnings\":["+jn(wparts,",")+"]}"
+!"{\"ok\":"+oktxt+",\"version\":\""+VERSION+"\",\"exe\":\""+jesc(exepath())+"\",\"platform\":\""+jesc(platformtag())+"\",\"cc\":{\"name\":\""+jesc(cc)+"\",\"path\":\""+jesc(ccpath)+"\",\"version\":\""+jesc(ccver)+"\",\"ok\":"+ccoktxt+"},\"curl\":\""+jesc(curlpath)+"\",\"git\":\""+jesc(gitpath)+"\",\"cache_dir\":\""+jesc(cache)+"\",\"cache_ok\":"+cacheoktxt+",\"runtime_cache_warm\":"+rtwarmtxt+",\"runtime_cache_objects\":"+ts(rtcount)+",\"packages_dir\":\""+jesc(pkgdir())+"\",\"packages\":"+ts(pcount)+",\"stdlib_dir\":\""+jesc(sdir)+"\",\"stdlib_modules\":"+ts(scount)+",\"home\":\""+jesc(home())+"\",\"tmp_dir\":\""+jesc(tmpdir())+"\",\"warnings\":["+jn(wparts,",")+"]}"
 ?okv{^0}
 ^1
 }
@@ -2701,6 +2854,7 @@ wparts:as:=[]
 ?curlpath!=""{!"  ok   curl: "+curlpath}:{!"  warn curl: not found (hget/hpost/h2* need it)"}
 ?gitpath!=""{!"  ok   git:  "+gitpath}:{!"  warn git:  not found (package install/publish need it)"}
 ?cacheok{!"  ok   cache: "+cache}:{!"  FAIL cache: "+cache+" is not writable (set KSHANA_CACHE_DIR to a writable dir)"}
+?rtcount>0{!"  runtime cache: warm ("+ts(rtcount)+" object(s); first build warms it in the background, v8.54)"}:{!"  runtime cache: cold (0 object(s); first build warms it in the background, v8.54)"}
 !"  packages: "+pkgdir()+" ("+ts(pcount)+" installed)"
 ?sdir!=""{!"  ok   stdlib: "+sdir+" ("+ts(scount)+" modules)"}:{!"  warn stdlib: not found in search path (reinstall: ./install.sh --prefix ~/.local, or set KSHANA_STDLIB)"}
 @w:warns{err("  warn: "+w)}
@@ -2857,10 +3011,11 @@ emiterror(aerrmsg,aerrline,aerrcol,"",aerrhint)
 depwarn(src)
 ?strict&&(cmd=="build"||cmd=="run"||cmd=="check")&&|warncode|>0{
 ?jsonerr{
-err("{\"ok\":false,\"warnings\":"+warnjson()+"}")
+err("{\"ok\":false,\"error\":"+warnerrjson1(0)+",\"errors\":"+warnerrjson()+",\"warnings\":"+warnjson()+"}")
 }:{
 @w:0..|warncode|-1{
 err(file+":"+ts(warnline[w])+":"+ts(warncol[w])+": warning["+warncode[w]+"]: "+warnmsg[w])
+?warnhint[w]!=""{err("  hint: "+warnhint[w])}
 }
 }
 ^1
@@ -2871,6 +3026,7 @@ err(file+":"+ts(warnline[w])+":"+ts(warncol[w])+": warning["+warncode[w]+"]: "+w
 }:{
 @w:0..|warncode|-1{
 err(file+":"+ts(warnline[w])+":"+ts(warncol[w])+": warning["+warncode[w]+"]: "+warnmsg[w])
+?warnhint[w]!=""{err("  hint: "+warnhint[w])}
 }
 !file+": OK"
 }
@@ -3003,12 +3159,16 @@ sys("chmod +x "+shquote(outv)+" 2>/dev/null")
 ?keepc&&cmd=="build"{fw(stripksh(outv)+".c",ccode)}
 parts:=sp(ccode,"/* kshana:runtime-end */\n")
 done:b:=false
+rtobj:s:="";rt:s:="";usercode:s:=""
 ?cacheon&&|parts|>=2{
 rt:=parts[0]
 usercode:=jn(parts[1:],"/* kshana:runtime-end */\n")
 rtobj:=cachedir()+"/rt-"+hashkey(rt+"|"+cc+"|"+ccfp+"|"+flagkey+"|"+platformtag())+".o"
+}
+rtwarm:b:=rtobj!=""&&fx(rtobj)&&fsz(rtobj)>0
+?rtobj!=""&&(rtwarm||env("KSHANA_WARM_SYNC")!=""){
 rc:=0
-?!fx(rtobj)||fsz(rtobj)==0{
+?!rtwarm{
 fw(tmpbase+"-rt.c",runtimec(rt))
 rc:=sys(cc+flags+"-c "+shquote(tmpbase+"-rt.c")+" -o "+shquote(cachedir()+"/rt-tmp-"+ts(pid())+".o")+" 2>"+shquote(gccerr))
 ?rc==0{mv(cachedir()+"/rt-tmp-"+ts(pid())+".o",rtobj)}
@@ -3033,6 +3193,7 @@ emiterror("C compiler ("+cc+") fail hua:\n"+tr(fr(gccerr)),0,0,"","")
 cleanuptemps(tmpbase,bin)
 ^1
 }
+?rtobj!=""{warmbg(cc,flags,rt,rtobj)}
 }
 ?cacheon{
 tmpbin:=cachedir()+"/bin-tmp-"+ts(pid())

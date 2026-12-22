@@ -1,0 +1,5 @@
+23
+publish a/b hi 1 true 7 11
+suback 128
+ask node2 7002
+v8.64.0 7

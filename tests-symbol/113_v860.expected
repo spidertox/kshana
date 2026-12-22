@@ -1,0 +1,3 @@
+"plain" ["IMAP4REV1", "STARTTLS"] [3, 7]
+true false a@b.c
+v8.60.0 7

@@ -8,7 +8,7 @@ overflow-x:auto} pre code{background:none;color:inherit;padding:0}
 table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
 nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
 h1,h2,h3{color:#16213e}
-</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Security model &amp; v6.4.0 audit</h1>
+</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="agent-quickstart.html">Agent-Quickstart</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Security model &amp; v6.4.0 audit</h1>
 <p>KSHANA is designed for AI coding agents, so the trust boundary matters:</p>
 <p>a <code>.ksh</code> program is <strong>code</strong>, not data. Running an untrusted program is</p>
 <p>running untrusted code — <code>sh()</code>/<code>sys()</code> (shell), <code>fr()</code>/<code>fw()</code> (files)</p>
@@ -90,7 +90,7 @@ h1,h2,h3{color:#16213e}
 <p>  cc name/version fingerprint + flags + mode tags + OS/arch +</p>
 <p>  version, so a hostile local user cannot pre-plant a binary in a</p>
 <p>  shared temp dir and a compiler upgrade cannot serve stale</p>
-<p>  binaries. <code>KSHANA_CACHE_DIR</code> overrides; <code>--no-cache</code> disables.</p>
+<p>  binaries. <code>KSHANA_CACHE_DIR</code> overrides; <code>--no-cache</code> disables. Since v8.55 import errors list nearby .ksh filenames from the importing file&#x27;s own directory (local diagnostic only, no file contents). Since v8.54 the runtime object is warmed by a detached background process writing only inside that same per-user cache dir (lock dir + atomic rename, no new trust surface; <code>KSHANA_NO_WARM=1</code> disables it).</p>
 <h2>v7.2 re-audit (router / ORM / TLS / SQLite / XML / YAML)</h2>
 <p>New-surface audit with injection tests (`tests-symbol/</p>
 <p>run_v72_tests.py`, both compilers):</p>

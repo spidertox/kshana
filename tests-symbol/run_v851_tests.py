@@ -2,7 +2,7 @@
 """v8.51 tests: string/stdlib performance round 2.
 
 Fixes under test (all measured before/after on the dev machine,
-see docs/releases/v8.53.0.md):
+see docs/releases/v8.51.0.md):
 1. Returned string accumulators (`out+=...; ^out`) use the
    capacity-doubling builder, sealed on return so a caller can
    never mutate the result through an alias. Was quadratic
@@ -260,8 +260,8 @@ t0:=clock();xw:=kxstringify(x);t1:=clock()
         inp = f"Content-Length: {len(msg)}\r\n\r\n{msg}"
         r = subprocess.run(cmd + ["lsp"], input=inp,
                            capture_output=True, text=True, timeout=60)
-        check(f"{label} lsp initialize v8.53.0",
-              '"version":"8.53.0"' in r.stdout.replace(" ", ""),
+        check(f"{label} lsp initialize v8.64.0",
+              '"version":"8.64.0"' in r.stdout.replace(" ", ""),
               f"out={r.stdout[:200]!r}")
     print(f"\n{passed} passed, {failed} failed")
     return 1 if failed else 0

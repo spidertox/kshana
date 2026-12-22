@@ -1,8 +1,8 @@
-# KSHANA CI -- saari suites + bootstrap fixpoint + ASan/UBSan + fuzz smoke.
+# KSHANA CI -- all suites + bootstrap fixpoint + ASan/UBSan + fuzz smoke.
 #
-# NOTE: ye file ci/ mein hai kyunki automation ko .github/workflows/
-# mein write permission nahi hai (403). Enable karne ke liye is file ko
-# .github/workflows/ci.yml par move karo -- guide: ci/README.md
+# NOTE: this file lives in ci/ because automation cannot write under
+# .github/workflows/ (403). To enable it, move it once to
+# .github/workflows/ci.yml -- guide: ci/README.md
 name: CI
 
 on:
@@ -136,7 +136,7 @@ jobs:
         run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v838_tests.py
       - name: v8.39 suite (LSP URI canonicalization)
         run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v839_tests.py
-      - name: v8.40 suite (ORM exact round-trip: kqrunm + keyword identifiers)
+      - name: "v8.40 suite (ORM exact round-trip: kqrunm + keyword identifiers)"
         run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v840_tests.py
       - name: v8.41 suite (kmsgpack MessagePack stdlib)
         run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v841_tests.py
@@ -162,8 +162,30 @@ jobs:
         run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v851_tests.py
       - name: v8.52 suite (package/router security round 2)
         run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v852_tests.py
-      - name: v8.53 suite (first-run experience: doctor/help/stdlib path)
+      - name: "v8.53 suite (first-run experience: doctor/help/stdlib path)"
         run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v853_tests.py
+      - name: "v8.54 suite (cold-start: single-TU cold + bg runtime warm)"
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v854_tests.py
+      - name: "v8.55 suite (agent error ergonomics: error-snapshot oracle)"
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v855_tests.py
+      - name: "v8.56 suite (release readiness: workflow audit simulation)"
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v856_tests.py
+      - name: "v8.57 suite (UDP builtins + kdns DNS client: fake-server oracle)"
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v857_tests.py
+      - name: v8.58 EDNS0 + TCP fallback DNS tests
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v858_tests.py
+      - name: v8.59 SMTP client + STARTTLS tests
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v859_tests.py
+      - name: v8.60 IMAP client tests
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v860_tests.py
+      - name: v8.61 POP3 client tests
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v861_tests.py
+      - name: v8.62 FTP client tests
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v862_tests.py
+      - name: v8.63 tlsrecvbt + Redis client tests
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v863_tests.py
+      - name: v8.64 MQTT + Redis pub/sub/cluster tests
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v864_tests.py
       - name: Benchmark regression gate (thresholds in bench/baseline.json)
         run: python3 bench/regression.py --runs 3
       - name: Self-hosted compiler suites + emit-c parity

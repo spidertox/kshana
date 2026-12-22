@@ -583,12 +583,12 @@ n:=mk("BinOp","**","","",op.line,op.col);addkid(n,l);addkid(n,r);^n
 }
 ^l
 }
-$parseargs(close:s,parent:i){
+$parseargs(close:s,parent:i,what:s){
 ?pkind()!=close{
 addkid(parent,parseexpr())
 ~pmatch(","){?pkind()==close{!!};addkid(parent,parseexpr())}
 }
-pexpect(close,"")
+pexpect(close,what)
 }
 $postfix(e:i):i{
 chain:=0
@@ -599,7 +599,7 @@ padv();f:=padv()
 ?pkind()=="("{
 padv()
 cnode:=mk("Call","."+f.val,"","",f.line,f.col);addkid(cnode,e)
-parseargs(")",cnode);e:=cnode
+parseargs(")",cnode,"method arguments ke baad ')'");e:=cnode
 }:{
 fnode:=mk("Field",f.val,"","",f.line,f.col);addkid(fnode,e);e:=fnode
 }
@@ -633,7 +633,7 @@ padv();v:="false";?t.kind=="SACH"{v:="true"}
 }
 ?t.kind=="("{padv();e:=parseexpr();pexpect(")","')'");^postfix(e)}
 ?t.kind=="["{
-padv();n:=mk("ArrayLit","","","",t.line,t.col);parseargs("]",n);^postfix(n)
+padv();n:=mk("ArrayLit","","","",t.line,t.col);parseargs("]",n,"array literal ke baad ']'");^postfix(n)
 }
 ?t.kind=="|"{
 padv();e:=parseexpr();pexpect("|","length ke ant mein '|' (|a|)")
@@ -655,10 +655,10 @@ pexpect("}","map literal ke baad '}'");^postfix(n)
 ?t.kind=="NAME"{
 padv()
 ?(|t.val|>0)&&(ord(t.val,0)>=65)&&(ord(t.val,0)<=90)&&(pkind()=="{"){
-padv();n:=mk("StructLit",t.val,"","",t.line,t.col);parseargs("}",n);^postfix(n)
+padv();n:=mk("StructLit",t.val,"","",t.line,t.col);parseargs("}",n,"struct construction ke baad '}'");^postfix(n)
 }
 ?pmatch("("){
-n:=mk("Call",t.val,"","",t.line,t.col);parseargs(")",n);^postfix(n)
+n:=mk("Call",t.val,"","",t.line,t.col);parseargs(")",n,"arguments ke baad ')'");^postfix(n)
 }
 ^postfix(mk("Name",t.val,"","",t.line,t.col))
 }

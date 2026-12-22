@@ -8,7 +8,7 @@ overflow-x:auto} pre code{background:none;color:inherit;padding:0}
 table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
 nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
 h1,h2,h3{color:#16213e}
-</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Learn KSHANA in 30 Minutes (for AI agents)</h1>
+</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="agent-quickstart.html">Agent-Quickstart</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Learn KSHANA in 30 Minutes (for AI agents)</h1>
 <p>KSHANA is a programming language designed exclusively for AI coding agents:</p>
 <p>symbol-dense ASCII syntax, one spelling per construct, structured JSON</p>
 <p>errors, and native speed (source → C → <code>gcc -O2</code> binary). This tutorial is</p>
@@ -871,6 +871,25 @@ r+=&quot;tail&quot;          # y does not change</code></pre>
 <p>-- traversal and symlink escapes return 404. See</p>
 <p><code>docs/REGISTRY.md</code> for a worked publish-&gt;install example and</p>
 <p><code>docs/SECURITY.md</code> for the full v8.52 audit disposition.</p>
+<h2>v8.55: agent error ergonomics</h2>
+<p>Agents should start at <a href="agent-quickstart.html">AGENT-QUICKSTART.md</a></p>
+<p>(one page: what to load, canonical rules, traps) and repair with</p>
+<p><code>kshana check --canonical --strict --json-errors file.ksh</code>: one JSON</p>
+<p>object, <code>errors[]</code> with line/col/code/message/hint/expected/got/</p>
+<p>context per error. Hints state the canonical form — <code>str(x)</code> hints</p>
+<p><code>ts(x)</code>, an unknown field lists the struct&#x27;s fields, a bad import</p>
+<p>lists nearby <code>.ksh</code> files — so most mistakes fix in one retry.</p>
+<p>Demo: <code>examples/v855.ksh</code>.</p>
+<h2>v8.54: cold-start speed</h2>
+<p>The first run on a cold cache used to take ~3.65s while the C</p>
+<p>compiler optimised the whole runtime to build a cached runtime</p>
+<p>object. Now the first run compiles in ~0.33s (single translation</p>
+<p>unit, unused runtime dead-stripped) and that runtime object is</p>
+<p>warmed in a background process, so your next changed program is</p>
+<p>fast too (~0.15s). Warm cache hits are ~17ms. <code>kshana doctor</code></p>
+<p>tells you whether the runtime cache is warm; <code>KSHANA_NO_WARM=1</code></p>
+<p>disables background warming and <code>KSHANA_WARM_SYNC=1</code> restores the</p>
+<p>old synchronous build. Demo: <code>examples/v854.ksh</code>.</p>
 <h2>v8.53: first-run experience</h2>
 <p><code>kshana doctor [--json]</code> verifies the installation (version, C</p>
 <p>compiler, curl, git, cache dir, packages, stdlib). <code>--help</code> lists</p>
@@ -883,4 +902,157 @@ r+=&quot;tail&quot;          # y does not change</code></pre>
 <p><code>./install.sh --prefix ~/.local</code> installs them),</p>
 <p><code>~/.kshana/stdlib</code>, <code>~/.local/share/kshana/stdlib</code>, <code>./stdlib</code> —</p>
 <p>so tutorial examples work from any directory, not just the repo</p>
-<p>root. Demo: <code>examples/v853.ksh</code>.</p></body></html>
+<p>root. Demo: <code>examples/v853.ksh</code>.</p>
+<h2>v8.56: release readiness</h2>
+<p>The release workflow (<code>ci/release.yml</code>) is audited locally before</p>
+<p>its first GitHub run: <code>scripts/release_audit.py</code> simulates version</p>
+<p>validation (dispatch input and tag path), the build flags, the</p>
+<p>version/fib/stdlib smoke, zip packaging, a fresh extract and</p>
+<p>checksum verification. Release zips carry <code>stdlib/</code> and <code>LICENSE</code></p>
+<p>beside the binary, so <code>&amp;&quot;stdlib/...&quot;</code> imports work from an extracted</p>
+<p>release with no repository checkout. The workflow refuses a version</p>
+<p>that does not match the compiler <code>VERSION</code> or lacks</p>
+<p><code>docs/releases/&lt;version&gt;.md</code>. Demo: <code>examples/v856.ksh</code>.</p>
+<h2>v8.57: UDP sockets and a DNS client in KSHANA</h2>
+<p>UDP datagrams are builtins now: <code>udpconnect(host,port)</code> for a</p>
+<p>connected client socket, <code>udpbind(port)</code> for a server socket,</p>
+<p><code>udpsendb</code>/<code>udpsendto</code> to send one datagram, <code>udprecvb(fd,max,ms)</code></p>
+<p>to receive one with a timeout, <code>udpclose</code>/<code>udperr</code> to finish.</p>
+<p><code>stdlib/kdns.ksh</code> builds a DNS client on top in pure KSHANA:</p>
+<pre><code class="language-kshana">&amp;&quot;stdlib/kdns.ksh&quot;
+r:=kdresolve(&quot;1.1.1.1&quot;,&quot;example.com&quot;,kdtype(&quot;A&quot;))
+!r.ok,r.first()          # true 93.184.216.34 (with network)
+r=kdquery(&quot;1.1.1.1&quot;,53,&quot;example.com&quot;,kdtype(&quot;MX&quot;),2000,2)
+@a:r.answers{!a.value,a.pref}</code></pre>
+<p>Timeout and retry count are the caller&#x27;s (<code>kdquery</code> arguments);</p>
+<p>NXDOMAIN and malformed packets come back as <code>r.ok=false</code> with</p>
+<p><code>r.err</code> set, never as a thrown error. Demo: <code>examples/v857.ksh</code></p>
+<p>(offline packet parse).</p>
+<h2>v8.58: EDNS0 and TCP fallback in kdns</h2>
+<p><code>kdquery</code> now advertises EDNS0 (1232 bytes), so large TXT/SPF</p>
+<p>answers fit over UDP; if the answer still comes back truncated</p>
+<p>(TC bit), kdns retries over TCP automatically. <code>r.via_tcp</code> tells</p>
+<p>you which transport answered and <code>r.edns_size</code> is the server&#x27;s</p>
+<p>advertised UDP size. Use <code>kdquery2(...,edns_size,tcp_fallback)</code></p>
+<p>for control, or <code>kdquerytcp</code> to skip UDP entirely:</p>
+<pre><code class="language-">&amp;&quot;stdlib/kdns.ksh&quot;
+r:=kdresolve(&quot;1.1.1.1&quot;,&quot;example.com&quot;,kdtype(&quot;TXT&quot;))
+!r.ok,r.first(),r.via_tcp,r.edns_size</code></pre>
+<h2>v8.64: MQTT with kmqtt, Redis pub/sub and cluster</h2>
+<p><code>stdlib/kmqtt.ksh</code> is an MQTT 3.1.1 client in pure KSHANA.</p>
+<p>Sessions are values, so rebind each step and check</p>
+<p><code>c.ok</code>/<code>c.err</code>:</p>
+<pre><code class="language-">&amp;&quot;stdlib/kmqtt.ksh&quot;
+c:=kmqttconnecttls(&quot;broker.example.com&quot;,8883,10000,&quot;my-client&quot;,true)
+c=kmqttsubscribe(c,&quot;sensors/#&quot;,1)
+c=kmqttnext(c,5000)
+!c.ok,c.topic,c.payload
+c=kmqttpublishqos(c,&quot;alerts&quot;,&quot;done&quot;,1,false)
+c=kmqttdisconnect(c)</code></pre>
+<p><code>c.bytes:ai</code> is the exact payload (NUL-safe); <code>c.payload</code> is</p>
+<p>a text view. QoS 1 publishes wait for PUBACK, QoS 1 incoming</p>
+<p>messages are PUBACKed automatically, and a <code>kmqttnext</code></p>
+<p>timeout (<code>c.kind==&quot;timeout&quot;</code>) keeps the session usable for</p>
+<p>the next poll. No QoS 2, no last-will, no MQTT 5; send</p>
+<p><code>kmqttping(c)</code> yourself within the keepalive window.</p>
+<p>kredis pub/sub and cluster mode:</p>
+<pre><code class="language-">&amp;&quot;stdlib/kredis.ksh&quot;
+c:=kredisconnectcluster(&quot;127.0.0.1&quot;,7000,10000)
+c=kredisauth(c,&quot;secret&quot;)
+c=kredisget(c,&quot;key&quot;)        # MOVED/ASK retried once
+s:=kredisconnect(&quot;127.0.0.1&quot;,6379,10000)
+s=kredissubscribe(s,[&quot;news&quot;])
+s=kredisnext(s,5000)
+!s.ok,s.kind,s.items,s.reply</code></pre>
+<p>Enable cluster mode before <code>kredisauth</code> so a redirect retry</p>
+<p>can re-authenticate. Demo: <code>examples/v864.ksh</code> (offline</p>
+<p>packet codec + redirect parse).</p>
+<h2>v8.63: caching with kredis</h2>
+<p><code>stdlib/kredis.ksh</code> is a Redis client in pure KSHANA.</p>
+<p>Sessions are values, so rebind each step and check</p>
+<p><code>c.ok</code>/<code>c.err</code>:</p>
+<pre><code class="language-">&amp;&quot;stdlib/kredis.ksh&quot;
+c:=kredisconnecttls(&quot;redis.example.com&quot;,6380,10000,true)
+c=kredisauth(c,&quot;secret&quot;)
+c=kredisset(c,&quot;greeting&quot;,&quot;namaste&quot;)
+c=kredisget(c,&quot;greeting&quot;)
+!c.ok,c.reply
+c=kredispipeline(c,[[&quot;INCR&quot;,&quot;hits&quot;],[&quot;GET&quot;,&quot;greeting&quot;]])
+!c.ok,c.items
+c=kredisquit(c)</code></pre>
+<p><code>c.bytes:ai</code> is the exact GET payload (NUL-safe); <code>c.reply</code></p>
+<p>is a text view and <code>c.isnull</code> marks a missing key. Hash and</p>
+<p>list replies land in <code>c.items</code> (HGETALL flattened as</p>
+<p>field/value pairs). Demo: <code>examples/v863.ksh</code> (offline RESP</p>
+<p>encode/parse + <code>tlsrecvbt</code>).</p>
+<h2>v8.62: transferring files with kftp</h2>
+<p><code>stdlib/kftp.ksh</code> is an FTP client in pure KSHANA. Sessions</p>
+<p>are values, so rebind each step and check <code>c.ok</code>/<code>c.err</code>:</p>
+<pre><code class="language-">&amp;&quot;stdlib/kftp.ksh&quot;
+c:=kftpconnecttls(&quot;ftp.example.com&quot;,990,10000,true)
+c=kftplogin(c,&quot;me@example.com&quot;,&quot;secret&quot;)
+c=kftptypei(c)
+c=kftpmlsd(c,&quot;&quot;)
+c=kftpretr(c,&quot;hello.txt&quot;)
+!c.ok,|c.entries|,|c.bytes|
+c=kftpquit(c)</code></pre>
+<p>For explicit FTPS on port 21 use <code>kftpconnect</code> then</p>
+<p><code>kftpauthtls(c,true)</code> before login (AUTH TLS must be</p>
+<p>advertised in FEAT; PBSZ/PROT P make the data channel TLS</p>
+<p>too). Downloads land in <code>c.bytes:ai</code> exactly as sent;</p>
+<p><code>c.data</code> is a text view (NUL bytes cannot live in a string).</p>
+<p>Uploads: <code>kftpstor(c,path,text)</code> or <code>kftpstorb(c,path,bytes)</code>.</p>
+<p>Demo: <code>examples/v862.ksh</code> (offline PASV/EPSV + LIST/MLSD</p>
+<p>parse).</p>
+<h2>v8.61: reading mail with kpop3</h2>
+<p><code>stdlib/kpop3.ksh</code> is a POP3 client in pure KSHANA. Sessions</p>
+<p>are values, so rebind each step and check <code>c.ok</code>/<code>c.err</code>:</p>
+<pre><code class="language-">&amp;&quot;stdlib/kpop3.ksh&quot;
+c:=kpopconnecttls(&quot;pop.example.com&quot;,995,10000,true)
+c=kpoplogin(c,&quot;me@example.com&quot;,&quot;secret&quot;)
+c=kpopstat(c)
+c=kpopretr(c,1)
+!c.ok,c.count,kpopheader(c.msgs[0].headers,&quot;subject&quot;)
+c=kpopquit(c)</code></pre>
+<p>For STARTTLS on port 110 use <code>kpopconnect</code> then</p>
+<p><code>kpopstarttls(c,true)</code> before login (the STLS capability must</p>
+<p>be advertised). <code>kpopapop</code> authenticates with an md5 digest of</p>
+<p>the greeting timestamp, so the password is never sent;</p>
+<p><code>kpopdele</code> marks a message and <code>kpopquit</code> commits the marks</p>
+<p>(<code>kpopdisconnect</code> rolls them back). Demo: <code>examples/v861.ksh</code></p>
+<p>(offline greeting/dot-unstuff parse).</p>
+<h2>v8.60: reading mail with kimap</h2>
+<p><code>stdlib/kimap.ksh</code> is an IMAP client in pure KSHANA. Sessions</p>
+<p>are values, so rebind each step and check <code>c.ok</code>/<code>c.err</code>:</p>
+<pre><code class="language-">&amp;&quot;stdlib/kimap.ksh&quot;
+c:=kimconnecttls(&quot;imap.example.com&quot;,993,10000,true)
+c=kimlogin(c,&quot;me@example.com&quot;,&quot;secret&quot;)
+c=kimselect(c,&quot;INBOX&quot;)
+c=kimsearch(c,&quot;UNSEEN&quot;)
+c=kimfetch(c,&quot;1&quot;,&quot;(UID FLAGS BODY[HEADER] BODY[TEXT])&quot;)
+!c.ok,c.exists,c.ids,kimheader(c.msgs[0].headers,&quot;subject&quot;)
+c=kimlogout(c)</code></pre>
+<p>For STARTTLS on port 143 use <code>kimconnect</code> then</p>
+<p><code>kimstarttls(c,true)</code> before LOGIN. <code>kimstore</code> sets flags,</p>
+<p><code>kimexpunge</code> removes <code>\Deleted</code> messages, <code>kimappend</code> adds a</p>
+<p>message. Demo: <code>examples/v860.ksh</code> (offline capability/search</p>
+<p>parse).</p>
+<h2>v8.59: sending mail with ksmtp</h2>
+<p><code>stdlib/ksmtp.ksh</code> is an SMTP client in pure KSHANA. The</p>
+<p>one-shot form covers plain, STARTTLS and implicit-TLS servers;</p>
+<p><code>ksmmsg</code> builds the message and header values are checked for</p>
+<p>CR/LF injection:</p>
+<pre><code class="language-">&amp;&quot;stdlib/ksmtp.ksh&quot;
+msg:=ksmmsg(&quot;me@example.com&quot;,&quot;you@example.com&quot;,&quot;hi&quot;,&quot;hello there&quot;)
+c:=ksmsend2(&quot;smtp.example.com&quot;,587,&quot;myhost&quot;,&quot;me@example.com&quot;,
+            [&quot;you@example.com&quot;],msg,10000,&quot;starttls&quot;,&quot;me&quot;,&quot;secret&quot;)
+!c.ok,c.accepted,c.rejected,c.err</code></pre>
+<p>Modes are <code>&quot;plain&quot;</code>, <code>&quot;starttls&quot;</code>, <code>&quot;starttls-i&quot;</code>, <code>&quot;tls&quot;</code> and</p>
+<p><code>&quot;tls-i&quot;</code> (<code>-i</code> skips certificate verification — dev servers</p>
+<p>only). For step-by-step control use <code>ksmconnect</code>,</p>
+<p><code>ksmstarttls</code>, <code>ksmauthplain</code>/<code>ksmauthlogin</code>, <code>ksmmail</code>,</p>
+<p><code>ksmrcpt</code>, <code>ksmdata</code>, <code>ksmquit</code>; sessions are values, so rebind</p>
+<p>each time (<code>c:=ksmmail(c,from)</code>) and check <code>c.ok</code>/<code>c.err</code>/</p>
+<p><code>c.code</code>. STARTTLS itself is the <code>tlsstart(fd,host)</code> builtin,</p>
+<p>which upgrades a connected TCP socket to TLS. Demo:</p>
+<p><code>examples/v859.ksh</code> (offline reply parse + dot-stuffing).</p></body></html>

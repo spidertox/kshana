@@ -8,7 +8,7 @@ overflow-x:auto} pre code{background:none;color:inherit;padding:0}
 table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
 nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
 h1,h2,h3{color:#16213e}
-</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>KSHANA examples gallery</h1>
+</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="agent-quickstart.html">Agent-Quickstart</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>KSHANA examples gallery</h1>
 <h2>agent.ksh</h2>
 <pre><code>$fib(n){?n&lt;2{^n}^fib(n-1)+fib(n-2)}!fib(20)
 </code></pre>
@@ -1348,11 +1348,231 @@ b:=krdechunk(&quot;5\r\nhello\r\n0\r\nBad Trailer\r\n\r\n&quot;,1024)
 !&quot;did-you-mean distance rn-&gt;run:&quot;,kslev(&quot;rn&quot;,&quot;run&quot;)
 !&quot;doctor checks: cc curl git cache packages stdlib&quot;
 </code></pre>
+<h2>v854.ksh</h2>
+<p>v854.ksh — v8.54 demo: cold-start / first-run speed.</p>
+<pre><code># v854.ksh — v8.54 demo: cold-start / first-run speed.
+# Before: a cold cache blocked the first run ~3.65s while cc -O2
+# optimised the whole de-static&#x27;d runtime TU (376 functions, most
+# unused) to build the cached runtime object synchronously.
+# Now: cold compiles single-TU with the static runtime
+# dead-stripped by cc (~0.31s, like --no-cache) and warms the
+# runtime object in a detached, nice&#x27;d, lock-guarded background
+# process, so the next changed program takes the ~0.15s
+# incremental path. Warm cache hits were already ~18ms.
+# KSHANA_NO_WARM=1 opts out; KSHANA_WARM_SYNC=1 forces the old
+# synchronous split build; `kshana doctor` reports whether the
+# runtime cache is warm. Exercised in run_v854_tests.py.
+!&quot;cold-start: first run no longer waits for the runtime object&quot;
+$fib(n){?n&lt;2{^n}^fib(n-1)+fib(n-2)}
+!&quot;fib(20):&quot;,fib(20)
+!&quot;doctor: runtime cache warm/cold is reported&quot;
+</code></pre>
+<h2>v855.ksh</h2>
+<p>v855.ksh — v8.55 demo: AI-agent error ergonomics.</p>
+<pre><code># v855.ksh — v8.55 demo: AI-agent error ergonomics.
+# The audit (116 agent-mistake programs, both compilers) fixed the
+# errors that could not be repaired in one retry: E999 bare return,
+# unknown field/method without a field/method list, other-language
+# names (str/int/append/length/null) hinting &quot;define it&quot;, call of a
+# variable suggesting itself, import std: prefix, canonical
+# violations as many JSON objects, --strict JSON without error/errors,
+# cascade &quot;unknown type&quot; errors, and empty expected/got in the JSON.
+# Now: kshana check --canonical --strict --json-errors file.ksh emits
+# one JSON object, errors[] always present, expected/got filled,
+# hint = canonical form. See docs/AGENT-QUICKSTART.md.
+!&quot;error-ergonomics: one JSON object, expected/got, canonical hint&quot;
+%Point{x:i,y:i}
+$Point.dist2():i{^self.x*self.x+self.y*self.y}
+p:=Point{3,4}
+!&quot;dist2:&quot;,p.dist2()
+a:=[3,1,2]
+a&lt;&lt;4
+sort(a)
+!a,|a|
+!&quot;n=&quot;+ts(42)
+</code></pre>
+<h2>v856.ksh</h2>
+<p>v856.ksh — v8.56 demo: release readiness.</p>
+<pre><code># v856.ksh — v8.56 demo: release readiness.
+# The release workflow is audited locally before its first GitHub run:
+# scripts/release_audit.py simulates every step (version validation for
+# both the workflow_dispatch input and the tag path, build flags,
+# version/fib/stdlib smoke, zip package, fresh extract, checksums).
+# The packaged zip now carries stdlib/ + LICENSE beside the binary, so
+# &amp;&quot;stdlib/...&quot; imports work from an extracted release with no repo.
+&amp;&quot;stdlib/kjson.ksh&quot;
+!&quot;release-ready: version, stdlib and LICENSE travel with the binary&quot;
+!kjvalid(&quot;{}&quot;),kjparse(&quot;{\&quot;a\&quot;:42}&quot;).get(&quot;a&quot;).num()
+$fib(n){?n&lt;2{^n}^fib(n-1)+fib(n-2)}
+!fib(20)
+</code></pre>
+<h2>v857.ksh</h2>
+<p>v857.ksh — v8.57 demo: UDP builtins + pure-KSHANA DNS client.</p>
+<pre><code># v857.ksh — v8.57 demo: UDP builtins + pure-KSHANA DNS client.
+# stdlib/kdns.ksh builds/parses DNS wire format in KSHANA itself
+# (A/AAAA/CNAME/MX/TXT, name-compression pointers, error-as-value)
+# over the new UDP builtins. This demo is offline: it parses a
+# canned response packet. Live use:
+#   r:=kdresolve(&quot;1.1.1.1&quot;,&quot;example.com&quot;,kdtype(&quot;A&quot;))
+#   !r.ok,r.first()
+&amp;&quot;stdlib/kdns.ksh&quot;
+# canned response: id 4660, example.com A 93.184.216.34 + MX 10 mail
+pkt:ai:=[18,52,129,128,0,1,0,2,0,0,0,0,7,101,120,97,109,112,108,101,3,99,111,109,0,0,1,0,1,192,12,0,1,0,1,0,0,1,44,0,4,93,184,216,34,192,12,0,15,0,1,0,0,1,44,0,9,0,10,4,109,97,105,108,192,12]
+r:=kdparse(pkt)
+!&quot;dns:&quot;,r.ok,r.answers[0].value,r.answers[1].value,r.answers[1].pref
+!kdtype(&quot;AAAA&quot;),kdtypename(16),|kdbuild(1,&quot;example.com&quot;,1)|
+!&quot;bad packet:&quot;,kdparse([1,2,3]).err
+</code></pre>
+<h2>v858.ksh</h2>
+<p>v8.58 demo: kdns EDNS0 + TCP fallback on truncation.</p>
+<pre><code># v8.58 demo: kdns EDNS0 + TCP fallback on truncation.
+# kdquery now advertises EDNS0 (1232 bytes) so big TXT/SPF answers
+# fit over UDP, and a TC (truncated) answer retries over TCP with
+# the 2-byte length prefix. This demo is offline: it builds an
+# EDNS0 query and parses a canned big-TXT-style response with OPT.
+# Live use:
+#   r:=kdresolve(&quot;1.1.1.1&quot;,&quot;example.com&quot;,kdtype(&quot;TXT&quot;))
+#   !r.ok,r.first(),r.via_tcp,r.edns_size
+&amp;&quot;stdlib/kdns.ksh&quot;
+q:=kdbuild2(4660,&quot;example.com&quot;,kdtype(&quot;TXT&quot;),1232)
+!&quot;edns query bytes:&quot;,|q|,q[11],q[32],q[33]
+# canned response: id 4660, TXT &quot;v=spf1 -all&quot;, OPT udp=1232
+pkt:ai:=[18,52,129,128,0,1,0,1,0,0,0,1,7,101,120,97,109,112,108,101,3,99,111,109,0,0,16,0,1,192,12,0,16,0,1,0,0,1,44,0,12,11,118,61,115,112,102,49,32,45,97,108,108,0,0,41,4,208,0,0,0,0,0,0]
+r:=kdparse(pkt)
+!&quot;dns:&quot;,r.ok,r.first(),&quot;edns&quot;,r.edns_size,&quot;tcp&quot;,r.via_tcp
+!r.additional[0].value
+</code></pre>
+<h2>v859.ksh</h2>
+<p>v8.59 demo: ksmtp SMTP client + tlsstart STARTTLS upgrade.</p>
+<pre><code># v8.59 demo: ksmtp SMTP client + tlsstart STARTTLS upgrade.
+# stdlib/ksmtp.ksh speaks SMTP in pure KSHANA: multiline EHLO
+# replies, AUTH PLAIN/LOGIN, MAIL/RCPT/DATA with dot-stuffing,
+# STARTTLS via the new tlsstart(fd,host) builtin (verify by
+# default, tlsstarti = explicit insecure) and implicit TLS.
+# This demo is offline: it parses a canned multiline reply and
+# dot-stuffs a message. Live use:
+#   msg:=ksmmsg(&quot;me@example.com&quot;,&quot;you@example.com&quot;,&quot;hi&quot;,&quot;body&quot;)
+#   c:=ksmsend2(&quot;smtp.example.com&quot;,587,&quot;myhost&quot;,&quot;me@example.com&quot;,
+#               [&quot;you@example.com&quot;],msg,10000,&quot;starttls&quot;,&quot;me&quot;,&quot;secret&quot;)
+#   !c.ok,c.accepted,c.err
+&amp;&quot;stdlib/ksmtp.ksh&quot;
+r:=ksmparse(&quot;250-mail.example\r\n250-STARTTLS\r\n250 AUTH PLAIN LOGIN&quot;)
+!&quot;smtp:&quot;,r.code,r.lines[1],r.text
+!&quot;b64:&quot;,ksmb64(&quot;user&quot;),ksmaddr_ok(&quot;me@example.com&quot;)
+!ksmdotstuff(&quot;hello\n.dotted line\nbye&quot;)
+</code></pre>
 <h2>v86.ksh</h2>
 <p>v86.ksh — v8.6 demo: Montgomery kbpowmod.</p>
 <pre><code># v86.ksh — v8.6 demo: Montgomery kbpowmod.
 &amp;&quot;../stdlib/kbig.ksh&quot;
 !&quot;4^13 mod 497 =&quot;,kbpowmod(&quot;4&quot;,13,&quot;497&quot;)
+</code></pre>
+<h2>v860.ksh</h2>
+<p>v8.60 demo: kimap IMAP client (pure KSHANA).</p>
+<pre><code># v8.60 demo: kimap IMAP client (pure KSHANA).
+# stdlib/kimap.ksh speaks IMAP over the TCP/TLS builtins: tagged
+# responses, untagged data, literal ({n}) parsing, capability
+# discovery, LOGIN/SELECT/SEARCH/FETCH/STORE/EXPUNGE, STARTTLS
+# via tlsstart and implicit TLS. This demo is offline: it parses
+# canned capability/search lines and a header block. Live use:
+#   c:=kimconnecttls(&quot;imap.example.com&quot;,993,10000,true)
+#   c=kimlogin(c,&quot;me@example.com&quot;,&quot;secret&quot;)
+#   c=kimselect(c,&quot;INBOX&quot;)
+#   c=kimsearch(c,&quot;UNSEEN&quot;)
+#   c=kimfetch(c,&quot;1&quot;,&quot;(UID FLAGS BODY[HEADER] BODY[TEXT])&quot;)
+#   !c.ok,c.exists,c.ids,c.msgs[0].headers
+&amp;&quot;stdlib/kimap.ksh&quot;
+!&quot;imap caps:&quot;,kimparsecaps(&quot;* OK [CAPABILITY IMAP4rev1 STARTTLS AUTH=PLAIN] ready&quot;)
+!&quot;search:&quot;,kimparsesearch(&quot;* SEARCH 2 5 9&quot;),kimseq_ok(&quot;1:*&quot;)
+!&quot;subject:&quot;,kimheader(&quot;Subject: hello\r\nFrom: a@b.c\r\n\r\n&quot;,&quot;subject&quot;)
+</code></pre>
+<h2>v861.ksh</h2>
+<p>v8.61 demo: kpop3 POP3 client (pure KSHANA).</p>
+<pre><code># v8.61 demo: kpop3 POP3 client (pure KSHANA).
+# stdlib/kpop3.ksh speaks POP3 over the TCP/TLS builtins: +OK/-ERR
+# status lines, multiline dot-unstuffing, CAPA discovery, APOP
+# digest, USER/PASS, STAT/LIST/UIDL/RETR/TOP/DELE/RSET, STLS
+# (STARTTLS) via tlsstart and implicit TLS. This demo is offline:
+# it parses a canned greeting, unstuffs a multiline payload and
+# reads a header. Live use:
+#   c:=kpopconnecttls(&quot;pop.example.com&quot;,995,10000,true)
+#   c=kpoplogin(c,&quot;me@example.com&quot;,&quot;secret&quot;)
+#   c=kpopstat(c)
+#   c=kpopretr(c,1)
+#   !c.ok,c.count,c.msgs[0].headers
+&amp;&quot;stdlib/kpop3.ksh&quot;
+!&quot;apop ts:&quot;,kpopts(&quot;+OK POP3 ready &lt;1896.697170952@dbc.mtview.ca.us&gt;&quot;)
+!&quot;unstuffed:&quot;,kpopdotunstuff(&quot;Subject: hi\r\n..dot line\r\nplain&quot;)
+!&quot;subject:&quot;,kpopheader(&quot;Subject: hello\r\nFrom: a@b.c\r\n\r\n&quot;,&quot;subject&quot;)
+</code></pre>
+<h2>v862.ksh</h2>
+<p>v8.62 demo: kftp FTP client (pure KSHANA).</p>
+<pre><code># v8.62 demo: kftp FTP client (pure KSHANA).
+# stdlib/kftp.ksh speaks FTP over the TCP/TLS builtins: multiline
+# replies, FEAT discovery, EPSV/PASV data channels, LIST/MLSD
+# parsing, RETR/STOR binary transfers, explicit AUTH TLS
+# (PBSZ/PROT P) and implicit FTPS. This demo is offline: it
+# parses canned PASV/EPSV replies and LIST/MLSD lines. Live use:
+#   c:=kftpconnecttls(&quot;ftp.example.com&quot;,990,10000,true)
+#   c=kftplogin(c,&quot;me@example.com&quot;,&quot;secret&quot;)
+#   c=kftptypei(c)
+#   c=kftpmlsd(c,&quot;&quot;)
+#   c=kftpretr(c,&quot;hello.txt&quot;)
+#   !c.ok,|c.entries|,|c.bytes|
+&amp;&quot;stdlib/kftp.ksh&quot;
+!&quot;pasv port:&quot;,kftpparsepasv(&quot;227 Entering Passive Mode (127,0,0,1,195,80).&quot;)
+!&quot;epsv port:&quot;,kftpparseepsv(&quot;229 Entering Extended Passive Mode (|||49152|)&quot;)
+e:=kftpparselist(&quot;-rw-r--r-- 1 alice staff 1234 Jan 01 2020 hello world.txt&quot;)
+!&quot;list:&quot;,e.name,e.size,e.dir
+m:=kftpparsemlsd(&quot;type=dir;modify=20200101120000; sub dir&quot;)
+!&quot;mlsd:&quot;,m.name,m.dir,m.mtime
+</code></pre>
+<h2>v863.ksh</h2>
+<p>v8.63 demo: tlsrecvbt builtin + kredis Redis client.</p>
+<pre><code># v8.63 demo: tlsrecvbt builtin + kredis Redis client.
+# tlsrecvbt(handle,max,ms):ai is the raw-byte TLS receive with
+# timeout ([] + tlserr()=&quot;timeout&quot;), the TLS twin of tcprecvbt;
+# kftp data reads use it so an FTPS transfer cannot block until
+# EOF. stdlib/kredis.ksh speaks RESP in pure KSHANA over the
+# TCP/TLS byte builtins. This demo is offline: it encodes a
+# command and parses canned replies. Live use:
+#   c:=kredisconnecttls(&quot;redis.example.com&quot;,6380,10000,true)
+#   c=kredisauth(c,&quot;secret&quot;)
+#   c=kredisset(c,&quot;greeting&quot;,&quot;namaste&quot;)
+#   c=kredisget(c,&quot;greeting&quot;)
+#   !c.ok,c.reply
+&amp;&quot;stdlib/kredis.ksh&quot;
+!&quot;encoded bytes:&quot;,|kredisencode([&quot;SET&quot;,&quot;greeting&quot;,&quot;namaste&quot;])|
+r:=kredisparse([43,79,75,13,10])
+!&quot;simple:&quot;,r.kind,r.reply
+r=kredisparse([42,50,13,10,36,51,13,10,102,111,111,13,10,58,55,13,10])
+!&quot;array:&quot;,r.kind,|r.items|,r.items[0],r.items[1]
+!&quot;tlsrecvbt invalid:&quot;,|tlsrecvbt(-1,16,100)|,tlserr()
+</code></pre>
+<h2>v864.ksh</h2>
+<p>v8.64 demo: kmqtt MQTT client + kredis pub/sub and cluster</p>
+<pre><code># v8.64 demo: kmqtt MQTT client + kredis pub/sub and cluster
+# redirects. stdlib/kmqtt.ksh speaks MQTT 3.1.1 in pure KSHANA
+# over the TCP/TLS byte builtins (CONNECT, PUBLISH QoS 0/1,
+# SUBSCRIBE, PINGREQ, DISCONNECT); kredis gains SUBSCRIBE/
+# PSUBSCRIBE + kredisnext and one-retry MOVED/ASK handling in
+# cluster mode. This demo is offline: it builds/parses packets
+# and a redirect. Live use:
+#   c:=kmqttconnecttls(&quot;broker.example.com&quot;,8883,10000,&quot;cid&quot;,true)
+#   c=kmqttsubscribe(c,&quot;sensors/#&quot;,1)
+#   c=kmqttnext(c,5000)
+#   !c.topic,c.payload
+#   r:=kredisconnectcluster(&quot;127.0.0.1&quot;,7000,10000)
+#   r=kredisauth(r,&quot;secret&quot;)
+#   r=kredisget(r,&quot;key&quot;)   # MOVED/ASK retried once
+&amp;&quot;stdlib/kmqtt.ksh&quot;
+&amp;&quot;stdlib/kredis.ksh&quot;
+!&quot;connect bytes:&quot;,|kmqttbuildconnect(&quot;cid&quot;,&quot;&quot;,&quot;&quot;,60,true)|
+p:=kmqttparse(kmqttbuildpublish(&quot;sensors/temp&quot;,[50,49],1,false,7))
+!&quot;publish:&quot;,p.kind,p.topic,p.payload,p.qos,p.packetid
+r:=kredisredirectparse(&quot;MOVED 3999 127.0.0.1:7001&quot;)
+!&quot;redirect:&quot;,r.kind,r.reply,r.num
+!&quot;mqtt invalid topic:&quot;,|kmqttbuildpublish(&quot;a/#&quot;,[1],0,false,0)|
 </code></pre>
 <h2>v87.ksh</h2>
 <p>v87.ksh — v8.7 demo: kcli argument parsing + klog levels.</p>

@@ -91,14 +91,15 @@ a_callset:mi:={}
 a_calln:i:=0
 a_declmap:mi:={}
 a_declbuilt:b:=false
-bname:as:=["abs","min","max","sqrt","pow","floor","ceil","sort","rev","sum","pop","sp","jn","rd","rdi","rdf","eof","ti","tf","ts","len","push","fr","fw","fa","fx","fe","up","lo","tr","has","rep","pre","suf","map","flt","red","idx","args","err","ord","chr","alp","dig","aln","spc","sys","pid","cwd","env","js","jget","jnum","jarr","jkeys","jesc","jobj","hget","hpost","hcode","now","today","date","clock","rnd","rndi","seed","rxm","rxf","rxr","sh","shc","ls","mkd","rm","cp","mv","isd","base","dir","ext","sin","cos","tan","asin","acos","atan","atan2","log","log10","exp","sinh","cosh","tanh","hypot","sgn","clamp","padl","padr","rpt","rvs","cap","ttl","cnt","fsz","fmtm","apth","home","tmpd","exe","slp","hgeth","hposth","hhead","sha256","md5","b64e","b64d","hex","unhex","uuid","thr","ex","spn","join","nproc","rln","tty","out","mhas","mdel","mkeys","mget","lnew","lock","unlock","ltry","chnew","chsend","chrecv","chsendt","chrecvt","chclose","ok","bad","trace","rdb","chnews","chsends","chrecvs","chsendts","chrecvts","hush","tcplisten","tcpaccept","tcpacceptt","tcpconnect","tcpsend","tcprecv","tcpclose","tcpport","tcperr","ulen","uat","ucode","uchr","uslice","uvalid","fut","await","awaitt","futdone","futall","futrace","futs","awaits","awaitts","futsall","futsrace","assert","assertm","hreq","tlslisten","tlsaccept","tlsacceptt","tlsconnect","tlsconnectv","tlssend","tlsrecv","tlsclose","tlsport","tlserr","sqlopen","sqlexec","sqlquery","sqlclose","sqlerr","sorted","sortcmp","jparse","jgeth","jfree","tlsconnecti","sqlexecp","sqlqueryp","memmark","memreset","memstat","tlsset","tlsget","sha1","memcheck","tcpsendb","tcprecvb","tlssendb","tlsrecvb","zdef","zinf","zdefl","zinfl","tcprecvt","tlsrecvt","h2get","h2post","h2req","h2ver","h2last","tlslistenh2","tlsconnecth2","tlsconnecth2i","tlsalpn","csprng","csprnghex","csprngb64"]
-bmin:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,1,1,1,1,1,1,1,0,0,1,1,2,2,2,1,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,1,1,2,1,3,3,3,2,1,1,1,2,1,1,1,0,0,0,1,2,3,1,1,1,1,1,1,1,0,1,0,2,1,0,0,0,1,2,2,1,3,0,1,1,1,1,2,1,3,2,1,1,1,0,1,1,2,1,3,2,1,1,1,2,2,2,2,1,1,0,1,2,2,1,3,1,2,1,2,1,1,1,2,1,2,1,1,1,2,4,3,1,2,2,2,2,2,1,1,0,1,2,2,1,0,1,2,1,2,1,2,3,3,0,1,0,2,1,1,0,2,2,2,2,1,1,2,2,3,3,1,2,4,1,0,3,2,2,1,1,1,1]
-bmax:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,2,1,1,1,1,1,1,0,0,1,1,2,2,2,2,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,1,1,2,1,3,3,3,2,1,1,1,2,1,1,1,0,0,0,1,2,3,1,1,1,1,1,1,1,0,1,0,2,1,0,0,0,1,2,2,1,3,0,1,1,1,1,2,1,3,2,1,1,1,0,1,1,2,1,3,2,1,1,1,2,2,2,2,1,1,0,1,2,2,1,3,1,2,1,2,1,1,1,2,1,2,1,1,1,2,4,3,1,2,2,2,2,2,1,1,0,1,2,2,1,0,1,2,1,2,1,2,3,3,0,1,0,2,1,1,0,2,2,2,2,1,1,2,2,3,3,1,2,4,1,0,3,2,2,1,1,1,1]
+bname:as:=["abs","min","max","sqrt","pow","floor","ceil","sort","rev","sum","pop","sp","jn","rd","rdi","rdf","eof","ti","tf","ts","len","push","fr","fw","fa","fx","fe","up","lo","tr","has","rep","pre","suf","map","flt","red","idx","args","err","ord","chr","alp","dig","aln","spc","sys","pid","cwd","env","js","jget","jnum","jarr","jkeys","jesc","jobj","hget","hpost","hcode","now","today","date","clock","rnd","rndi","seed","rxm","rxf","rxr","sh","shc","ls","mkd","rm","cp","mv","isd","base","dir","ext","sin","cos","tan","asin","acos","atan","atan2","log","log10","exp","sinh","cosh","tanh","hypot","sgn","clamp","padl","padr","rpt","rvs","cap","ttl","cnt","fsz","fmtm","apth","home","tmpd","exe","slp","hgeth","hposth","hhead","sha256","md5","b64e","b64d","hex","unhex","uuid","thr","ex","spn","join","nproc","rln","tty","out","mhas","mdel","mkeys","mget","lnew","lock","unlock","ltry","chnew","chsend","chrecv","chsendt","chrecvt","chclose","ok","bad","trace","rdb","chnews","chsends","chrecvs","chsendts","chrecvts","hush","tcplisten","tcpaccept","tcpacceptt","tcpconnect","tcpsend","tcprecv","tcpclose","tcpport","tcperr","ulen","uat","ucode","uchr","uslice","uvalid","fut","await","awaitt","futdone","futall","futrace","futs","awaits","awaitts","futsall","futsrace","assert","assertm","hreq","tlslisten","tlsaccept","tlsacceptt","tlsconnect","tlsconnectv","tlssend","tlsrecv","tlsclose","tlsport","tlserr","sqlopen","sqlexec","sqlquery","sqlclose","sqlerr","sorted","sortcmp","jparse","jgeth","jfree","tlsconnecti","sqlexecp","sqlqueryp","memmark","memreset","memstat","tlsset","tlsget","sha1","memcheck","tcpsendb","tcprecvb","tlssendb","tlsrecvb","zdef","zinf","zdefl","zinfl","tcprecvt","tlsrecvt","h2get","h2post","h2req","h2ver","h2last","tlslistenh2","tlsconnecth2","tlsconnecth2i","tlsalpn","csprng","csprnghex","csprngb64","udpconnect","udpbind","udpsendb","udpsendto","udprecvb","udpclose","udperr","tcprecvbt","tlsstart","tlsstarti","tlsrecvbt"]
+bmin:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,1,1,1,1,1,1,1,0,0,1,1,2,2,2,1,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,1,1,2,1,3,3,3,2,1,1,1,2,1,1,1,0,0,0,1,2,3,1,1,1,1,1,1,1,0,1,0,2,1,0,0,0,1,2,2,1,3,0,1,1,1,1,2,1,3,2,1,1,1,0,1,1,2,1,3,2,1,1,1,2,2,2,2,1,1,0,1,2,2,1,3,1,2,1,2,1,1,1,2,1,2,1,1,1,2,4,3,1,2,2,2,2,2,1,1,0,1,2,2,1,0,1,2,1,2,1,2,3,3,0,1,0,2,1,1,0,2,2,2,2,1,1,2,2,3,3,1,2,4,1,0,3,2,2,1,1,1,1,2,1,2,4,3,1,0,3,2,2,3]
+bmax:ai:=[1,2,2,1,2,1,1,1,1,1,1,2,2,0,0,0,0,1,1,1,1,2,1,2,2,1,0,1,1,1,2,3,2,2,2,2,3,2,0,1,2,1,1,1,1,1,1,0,0,1,1,2,2,2,2,1,2,1,2,1,0,0,1,0,0,2,1,2,2,3,1,1,1,1,1,2,2,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,1,1,2,1,3,3,3,2,1,1,1,2,1,1,1,0,0,0,1,2,3,1,1,1,1,1,1,1,0,1,0,2,1,0,0,0,1,2,2,1,3,0,1,1,1,1,2,1,3,2,1,1,1,0,1,1,2,1,3,2,1,1,1,2,2,2,2,1,1,0,1,2,2,1,3,1,2,1,2,1,1,1,2,1,2,1,1,1,2,4,3,1,2,2,2,2,2,1,1,0,1,2,2,1,0,1,2,1,2,1,2,3,3,0,1,0,2,1,1,0,2,2,2,2,1,1,2,2,3,3,1,2,4,1,0,3,2,2,1,1,1,1,2,1,2,4,3,1,0,3,2,2,3]
 
 # ---- chhote helpers -------------------------------------------------------
 $a_fail(msg:s,node:i,hint:s){
 *aerrmsg,aerrline,aerrcol,aerrhint,aerrmsgs,aerrlines,aerrcols,aerrhints
 ln:=0;cl:=0;?node>=0{ln:=nl[node];cl:=nc[node]}
+?a_collecting&&|aerrmsgs|>0&&(has(msg," unknown ")||pre(msg,"unknown ")){^}
 ?a_collecting{
 dup:=false
 @k:0..|aerrmsgs|-1{?(aerrmsgs[k]==msg)&&(aerrlines[k]==ln)&&(aerrcols[k]==cl){dup:=true}}
@@ -454,6 +455,133 @@ sug:=a_didyoumean(name,fi)
 ?sug!=""{^"Did you mean '"+sug+"'?"}
 ^""
 }
+$a_aliasfn(name:s):s{
+?has(" print println prnt echo log "," "+name+" "){^"Print is !expr, no function needed: !x or !\"a\",x."}
+?has(" str string tostring "," "+name+" "){^"Convert to string with ts(x)."}
+?has(" int integer parseint "," "+name+" "){^"Convert/parse to int with ti(x) (ti(\"42\")=42)."}
+?has(" float double parsefloat "," "+name+" "){^"Convert/parse to float with tf(x)."}
+?has(" input readline prompt "," "+name+" "){^"Read stdin with rd() (line), rdi() (int) or rdf() (float)."}
+?has(" upper toupper "," "+name+" "){^"Uppercase is up(s); lowercase is lo(s)."}
+?has(" lower tolower "," "+name+" "){^"Lowercase is lo(s); uppercase is up(s)."}
+?has(" strip trim "," "+name+" "){^"Trim whitespace with tr(s)."}
+?has(" split "," "+name+" "){^"Split is sp(s,sep):as."}
+?has(" join "," "+name+" "){^"Join is jn(a,sep):s."}
+?has(" replace "," "+name+" "){^"Replace is rep(s,old,new)."}
+?has(" contains includes "," "+name+" "){^"Contains is has(s,sub); array index is idx(a,v)."}
+?has(" startswith "," "+name+" "){^"Starts-with is pre(s,prefix); ends-with is suf(s,suffix)."}
+?has(" endswith "," "+name+" "){^"Ends-with is suf(s,suffix); starts-with is pre(s,prefix)."}
+?has(" keys "," "+name+" "){^"Map keys are mkeys(m); values via @k:m{!m[k]}."}
+?has(" range "," "+name+" "){^"Ranges are loops: @i:1..10{...} (inclusive), not a function."}
+?has(" type typeof "," "+name+" "){^"Types are static (i/f/s/b/ai/mi/%Struct); there is no runtime type(). Annotate x:i:=... if needed."}
+?has(" exit quit "," "+name+" "){^"Exit the process with ^^code at statement level."}
+?has(" throw raise "," "+name+" "){^"Throw with thr(msg); catch with ??{...}:{...} and ex()."}
+?has(" list array "," "+name+" "){^"Array literal is [1,2,3] (type ai); empty needs a:ai:=[] ."}
+?has(" dict map object "," "+name+" "){^"Map literal is {\"k\":1} (type mi); empty needs m:mi:={} ."}
+?has(" open readfile "," "+name+" "){^"Read a file with fr(path):s (fe() gives the error); write with fw(path,s)."}
+?has(" writefile "," "+name+" "){^"Write a file with fw(path,s):b; append with fa(path,s)."}
+?has(" sleep delay "," "+name+" "){^"Sleep is slp(ms)."}
+?has(" random rand "," "+name+" "){^"Random is rnd():f in [0,1) or rndi(lo,hi):i; seed(n) for determinism."}
+?has(" filter "," "+name+" "){^"Filter is flt(a,f) with a $function name; map(a,f) and red(a,f,init) also exist."}
+?has(" reduce fold "," "+name+" "){^"Fold is red(a,f,init) with a $function name."}
+?has(" zip enumerate "," "+name+" "){^"Iterate by index: @i:0..|a|-1{!i,a[i]}."}
+?has(" format sprintf "," "+name+" "){^"Format by concatenation: \"x=\"+ts(x); kfmt stdlib has kfmtpad/kfmtnum."}
+?has(" len length size count "," "+name+" "){^"Length is |x| (len(x) also works)."}
+?has(" append push add "," "+name+" "){^"Push is a<<v as a statement (push(a,v) also works)."}
+?has(" charat "," "+name+" "){^"String index is s[i] (byte) or uat(s,i) (codepoint)."}
+?has(" substring substr slice "," "+name+" "){^"Slice is s[lo:hi] / a[lo:hi]."}
+?has(" indexof find "," "+name+" "){^"Index search is idx(a,v) for arrays, has(s,sub) for strings."}
+?has(" get "," "+name+" "){^"Map get with default is mget(m,k,default); m[k] errors R104 if missing."}
+^""
+}
+$a_aliasvar(name:s):s{
+?has(" null None nil undefined NaN nan "," "+name+" "){^"There is no null: use a default value (0/\"\"/false), a bool flag, or Result ri/rs with ok(v)/bad(msg)."}
+?has(" True TRUE "," "+name+" "){^"Boolean literals are true/false (lowercase)."}
+?has(" False FALSE "," "+name+" "){^"Boolean literals are true/false (lowercase)."}
+?has(" self this "," "+name+" "){^"self only exists inside a $Type.method(){...} body; elsewhere use the variable name."}
+?has(" undefined "," "+name+" "){^"There is no undefined: define it first with name:=value."}
+^""
+}
+$a_methodalias(name:s):s{
+?has(" append push add "," "+name+" "){^"Push is a<<v as a statement, not a method."}
+?has(" length size count len "," "+name+" "){^"Length is |a|, not a method/field."}
+?has(" pop "," "+name+" "){^"Pop is pop(a), a builtin function."}
+?has(" sort "," "+name+" "){^"Sort in place with sort(a); sorted(a) returns a copy."}
+?has(" reverse "," "+name+" "){^"Reverse with rev(a)."}
+?has(" map "," "+name+" "){^"Map is map(a,f) with a $function name, not a method."}
+?has(" filter "," "+name+" "){^"Filter is flt(a,f) with a $function name."}
+?has(" join "," "+name+" "){^"Join is jn(a,sep)."}
+?has(" split "," "+name+" "){^"Split is sp(s,sep)."}
+?has(" upper toupper "," "+name+" "){^"Uppercase is up(s)."}
+?has(" lower tolower "," "+name+" "){^"Lowercase is lo(s)."}
+?has(" trim strip "," "+name+" "){^"Trim is tr(s)."}
+?has(" replace "," "+name+" "){^"Replace is rep(s,old,new)."}
+?has(" contains includes "," "+name+" "){^"Contains is has(s,sub); array membership is idx(a,v)>=0."}
+?has(" startswith "," "+name+" "){^"Starts-with is pre(s,prefix)."}
+?has(" endswith "," "+name+" "){^"Ends-with is suf(s,suffix)."}
+?has(" keys "," "+name+" "){^"Map keys are mkeys(m)."}
+?has(" tostring toString "," "+name+" "){^"Convert with ts(x)."}
+?has(" charat "," "+name+" "){^"String index is s[i] or uat(s,i)."}
+?has(" slice substring substr "," "+name+" "){^"Slice is s[lo:hi] / a[lo:hi]."}
+?has(" indexof "," "+name+" "){^"Index search is idx(a,v)."}
+?has(" concat "," "+name+" "){^"Concatenate with a+b (arrays) or s+t (strings)."}
+?has(" get "," "+name+" "){^"Map get with default is mget(m,k,default)."}
+?has(" clear remove delete "," "+name+" "){^"Delete a map key with mdel(m,k); arrays are rebuilt by slicing a[lo:hi]."}
+^""
+}
+$a_suggest2(name:s,cands:as):s{
+sug:=a_suggest(name,cands)
+?sug!=""{^sug}
+@c:cands{?c!=""&&(pre(name,c)||pre(c,name)){^c}}
+^""
+}
+$a_fnhint(name:s,fi:i):s{
+h:=a_aliasfn(name)
+?h!=""{^h}
+^a_hintfor(name,fi)
+}
+$a_varhint(name:s,fi:i):s{
+h:=a_aliasvar(name)
+?h!=""{^h}
+^a_hintfor(name,fi)
+}
+$a_fieldhint(bt:s,fname:s,fnames:as):s{
+sug:=a_suggest2(fname,fnames)
+head:=""
+?sug!=""{head:="Did you mean '"+sug+"'? "}
+^head+"Fields of "+bt+": "+jn(fnames,", ")+"."
+}
+$a_methodsof(bt:s):as{
+outv:as:=[]
+owners:as:=[bt]
+@e:a_embeds_of(bt){owners<<e}
+@o:owners{
+@f:fnames{
+?pre(f,o+"."){
+mn2:=f[|o|+1:]
+?idx(outv,mn2)<0{outv<<mn2}
+}
+}
+}
+^outv
+}
+$a_methodhint(bt:s,mname:s):s{
+methods:=a_methodsof(bt)
+?|methods|==0{^bt+" has no methods yet; define $"+bt+"."+mname+"(...){...} first."}
+sug:=a_suggest2(mname,methods)
+head:=""
+?sug!=""{head:="Did you mean '"+sug+"'? "}
+^head+"Methods of "+bt+": "+jn(methods,", ")+". Define $"+bt+"."+mname+"(...){...} if it is new."
+}
+$a_nonstructmethodhint(bt:s,mname:s):s{
+h:=a_methodalias(mname)
+?h!=""{^h}
+^"Methods only exist on %structs; "+bt+" operations are builtins f(x) (length |x|, push a<<v)."
+}
+$a_nonstructfieldhint(bt:s,fname:s):s{
+h:=a_methodalias(fname)
+?h!=""{^h}
+^"Fields only exist on %structs; length is |x|, index is x[i]."
+}
 
 # ---- type_of --------------------------------------------------------------
 $a_builttype(node:i,fi:i):s{
@@ -480,7 +608,7 @@ k:=0;~k<na{at<<a_typeof(kidat(node,k),fi);k+=1}
 ?name=="chrecvt"{^"ai"}
 ?name=="tcprecvb"{^"ai"}
 ?name=="tlsrecvb"{^"ai"}
-?a_isin(name,"zdef zinf zdefl zinfl csprng"){^"ai"}
+?a_isin(name,"zdef zinf zdefl zinfl csprng udprecvb tcprecvbt tlsrecvbt"){^"ai"}
 ?name=="chrecvts"{^"as"}
 ?name=="fut"{^"ui"}
 ?name=="futs"{^"us"}
@@ -495,9 +623,9 @@ k:=0;~k<na{at<<a_typeof(kidat(node,k),fi);k+=1}
 ^"unknown"
 }
 ?a_isin(name,"sp args jarr jkeys ls"){^"as"}
-?a_isin(name,"jn rd ts chr fr fe up lo tr rep cwd env jget jesc jobj hget hpost today date rxf rxr sh base dir ext rvs cap ttl apth home tmpd exe hhead sha256 md5 b64e b64d hex unhex uuid ex padl padr rpt hgeth hposth rln rdb chrecvs tcprecv tcprecvt tlsrecvt tcperr uat uchr uslice awaits futsrace hreq tlsrecv tlserr sqlerr memstat tlsget sha1 memcheck h2get h2post h2req h2ver h2last tlsalpn csprnghex csprngb64"){^"string"}
-?a_isin(name,"rdi ti len ord sys pid hcode now rndi shc cnt fsz fmtm sgn join nproc spn lnew chnew chrecv chnews tcplisten tcpaccept tcpacceptt tcpconnect tcpsend tcpsendb tcpport ulen ucode await futrace tlslisten tlsaccept tlsacceptt tlsconnect tlsconnectv tlsconnecti tlslistenh2 tlsconnecth2 tlsconnecth2i tlssend tlssendb tlsport sqlopen memmark memreset"){^"int"}
-?a_isin(name,"eof fw fa fx has pre suf alp dig aln spc js rxm mkd rm cp mv isd tty mhas mdel ltry chsendt chsendts hush tcpclose uvalid futdone assert assertm tlsclose sqlexec sqlexecp sqlclose tlsset"){^"bool"}
+?a_isin(name,"jn rd ts chr fr fe up lo tr rep cwd env jget jesc jobj hget hpost today date rxf rxr sh base dir ext rvs cap ttl apth home tmpd exe hhead sha256 md5 b64e b64d hex unhex uuid ex padl padr rpt hgeth hposth rln rdb chrecvs tcprecv tcprecvt tlsrecvt tcperr uat uchr uslice awaits futsrace hreq tlsrecv tlserr sqlerr memstat tlsget sha1 memcheck h2get h2post h2req h2ver h2last tlsalpn csprnghex csprngb64 udperr"){^"string"}
+?a_isin(name,"rdi ti len ord sys pid hcode now rndi shc cnt fsz fmtm sgn join nproc spn lnew chnew chrecv chnews tcplisten tcpaccept tcpacceptt tcpconnect tcpsend tcpsendb tcpport ulen ucode await futrace tlslisten tlsaccept tlsacceptt tlsconnect tlsconnectv tlsconnecti tlslistenh2 tlsconnecth2 tlsconnecth2i tlssend tlssendb tlsport sqlopen memmark memreset udpconnect udpbind udpsendb udpsendto tlsstart tlsstarti"){^"int"}
+?a_isin(name,"eof fw fa fx has pre suf alp dig aln spc js rxm mkd rm cp mv isd tty mhas mdel ltry chsendt chsendts hush tcpclose uvalid futdone assert assertm tlsclose sqlexec sqlexecp sqlclose tlsset udpclose"){^"bool"}
 ?name=="flt"{
 ?(na>=1)&&(a_isarray(at[0])){^at[0]}
 ^"unknown"
@@ -1482,7 +1610,22 @@ a_need(at[0]=="ai",name,name+"(bytes:ai) chahiye",node);^
 ?a_isin(name,"zdefl zinfl"){
 a_need((at[0]=="ai")&&(a_isin(at[1],"int bool")),name,name+"(bytes:ai, flag:bool) chahiye",node);^
 }
-?a_isin(name,"tcprecvt tlsrecvt"){
+?name=="udpconnect"{
+a_need((at[0]=="string")&&(a_isin(at[1],"int bool")),name,"udpconnect(host:string, port:int) chahiye",node);^
+}
+?a_isin(name,"udpbind udpclose"){
+a_need(a_isin(at[0],"int bool"),name,name+"(int) chahiye",node);^
+}
+?name=="udpsendb"{
+a_need((a_isin(at[0],"int bool"))&&(at[1]=="ai"),name,"udpsendb(fd:int, bytes:ai) chahiye",node);^
+}
+?name=="udpsendto"{
+a_need((a_isin(at[0],"int bool"))&&(at[1]=="string")&&(a_isin(at[2],"int bool"))&&(at[3]=="ai"),name,"udpsendto(fd:int, host:string, port:int, bytes:ai) chahiye",node);^
+}
+?name=="udprecvb"{
+a_need((a_isin(at[0],"int bool"))&&(a_isin(at[1],"int bool"))&&(a_isin(at[2],"int bool")),name,"udprecvb(fd:int, max:int, timeout_ms:int) chahiye",node);^
+}
+?a_isin(name,"tcprecvt tlsrecvt tcprecvbt tlsrecvbt"){
 a_need((a_isin(at[0],"int bool"))&&(a_isin(at[1],"int bool"))&&(a_isin(at[2],"int bool")),name,name+"(fd/handle:int, max:int, timeout_ms:int) chahiye",node);^
 }
 ?a_isin(name,"ulen uvalid"){
@@ -1539,6 +1682,9 @@ a_need(a_isin(at[0],"int bool")&&a_isin(at[1],"int bool"),name,name+"(int, int) 
 ?a_isin(name,"tlsconnect tlsconnectv tlsconnecti tlsconnecth2 tlsconnecth2i"){
 a_need((at[0]=="string")&&a_isin(at[1],"int bool"),name,name+"(host:string, port:int) chahiye",node);^
 }
+?a_isin(name,"tlsstart tlsstarti"){
+a_need(a_isin(at[0],"int bool")&&(at[1]=="string"),name,name+"(fd:int, host:string) chahiye",node);^
+}
 ?name=="tlssend"{
 a_need(a_isin(at[0],"int bool")&&(at[1]=="string"),name,"tlssend(handle:int, data:string) chahiye",node);^
 }
@@ -1563,7 +1709,7 @@ $a_check_cond(cond:i,fi:i){
 a_check_expr(cond,fi);?aerrmsg!=""{^}
 t:=a_typeof(cond,fi)
 ?(t=="string")||(a_iscomp(t))||(a_isstruct(t))||(a_isresult(t))||(a_isiface(t)){
-a_fail("condition string/array nahi ho sakti (sach/jhooth chahiye)",cond,"")
+a_fail("condition string/array nahi ho sakti (sach/jhooth chahiye), "+t+" diya",cond,"")
 }
 }
 $a_check_expr(node:i,fi:i){
@@ -1607,23 +1753,21 @@ a_fail("Result mein field '"+nv[node]+"' nahi hai; .ok/.val/.err ya .orelse()/.m
 a_fail("interface '"+bt+"' ke field nahi hote, sirf method hain (struct)",node,"");^
 }
 ?a_isstruct(bt)==false{
-a_fail(bt+" struct nahi hai, ."+nv[node]+" field nahi hai",node,"");^
+a_fail(bt+" struct nahi hai, ."+nv[node]+" field nahi hai",node,a_nonstructfieldhint(bt,nv[node]));^
 }
 isemb:=false
 @embv:a_embeds_of(bt){?embv==nv[node]{isemb:=true}}
 ?(structfieldtype(bt,nv[node])=="")&&!isemb{
 cands:=structfields(bt)
 @embv:a_embeds_of(bt){cands<<embv}
-sug:=a_suggest(nv[node],cands)
-hint:="";?sug!=""{hint:="Did you mean '"+sug+"'?"}
-a_fail("struct '"+bt+"' mein field '"+nv[node]+"' nahi hai",node,hint);^
+a_fail("struct '"+bt+"' mein field '"+nv[node]+"' nahi hai",node,a_fieldhint(bt,nv[node],cands));^
 }
 ^
 }
 ?kind=="Name"{
 ?(a_isconst(nv[node]))&&(a_scopetype(fi,nv[node])==""){^}
 ?a_scopetype(fi,nv[node])==""{
-a_fail("variable '"+nv[node]+"' define nahi hai (pehle '"+nv[node]+" := ...' likho)",node,a_hintfor(nv[node],fi))
+a_fail("variable '"+nv[node]+"' define nahi hai (pehle '"+nv[node]+" := ...' likho)",node,a_varhint(nv[node],fi))
 }
 ^
 }
@@ -1678,10 +1822,10 @@ a_fail(bt+" array/map nahi hai, index nahi ho sakta",node,"");^
 }
 it:=a_typeof(kidat(node,1),fi)
 ?(a_ismap(bt))&&(it!=a_keytype(bt))&&!((a_keytype(bt)=="int")&&(it=="bool")){
-a_fail("map ki key sirf "+a_keytype(bt)+" hoti hai (m<val>=string key, n<val>=int key)",kidat(node,1),"");^
+a_fail("map ki key sirf "+a_keytype(bt)+" hoti hai (m<val>=string key, n<val>=int key), "+it+" diya",kidat(node,1),"");^
 }
 ?(a_ismap(bt)==false)&&(a_isin(it,"int bool")==false){
-a_fail("index sirf int hota hai",kidat(node,1),"");^
+a_fail("index sirf int hota hai, "+it+" diya",kidat(node,1),"");^
 }
 ^
 }
@@ -1695,7 +1839,7 @@ k:=1;~k<nkids(node){
 bnd:=kidat(node,k)
 a_check_expr(bnd,fi);?aerrmsg!=""{^}
 ?a_isin(a_typeof(bnd,fi),"int bool")==false{
-a_fail("slice bound index sirf int hota hai",bnd,"");^
+a_fail("slice bound index sirf int hota hai, "+a_typeof(bnd,fi)+" diya",bnd,"");^
 }
 k+=1
 }
@@ -1755,7 +1899,11 @@ k:=0;~k<a_imcount[ii]{
 k+=1
 }
 ?sigix<0{
-a_fail("interface '"+bt+"' ka method '"+mn+"' define nahi hai (struct)",node,"");^
+imethods:as:=[]
+k2:=0;~k2<a_imcount[ii]{imethods<<a_imname[a_imstart[ii]+k2];k2+=1}
+sug2:=a_suggest2(mn,imethods)
+head2:="";?sug2!=""{head2:="Did you mean '"+sug2+"'? "}
+a_fail("interface '"+bt+"' ka method '"+mn+"' define nahi hai (struct)",node,head2+"Methods of "+bt+": "+jn(imethods,", ")+".");^
 }
 pts:=a_imptypes[a_imstart[ii]+sigix]
 ptlist:as:=[]
@@ -1780,7 +1928,10 @@ owner:=""
 a_fail("method '"+mn+"' ambiguous hai: "+a_ambig+" dono se aata hai (struct)",a_snode[a_sidx(bt)],"");^
 }
 ?owner==""{
-a_fail("struct '"+bt+"' ka method '"+mn+"' define nahi hai (struct)",node,"Define $"+bt+"."+mn+"(...){...} first.");^
+?a_isstruct(bt){
+a_fail("'"+bt+"' ka method '"+mn+"' define nahi hai (struct)",node,a_methodhint(bt,mn));^
+}
+a_fail("'"+bt+"' ka method '"+mn+"' define nahi hai (struct)",node,a_nonstructmethodhint(bt,mn));^
 }
 tfi:=a_fnidx(owner+"."+mn)
 ?nkids(node)!=a_fpcount[tfi]{
@@ -1799,7 +1950,11 @@ k+=1
 }
 tfi:=a_fnidx(nv[node])
 ?tfi<0{
-a_fail("function '"+nv[node]+"' define nahi hai",node,a_hintfor(nv[node],fi));^
+vt2:=a_scopetype(fi,nv[node])
+?vt2!=""{
+a_fail("function '"+nv[node]+"' define nahi hai",node,"'"+nv[node]+"' is a "+vt2+" variable, not a function: remove (...) or define $"+nv[node]+"(...){...} (rename one).");^
+}
+a_fail("function '"+nv[node]+"' define nahi hai",node,a_fnhint(nv[node],fi));^
 }
 ?nkids(node)!=a_fpcount[tfi]{
 a_fail("function '"+nv[node]+"' ko "+ts(a_fpcount[tfi])+" argument chahiye, "+ts(nkids(node))+" diye",node,"");^
@@ -1855,7 +2010,8 @@ a_fail("Result/interface par sirf ==/!= chalta hai, woh bhi same type se (struct
 a_fail("string par '"+op+"' nahi chalta",node,"");^
 }
 ?(op=="+")&&((lt=="string")!=(rt=="string")){
-a_fail("string ke saath sirf string jod sakte ho",node,"");^
+got2:=rt;?lt!="string"{got2:=lt}
+a_fail("string ke saath sirf string jod sakte ho, "+got2+" diya",node,"");^
 }
 ?(a_isin(op,"< <= > >="))&&((lt=="string")!=(rt=="string")){
 a_fail("string ki tulna sirf string se hoti hai",node,"");^
@@ -2037,10 +2193,10 @@ a_fail(bt+" array/map nahi hai, index assignment nahi ho sakta",stmt,"");^
 }
 it:=a_typeof(kidat(stmt,1),fi)
 ?(a_ismap(bt))&&(it!=a_keytype(bt))&&!((a_keytype(bt)=="int")&&(it=="bool")){
-a_fail("map ki key sirf "+a_keytype(bt)+" hoti hai (m<val>=string key, n<val>=int key)",kidat(stmt,1),"");^
+a_fail("map ki key sirf "+a_keytype(bt)+" hoti hai (m<val>=string key, n<val>=int key), "+it+" diya",kidat(stmt,1),"");^
 }
 ?(a_ismap(bt)==false)&&(a_isin(it,"int bool")==false){
-a_fail("index sirf int hota hai",kidat(stmt,1),"");^
+a_fail("index sirf int hota hai, "+it+" diya",kidat(stmt,1),"");^
 }
 et:=a_typeof(kidat(stmt,2),fi)
 ?(naux[stmt]=="%=")&&(a_elem(bt)=="float"){
@@ -2201,7 +2357,7 @@ stmt:=parent
 ?start>=0{stmt:=kidat(parent,k)}
 k+=1
 ?term{
-a_warn("W204","ye statement kabhi nahi chalega (unreachable)",stmt,"")
+a_warn("W204","ye statement kabhi nahi chalega (unreachable)",stmt,"Remove it, or move it before the ^/!!/~~/^^ that ends the block.")
 term:=false
 }
 ?a_isin(nk[stmt],"Return Break Continue Exit"){term:=true}
@@ -2257,16 +2413,16 @@ $a_warn_lint(node:i){
 kind:=nk[node]
 ?kind=="If"{
 cond:=kidat(node,0)
-?(nk[cond]=="Literal")&&(naux[cond]=="bool"){a_warn("W207","condition hamesha "+nv[cond]+" hai (constant condition)",node,"")}
+?(nk[cond]=="Literal")&&(naux[cond]=="bool"){a_warn("W207","condition hamesha "+nv[cond]+" hai (constant condition)",node,"Remove the constant branch, or use a real condition.")}
 }
 ?kind=="While"{
 cond2:=kidat(node,0)
-?(nk[cond2]=="Literal")&&(naux[cond2]=="bool")&&(nv[cond2]=="false"||nv[cond2]=="jhooth"||nv[cond2]=="0"){a_warn("W207","condition hamesha false hai (constant condition)",node,"")}
+?(nk[cond2]=="Literal")&&(naux[cond2]=="bool")&&(nv[cond2]=="false"||nv[cond2]=="jhooth"||nv[cond2]=="0"){a_warn("W207","condition hamesha false hai (constant condition)",node,"Remove the constant branch, or use a real condition.")}
 }
 ?kind=="Assign"{
 v:=kidat(node,0)
-?(naux[node]==":="||naux[node]=="=")&&(nk[v]=="Name")&&(nv[v]==nv[node]){a_warn("W208","'"+nv[node]+"' ko khud se assign kiya (self-assignment)",node,"")}
-?(nk[v]=="Literal")&&(naux[v]=="int")&&(((naux[node]=="+="||naux[node]=="-=")&&nv[v]=="0")||(naux[node]=="*="&&nv[v]=="1")){a_warn("W209","'"+nv[node]+naux[node]+nv[v]+"' no-op hai",node,"")}
+?(naux[node]==":="||naux[node]=="=")&&(nk[v]=="Name")&&(nv[v]==nv[node]){a_warn("W208","'"+nv[node]+"' ko khud se assign kiya (self-assignment)",node,"Remove the self-assignment, or assign the intended value.")}
+?(nk[v]=="Literal")&&(naux[v]=="int")&&(((naux[node]=="+="||naux[node]=="-=")&&nv[v]=="0")||(naux[node]=="*="&&nv[v]=="1")){a_warn("W209","'"+nv[node]+naux[node]+nv[v]+"' no-op hai",node,"Remove the no-op, or use the intended amount.")}
 }
 ?kind=="Match"{
 seen:as:=[]
@@ -2277,7 +2433,7 @@ pi:=0;~pi<nkids(csn)-1{
 pat:=kidat(csn,pi)
 ?nk[pat]=="Literal"{
 key:=naux[pat]+":"+nv[pat]
-?idx(seen,key)>=0{a_warn("W206","match case "+nv[pat]+" do baar hai (duplicate case)",node,"")}
+?idx(seen,key)>=0{a_warn("W206","match case "+nv[pat]+" do baar hai (duplicate case)",node,"Remove the duplicate case; the first matching case wins.")}
 seen<<key
 }
 pi+=1
@@ -2309,13 +2465,13 @@ stmt:=kidat(root,k);k+=1
 ?nk[stmt]=="FuncDef"{
 fi:=a_fnidx(nv[stmt])
 ?a_iscalled(fnames[fi])==false{
-a_warn("W202","function '"+fnames[fi]+"' kabhi call nahi hua",stmt,"")
+a_warn("W202","function '"+fnames[fi]+"' kabhi call nahi hua",stmt,"Call it, or remove it; --strict makes warnings errors.")
 }
 i:=0;~i<a_fpcount[fi]{
 pn:=a_fpname[a_fpstart[fi]+i]
 ?(pn=="self")&&has(fnames[fi],"."){i+=1;~~}
 ?(pn!="_")&&(a_isused(fi,pn)==false){
-a_warn("W201","parameter '"+pn+"' use nahi hua",stmt,"")
+a_warn("W201","parameter '"+pn+"' use nahi hua",stmt,"Use it or remove it from the $header and call sites.")
 }
 i+=1
 }
@@ -2323,16 +2479,16 @@ i:=0;~i<|a_lname|{
 ?a_lfn[i]==fi{
 vn:=a_lname[i]
 ?(vn!="_")&&(a_isparam(fi,vn)==false)&&(a_isused(fi,vn)==false){
-a_warn("W201","variable '"+vn+"' use nahi hua",stmt,"")
+a_warn("W201","variable '"+vn+"' use nahi hua",stmt,"Use it or remove the assignment.")
 }
 ?(a_gidx(vn)>=0)&&(idx(a_toploop,vn)<0)&&(a_isparam(fi,vn)==false){
-a_warn("W205","local '"+vn+"' global ko shadow karta hai",stmt,"")
+a_warn("W205","local '"+vn+"' global ko shadow karta hai",stmt,"Rename the local, or declare *"+vn+" to write the global.")
 }
 }
 i+=1
 }
 ?(fret[fi]!="void")&&(a_always_stmts(stmt,a_fpcount[fi])==false){
-a_warn("W203","function '"+fnames[fi]+"' har path par value wapas nahi karta",stmt,"")
+a_warn("W203","function '"+fnames[fi]+"' har path par value wapas nahi karta",stmt,"Add ^value on every path (missing paths return the default 0/\"\"/false); check --strict makes this an error.")
 }
 a_warn_unreach_stmts(stmt,a_fpcount[fi])
 }:{
@@ -2346,7 +2502,7 @@ read:=mhas(a_usedset,"*:"+gname[gi])
 ?(read==false)&&(gname[gi]!="_"){
 node:=a_find_decl(root,gname[gi])
 ?node<0{node:=root}
-a_warn("W201","variable '"+gname[gi]+"' use nahi hua",node,"")
+a_warn("W201","variable '"+gname[gi]+"' use nahi hua",node,"Use it or remove the assignment.")
 }
 gi+=1
 }
@@ -2724,9 +2880,9 @@ rt:=a_gen_get(g_frname,g_frtype,nv[node])
 ?rt!="unknown"{^rt}
 ti2:=idx(g_tmplname,nv[node])
 ?ti2>=0{^a_gen_calltype(g_tmplnode[ti2],node)}
-?a_isin(nv[node],"tcprecv tcperr uat uchr uslice ts fr rd rln awaits futsrace hreq tlsrecv tlserr sqlerr h2get h2post h2req h2ver h2last tlsalpn csprnghex csprngb64"){^"string"}
+?a_isin(nv[node],"tcprecv tcperr uat uchr uslice ts fr rd rln awaits futsrace hreq tlsrecv tlserr sqlerr h2get h2post h2req h2ver h2last tlsalpn csprnghex csprngb64 udperr"){^"string"}
 ?a_isin(nv[node],"ulen ucode await futrace ti"){^"int"}
-?a_isin(nv[node],"awaitt futall csprng"){^"ai"}
+?a_isin(nv[node],"awaitt futall csprng udprecvb tcprecvb tcprecvbt tlsrecvb tlsrecvbt zdef zinf zdefl zinfl"){^"ai"}
 ?nv[node]=="fut"{^"ui"}
 ?nv[node]=="futs"{^"us"}
 ?nv[node]=="tf"{^"float"}

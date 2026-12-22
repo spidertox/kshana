@@ -65,7 +65,7 @@ already impossible and is regression-tested. Fixed in v6.4.0:
   cc name/version fingerprint + flags + mode tags + OS/arch +
   version, so a hostile local user cannot pre-plant a binary in a
   shared temp dir and a compiler upgrade cannot serve stale
-  binaries. `KSHANA_CACHE_DIR` overrides; `--no-cache` disables.
+  binaries. `KSHANA_CACHE_DIR` overrides; `--no-cache` disables. Since v8.55 import errors list nearby .ksh filenames from the importing file's own directory (local diagnostic only, no file contents). Since v8.54 the runtime object is warmed by a detached background process writing only inside that same per-user cache dir (lock dir + atomic rename, no new trust surface; `KSHANA_NO_WARM=1` disables it).
 
 ## v7.2 re-audit (router / ORM / TLS / SQLite / XML / YAML)
 

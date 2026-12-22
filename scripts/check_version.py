@@ -64,6 +64,12 @@ def main():
          "LSP version asserted in v6.3 tests"),
         ("CHANGELOG.md", r"## \[(\d+\.\d+\.\d+)\]", "CHANGELOG top entry"),
         ("release/README.md", r"linux-x86_64, v(\d+\.\d+\.\d+)", "release README"),
+        ("ci/release.yml", r"version \(e\.g\. v(\d+\.\d+\.\d+)\)",
+         "release workflow example version"),
+        ("ci/README.md", r"for example `v(\d+\.\d+\.\d+)`",
+         "CI README release example version"),
+        ("docs/AGENT-QUICKSTART.md", r"one page, v(\d+\.\d+\.\d+)",
+         "agent quickstart"),
     ]
     failures = 0
     for rel, pattern, label in checks:
@@ -91,6 +97,14 @@ def main():
         failures += 1
     else:
         print(f"ok   SPEC.md: title version = {major_minor}")
+
+    # LICENSE must exist (README links it; release zips package it).
+    lic = ROOT / "LICENSE"
+    if lic.is_file() and "MIT License" in lic.read_text(encoding="utf-8"):
+        print("ok   LICENSE exists (MIT)")
+    else:
+        print("FAIL LICENSE missing or not MIT (release zips package it)")
+        failures += 1
 
     # Release-notes draft must exist for this version.
     notes = ROOT / "docs" / "releases" / f"v{version}.md"
