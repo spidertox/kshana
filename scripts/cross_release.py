@@ -16,7 +16,10 @@ Targets:
 Cross binaries are COMPILE-VERIFIED ONLY (magic bytes + size); they
 have not been run on Windows/macOS/arm64 hardware. Windows sockets
 are real Winsock2 since v7.5 (linked -lws2_32 below); TLS/SQLite
-load their DLLs at runtime there; regex is still a stub.
+load their DLLs at runtime there; regex uses the embedded NFA engine
+since v7.7. The zip also carries stdlib/*.ksh and LICENSE (v8.56
+release audit: an extracted binary must resolve &"stdlib/..."
+imports with no repo checkout).
 
 Usage:
   python3 scripts/cross_release.py [--out DIR] [--zip PATH]
@@ -140,11 +143,12 @@ def main() -> int:
                "Cross binaries (windows/macos/linux-arm64) are "
                "compile-verified only; they have not been run on "
                "the target OS. Windows: sockets are real Winsock2 "
-               "(v7.5); TLS/SQLite load DLLs at runtime; regex is "
-               "a stub. Compiling KSHANA programs still "
-               "needs a C compiler on the target machine.",
-               "stdlib/*.ksh from the repo is needed for kweb/kws/"
-               "korm etc. imports.", ""]
+               "(v7.5); TLS/SQLite load DLLs at runtime; regex uses "
+               "the embedded NFA engine. Compiling KSHANA programs "
+               "still needs a C compiler on the target machine.",
+               "stdlib/ in this zip holds the .ksh modules for "
+               "stdlib imports; keep it beside the binary (or "
+               "install it to share/kshana/stdlib).", ""]
     (out / "README-ARTIFACTS.md").write_text("\n".join(readme),
                                              encoding="utf-8")
     if args.zip:
@@ -152,6 +156,9 @@ def main() -> int:
         with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
             for _name, fname, _size in built:
                 z.write(out / fname, fname)
+            for mod in sorted((ROOT / "stdlib").glob("*.ksh")):
+                z.write(mod, "stdlib/" + mod.name)
+            z.write(ROOT / "LICENSE", "LICENSE")
             z.write(out / "SHA256SUMS", "SHA256SUMS")
             z.write(out / "README-ARTIFACTS.md", "README-ARTIFACTS.md")
         print(f"zip: {zpath} {zpath.stat().st_size} bytes "

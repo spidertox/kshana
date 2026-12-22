@@ -10,6 +10,16 @@ script or a Python file. The full trust model and the v6.4.0 audit
 (HTTP protocol restrictions, package-name/URL validation, fuzzing and
 sanitizer results) are in [docs/SECURITY.md](docs/SECURITY.md).
 
+## Release integrity
+
+Release assets are built by the GitHub Actions release workflow
+(`ci/release.yml`) from `release/kshana.c` on each OS runner,
+smoke-tested there (version, fib, stdlib import), and published with
+`SHA256SUMS.txt` — verify downloads with `sha256sum -c
+SHA256SUMS.txt`. The workflow only publishes a version equal to the
+compiler `VERSION` with a committed notes file, and build jobs run
+with a read-only token (only the publish job can write).
+
 ## Supported versions
 
 Only the latest release receives security fixes. There are no

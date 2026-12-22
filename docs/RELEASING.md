@@ -74,11 +74,20 @@ git tag -a vX.Y.Z -m "KSHANA vX.Y.Z"
 git push origin vX.Y.Z
 ```
 
-Then on GitHub: **Releases → Draft a new release → choose tag
-`vX.Y.Z`**, title `KSHANA vX.Y.Z`, paste the body from
-`docs/releases/vX.Y.Z.md`, publish. Optionally attach a tarball of the
-repo at the tag; `release/kshana.c` + `install.sh` are the install
-path, so no binary asset is required.
+Then publish with the release workflow (once `ci/release.yml` has
+been moved to `.github/workflows/release.yml`): pushing the tag, or
+Actions → Release → Run workflow with version `vX.Y.Z`, builds and
+smoke-tests native binaries on Linux/Windows/macOS runners, packages
+binary + `stdlib/` + `README.md` + `LICENSE` per platform with
+`SHA256SUMS.txt`, and creates the release from
+`docs/releases/vX.Y.Z.md`. The workflow refuses a version that does
+not match the compiler `VERSION` or lacks a notes file, and a manual
+dispatch tags the dispatched commit. Before the first run (and after
+any workflow change), audit it locally:
+`python3 scripts/release_audit.py`. The manual fallback remains:
+**Releases → Draft a new release → choose tag `vX.Y.Z`**, paste the
+notes body, publish; `release/kshana.c` + `install.sh` are always a
+valid install path.
 
 After publishing: bump `TERMUX_PKG_VERSION` in `termux/kshana/build.sh`
 to the tag and fill in the tarball SHA256 if submitting to Termux
