@@ -1236,6 +1236,29 @@ read). Serve files safely with `krstaticfile("www", req["path"])`
 `docs/REGISTRY.md` for a worked publish->install example and
 `docs/SECURITY.md` for the full v8.52 audit disposition.
 
+## v8.55: agent error ergonomics
+
+Agents should start at [AGENT-QUICKSTART.md](AGENT-QUICKSTART.md)
+(one page: what to load, canonical rules, traps) and repair with
+`kshana check --canonical --strict --json-errors file.ksh`: one JSON
+object, `errors[]` with line/col/code/message/hint/expected/got/
+context per error. Hints state the canonical form — `str(x)` hints
+`ts(x)`, an unknown field lists the struct's fields, a bad import
+lists nearby `.ksh` files — so most mistakes fix in one retry.
+Demo: `examples/v855.ksh`.
+
+## v8.54: cold-start speed
+
+The first run on a cold cache used to take ~3.65s while the C
+compiler optimised the whole runtime to build a cached runtime
+object. Now the first run compiles in ~0.33s (single translation
+unit, unused runtime dead-stripped) and that runtime object is
+warmed in a background process, so your next changed program is
+fast too (~0.15s). Warm cache hits are ~17ms. `kshana doctor`
+tells you whether the runtime cache is warm; `KSHANA_NO_WARM=1`
+disables background warming and `KSHANA_WARM_SYNC=1` restores the
+old synchronous build. Demo: `examples/v854.ksh`.
+
 ## v8.53: first-run experience
 
 `kshana doctor [--json]` verifies the installation (version, C
@@ -1250,3 +1273,210 @@ relative to your file, then `$KSHANA_STDLIB`, exe-relative
 `~/.kshana/stdlib`, `~/.local/share/kshana/stdlib`, `./stdlib` —
 so tutorial examples work from any directory, not just the repo
 root. Demo: `examples/v853.ksh`.
+
+## v8.56: release readiness
+
+The release workflow (`ci/release.yml`) is audited locally before
+its first GitHub run: `scripts/release_audit.py` simulates version
+validation (dispatch input and tag path), the build flags, the
+version/fib/stdlib smoke, zip packaging, a fresh extract and
+checksum verification. Release zips carry `stdlib/` and `LICENSE`
+beside the binary, so `&"stdlib/..."` imports work from an extracted
+release with no repository checkout. The workflow refuses a version
+that does not match the compiler `VERSION` or lacks
+`docs/releases/<version>.md`. Demo: `examples/v856.ksh`.
+
+## v8.57: UDP sockets and a DNS client in KSHANA
+
+UDP datagrams are builtins now: `udpconnect(host,port)` for a
+connected client socket, `udpbind(port)` for a server socket,
+`udpsendb`/`udpsendto` to send one datagram, `udprecvb(fd,max,ms)`
+to receive one with a timeout, `udpclose`/`udperr` to finish.
+`stdlib/kdns.ksh` builds a DNS client on top in pure KSHANA:
+
+```kshana
+&"stdlib/kdns.ksh"
+r:=kdresolve("1.1.1.1","example.com",kdtype("A"))
+!r.ok,r.first()          # true 93.184.216.34 (with network)
+r=kdquery("1.1.1.1",53,"example.com",kdtype("MX"),2000,2)
+@a:r.answers{!a.value,a.pref}
+```
+
+Timeout and retry count are the caller's (`kdquery` arguments);
+NXDOMAIN and malformed packets come back as `r.ok=false` with
+`r.err` set, never as a thrown error. Demo: `examples/v857.ksh`
+(offline packet parse).
+
+## v8.58: EDNS0 and TCP fallback in kdns
+
+`kdquery` now advertises EDNS0 (1232 bytes), so large TXT/SPF
+answers fit over UDP; if the answer still comes back truncated
+(TC bit), kdns retries over TCP automatically. `r.via_tcp` tells
+you which transport answered and `r.edns_size` is the server's
+advertised UDP size. Use `kdquery2(...,edns_size,tcp_fallback)`
+for control, or `kdquerytcp` to skip UDP entirely:
+
+```
+&"stdlib/kdns.ksh"
+r:=kdresolve("1.1.1.1","example.com",kdtype("TXT"))
+!r.ok,r.first(),r.via_tcp,r.edns_size
+```
+
+## v8.64: MQTT with kmqtt, Redis pub/sub and cluster
+
+`stdlib/kmqtt.ksh` is an MQTT 3.1.1 client in pure KSHANA.
+Sessions are values, so rebind each step and check
+`c.ok`/`c.err`:
+
+```
+&"stdlib/kmqtt.ksh"
+c:=kmqttconnecttls("broker.example.com",8883,10000,"my-client",true)
+c=kmqttsubscribe(c,"sensors/#",1)
+c=kmqttnext(c,5000)
+!c.ok,c.topic,c.payload
+c=kmqttpublishqos(c,"alerts","done",1,false)
+c=kmqttdisconnect(c)
+```
+
+`c.bytes:ai` is the exact payload (NUL-safe); `c.payload` is
+a text view. QoS 1 publishes wait for PUBACK, QoS 1 incoming
+messages are PUBACKed automatically, and a `kmqttnext`
+timeout (`c.kind=="timeout"`) keeps the session usable for
+the next poll. No QoS 2, no last-will, no MQTT 5; send
+`kmqttping(c)` yourself within the keepalive window.
+
+kredis pub/sub and cluster mode:
+
+```
+&"stdlib/kredis.ksh"
+c:=kredisconnectcluster("127.0.0.1",7000,10000)
+c=kredisauth(c,"secret")
+c=kredisget(c,"key")        # MOVED/ASK retried once
+s:=kredisconnect("127.0.0.1",6379,10000)
+s=kredissubscribe(s,["news"])
+s=kredisnext(s,5000)
+!s.ok,s.kind,s.items,s.reply
+```
+
+Enable cluster mode before `kredisauth` so a redirect retry
+can re-authenticate. Demo: `examples/v864.ksh` (offline
+packet codec + redirect parse).
+
+## v8.63: caching with kredis
+
+`stdlib/kredis.ksh` is a Redis client in pure KSHANA.
+Sessions are values, so rebind each step and check
+`c.ok`/`c.err`:
+
+```
+&"stdlib/kredis.ksh"
+c:=kredisconnecttls("redis.example.com",6380,10000,true)
+c=kredisauth(c,"secret")
+c=kredisset(c,"greeting","namaste")
+c=kredisget(c,"greeting")
+!c.ok,c.reply
+c=kredispipeline(c,[["INCR","hits"],["GET","greeting"]])
+!c.ok,c.items
+c=kredisquit(c)
+```
+
+`c.bytes:ai` is the exact GET payload (NUL-safe); `c.reply`
+is a text view and `c.isnull` marks a missing key. Hash and
+list replies land in `c.items` (HGETALL flattened as
+field/value pairs). Demo: `examples/v863.ksh` (offline RESP
+encode/parse + `tlsrecvbt`).
+
+## v8.62: transferring files with kftp
+
+`stdlib/kftp.ksh` is an FTP client in pure KSHANA. Sessions
+are values, so rebind each step and check `c.ok`/`c.err`:
+
+```
+&"stdlib/kftp.ksh"
+c:=kftpconnecttls("ftp.example.com",990,10000,true)
+c=kftplogin(c,"me@example.com","secret")
+c=kftptypei(c)
+c=kftpmlsd(c,"")
+c=kftpretr(c,"hello.txt")
+!c.ok,|c.entries|,|c.bytes|
+c=kftpquit(c)
+```
+
+For explicit FTPS on port 21 use `kftpconnect` then
+`kftpauthtls(c,true)` before login (AUTH TLS must be
+advertised in FEAT; PBSZ/PROT P make the data channel TLS
+too). Downloads land in `c.bytes:ai` exactly as sent;
+`c.data` is a text view (NUL bytes cannot live in a string).
+Uploads: `kftpstor(c,path,text)` or `kftpstorb(c,path,bytes)`.
+Demo: `examples/v862.ksh` (offline PASV/EPSV + LIST/MLSD
+parse).
+
+## v8.61: reading mail with kpop3
+
+`stdlib/kpop3.ksh` is a POP3 client in pure KSHANA. Sessions
+are values, so rebind each step and check `c.ok`/`c.err`:
+
+```
+&"stdlib/kpop3.ksh"
+c:=kpopconnecttls("pop.example.com",995,10000,true)
+c=kpoplogin(c,"me@example.com","secret")
+c=kpopstat(c)
+c=kpopretr(c,1)
+!c.ok,c.count,kpopheader(c.msgs[0].headers,"subject")
+c=kpopquit(c)
+```
+
+For STARTTLS on port 110 use `kpopconnect` then
+`kpopstarttls(c,true)` before login (the STLS capability must
+be advertised). `kpopapop` authenticates with an md5 digest of
+the greeting timestamp, so the password is never sent;
+`kpopdele` marks a message and `kpopquit` commits the marks
+(`kpopdisconnect` rolls them back). Demo: `examples/v861.ksh`
+(offline greeting/dot-unstuff parse).
+
+## v8.60: reading mail with kimap
+
+`stdlib/kimap.ksh` is an IMAP client in pure KSHANA. Sessions
+are values, so rebind each step and check `c.ok`/`c.err`:
+
+```
+&"stdlib/kimap.ksh"
+c:=kimconnecttls("imap.example.com",993,10000,true)
+c=kimlogin(c,"me@example.com","secret")
+c=kimselect(c,"INBOX")
+c=kimsearch(c,"UNSEEN")
+c=kimfetch(c,"1","(UID FLAGS BODY[HEADER] BODY[TEXT])")
+!c.ok,c.exists,c.ids,kimheader(c.msgs[0].headers,"subject")
+c=kimlogout(c)
+```
+
+For STARTTLS on port 143 use `kimconnect` then
+`kimstarttls(c,true)` before LOGIN. `kimstore` sets flags,
+`kimexpunge` removes `\Deleted` messages, `kimappend` adds a
+message. Demo: `examples/v860.ksh` (offline capability/search
+parse).
+
+## v8.59: sending mail with ksmtp
+
+`stdlib/ksmtp.ksh` is an SMTP client in pure KSHANA. The
+one-shot form covers plain, STARTTLS and implicit-TLS servers;
+`ksmmsg` builds the message and header values are checked for
+CR/LF injection:
+
+```
+&"stdlib/ksmtp.ksh"
+msg:=ksmmsg("me@example.com","you@example.com","hi","hello there")
+c:=ksmsend2("smtp.example.com",587,"myhost","me@example.com",
+            ["you@example.com"],msg,10000,"starttls","me","secret")
+!c.ok,c.accepted,c.rejected,c.err
+```
+
+Modes are `"plain"`, `"starttls"`, `"starttls-i"`, `"tls"` and
+`"tls-i"` (`-i` skips certificate verification — dev servers
+only). For step-by-step control use `ksmconnect`,
+`ksmstarttls`, `ksmauthplain`/`ksmauthlogin`, `ksmmail`,
+`ksmrcpt`, `ksmdata`, `ksmquit`; sessions are values, so rebind
+each time (`c:=ksmmail(c,from)`) and check `c.ok`/`c.err`/
+`c.code`. STARTTLS itself is the `tlsstart(fd,host)` builtin,
+which upgrades a connected TCP socket to TLS. Demo:
+`examples/v859.ksh` (offline reply parse + dot-stuffing).

@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Agent-Quickstart — KSHANA</title><style>
+body{font-family:system-ui,sans-serif;max-width:860px;margin:2rem auto;
+padding:0 1rem;line-height:1.55;color:#1a1a2e;background:#fafafa}
+a{color:#b45309} code{background:#e9ecef;padding:.1em .3em;border-radius:4px}
+pre{background:#1a1a2e;color:#e6e6fa;padding:1rem;border-radius:8px;
+overflow-x:auto} pre code{background:none;color:inherit;padding:0}
+table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
+nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
+h1,h2,h3{color:#16213e}
+</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="agent-quickstart.html">Agent-Quickstart</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>KSHANA Agent Quickstart (one page, v8.64.0)</h1>
+<p>KSHANA is designed exclusively for AI coding agents. This page is the</p>
+<p>load-first document: read it, then <a href="cheatsheet.html">CHEATSHEET.md</a> for</p>
+<p>builtins, then <code>SPEC.md</code> / <code>DESIGN-AI.md</code> only for the feature you need.</p>
+<p>Do not load the whole spec to write a small program.</p>
+<h2>Spec load order</h2>
+<p>1. This page — canonical forms, traps, error repair loop.</p>
+<p>2. <a href="cheatsheet.html">CHEATSHEET.md</a> — types, control, every builtin family.</p>
+<p>3. <a href="symbols.html">SYMBOLS.md</a> — a sigil in depth, when unsure.</p>
+<p>4. <code>SPEC.md</code> (repo root) — exact semantics of one feature.</p>
+<p>5. <a href="tutorial.html">TUTORIAL.md</a> — worked programs; <code>examples/</code> — runnable code.</p>
+<p>6. <code>DESIGN-AI.md</code> — why the language looks like this (rarely needed to code).</p>
+<h2>Canonical rules (one construct, one spelling)</h2>
+<pre><code class="language-kshana">$fib(n:i):i{?n&lt;2{^n}^fib(n-1)+fib(n-2)}
+!fib(20)</code></pre>
+<ul>
+<li><code>$name(args):type{...}</code> function, <code>^value</code> return, <code>^^code</code> exit.</li>
+<li><code>x:=value</code> assign/declare (never <code>=</code>; <code>==</code> is comparison only).</li>
+<li><code>!expr</code> print (comma-separated: <code>!&quot;n=&quot;,n</code>), <code>?cond{...}:{...}</code> if/else,</li>
+</ul>
+<p>  <code>~cond{...}</code> while, <code>@i:1..10{...}</code> range (inclusive), <code>@x:arr{...}</code> for-each.</p>
+<ul>
+<li><code>!!</code> break, <code>~~</code> continue, <code>&amp;&amp;</code>/<code>||</code>/<code>!</code> logic, <code>{ }</code> blocks always</li>
+</ul>
+<p>  (indentation means nothing), one statement per line or <code>;</code> separator.</p>
+<ul>
+<li>Types: <code>i</code> int, <code>f</code> float, <code>s</code> string, <code>b</code> bool, <code>v</code> void;</li>
+</ul>
+<p>  <code>ai/af/as/ab</code> arrays, <code>aai</code> nested, <code>mi/ms</code> string-key maps,</p>
+<p>  <code>ni/ns</code> int-key maps, <code>ri/rs</code> Result. Annotate empty literals:</p>
+<p>  <code>a:ai:=[]</code>, <code>m:mi:={}</code>.</p>
+<ul>
+<li>Arrays: <code>[1,2]</code>, <code>a[i]</code>, <code>a[lo:hi]</code>, <code>|a|</code> length, <code>a&lt;&lt;v</code> push</li>
+</ul>
+<p>  (statement only), <code>pop(a)</code>, <code>sort(a)</code>. Maps: <code>m[&quot;k&quot;]</code>, <code>mhas/mget/mdel/mkeys</code>.</p>
+<ul>
+<li>Structs: <code>%Point{x:i,y:i}</code> define, <code>p:=Point{3,4}</code> construct</li>
+</ul>
+<p>  (positional), <code>p.x</code> field, <code>$Point.dist2():i{^self.x*self.x}</code> method.</p>
+<ul>
+<li>Imports: <code>&amp;&quot;relative/path.ksh&quot;</code>, <code>&amp;&quot;stdlib/kjson.ksh&quot;</code>, <code>&amp;&quot;pkg:name&quot;</code>.</li>
+</ul>
+<p>  No <code>std:</code> prefix; stdlib files are <code>k*.ksh</code>.</p>
+<ul>
+<li>Conversions: <code>ti(x)</code> int, <code>tf(x)</code> float, <code>ts(x)</code> string.</li>
+</ul>
+<p>  String + number is an error: write <code>&quot;n=&quot;+ts(n)</code> or <code>!&quot;n=&quot;,n</code>.</p>
+<ul>
+<li>No null/None/undefined: use a default, a bool flag, or <code>ok(v)/bad(msg)</code></li>
+</ul>
+<p>  with a <code>ri/rs</code> Result. Booleans are <code>true/false</code> lowercase.</p>
+<ul>
+<li>Fixed arity everywhere, no defaults/varargs/lambdas. Higher-order</li>
+</ul>
+<p>  builtins take a <code>$function</code> name: <code>map(a,f)</code>, <code>flt(a,f)</code>, <code>red(a,f,init)</code>.</p>
+<ul>
+<li>Builtin names cannot be redefined as functions/structs (E205);</li>
+</ul>
+<p>  variables may shadow them, but do not.</p>
+<ul>
+<li>Legacy Hinglish/English/Unicode aliases still compile, but they are</li>
+</ul>
+<p>  non-canonical: <code>kshana check --canonical</code> rejects them (E104) and</p>
+<p>  <code>kshana fmt -w file.ksh</code> rewrites them to canonical form.</p>
+<h2>Other-language traps (the error hint will say this too)</h2>
+<table>
+<tr><th>You wrote</th><th>Canonical KSHANA</th></tr>
+<tr><th><code>print(x)</code> / <code>prnt(x)</code></th><th><code>!x</code> (print builtin also exists)</th></tr>
+<tr><th><code>str(x)</code> / <code>int(x)</code> / <code>float(x)</code></th><th><code>ts(x)</code> / <code>ti(x)</code> / <code>tf(x)</code></th></tr>
+<tr><th><code>a.append(v)</code> / <code>a.push(v)</code></th><th><code>a&lt;&lt;v</code></th></tr>
+<tr><th><code>a.length</code> / <code>len(a)</code></th><th>`\</th><th>a\</th><th>`</th></tr>
+<tr><th><code>s.upper()</code> / <code>s.split(&quot;,&quot;)</code></th><th><code>up(s)</code> / <code>sp(s,&quot;,&quot;)</code></th></tr>
+<tr><th><code>let x = 1</code> / <code>def f():</code></th><th><code>x:=1</code> / <code>$f(){...}</code></th></tr>
+<tr><th><code>null</code> / <code>None</code> / <code>True</code></th><th>default/Result / <code>true</code></th></tr>
+<tr><th><code>&amp;path</code> / <code>std:json</code> import</th><th><code>&amp;&quot;path.ksh&quot;</code> / <code>&amp;&quot;stdlib/kjson.ksh&quot;</code></th></tr>
+<tr><th>template string with backticks</th><th><code>&quot;text&quot;+ts(x)</code></th></tr>
+<tr><th><code>x = 5</code></th><th><code>x:=5</code> (canonical; <code>=</code> is a legacy alias)</th></tr>
+</table>
+<h2>Error repair loop (read the JSON, fix in one retry)</h2>
+<pre><code class="language-bash">kshana check --canonical --strict --json-errors file.ksh
+kshana run file.ksh
+kshana doctor            # is the install/cc/cache/stdlib healthy?</code></pre>
+<p>On failure stderr is <strong>one JSON object</strong> (exit 1):</p>
+<pre><code class="language-json">{&quot;ok&quot;:false,
+ &quot;error&quot;:{&quot;file&quot;:&quot;f.ksh&quot;,&quot;line&quot;:2,&quot;col&quot;:4,&quot;code&quot;:&quot;E203&quot;,&quot;severity&quot;:&quot;error&quot;,
+          &quot;message&quot;:&quot;index sirf int hota hai, string diya&quot;,
+          &quot;hint&quot;:&quot;Index/slice bounds must be int: a[0], s[1:3]. Convert with ti(x); ...&quot;,
+          &quot;expected&quot;:&quot;int&quot;,&quot;got&quot;:&quot;string&quot;,&quot;context&quot;:&quot;!a[\&quot;0\&quot;]&quot;},
+ &quot;errors&quot;:[ ... every error found in this pass, same shape ... ]}</code></pre>
+<p>How to use it:</p>
+<ul>
+<li><code>errors[]</code> is always present (also for a single error); <code>error</code> is</li>
+</ul>
+<p>  <code>errors[0]</code> for backward compatibility. Fix <strong>all</strong> of <code>errors[]</code></p>
+<p>  before retrying — multi-error collection reports independent errors</p>
+<p>  in one pass (cap 20) and suppresses cascade errors about the</p>
+<p>  <code>unknown</code> type an earlier error caused.</p>
+<ul>
+<li><code>line</code>/<code>col</code> point at the offending token; <code>context</code> is that source line.</li>
+<li><code>expected</code>/<code>got</code> are machine-readable where the fix is a substitution</li>
+</ul>
+<p>  (types, argument counts, canonical spelling, field/method names).</p>
+<ul>
+<li><code>hint</code> states the canonical form to write. For unknown names it is a</li>
+</ul>
+<p>  did-you-mean, the struct&#x27;s field/method list, or the canonical</p>
+<p>  equivalent of the other-language name you used (<code>str</code> -&gt; <code>ts(x)</code>).</p>
+<ul>
+<li><code>code</code> is stable: <code>E100</code> lex, <code>E101</code> indent, <code>E102</code> string,</li>
+</ul>
+<p>  <code>E103</code> syntax, <code>E104</code> non-canonical, <code>E201</code> undefined, <code>E202</code> arity,</p>
+<p>  <code>E203</code> type, <code>E204</code> control flow, <code>E205</code> duplicate/reserved,</p>
+<p>  <code>E206</code> import cycle, <code>E900</code> C backend, <code>E901</code> file/import.</p>
+<p>  Runtime errors are <code>R1xx</code> JSON on stderr with a <code>stack</code>, catchable</p>
+<p>  with <code>??{...}:{...}</code>.</p>
+<ul>
+<li><code>--strict</code> turns warnings (W201-W210, e.g. W203 missing return on</li>
+</ul>
+<p>  some path) into failures with the same <code>error</code>/<code>errors</code> JSON shape</p>
+<p>  plus the original <code>warnings[]</code>. Without <code>--strict</code>, warnings print</p>
+<p>  with a <code>hint:</code> line and the program still runs — a missing return</p>
+<p>  yields the default <code>0</code>/<code>&quot;&quot;</code>/<code>false</code>, so agents should check strict.</p>
+<ul>
+<li>Text mode (no <code>--json-errors</code>) prints the same information:</li>
+</ul>
+<p>  <code>file:line:col: error[E203]: message</code>, then <code>expected:/got:</code> and</p>
+<p>  <code>hint:</code> lines.</p>
+<ul>
+<li>Both compilers (Python seed and self-hosted binary) emit identical</li>
+</ul>
+<p>  error JSON for the audited agent-mistake corpus</p>
+<p>  (<code>tests-symbol/run_v855_tests.py</code> pins it as an oracle).</p>
+<h2>Verify before you claim done</h2>
+<pre><code class="language-bash">kshana check --canonical --strict --json-errors file.ksh   # static gate
+kshana run file.ksh                                        # behaviour
+kshana fmt file.ksh                                        # canonical form</code></pre>
+<p><code>check</code> passing is not &quot;it works&quot;: run it. A merged change is not a</p>
+<p>deployed change. Report exactly what you verified.</p></body></html>

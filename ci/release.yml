@@ -1,30 +1,38 @@
-# KSHANA Release -- workflow se GitHub Release + binaries.
+# KSHANA Release -- publish a GitHub Release with native binaries.
 #
-# NOTE: ye file ci/ mein hai kyunki automation ko .github/workflows/
-# mein write permission nahi hai (403). Enable karne ke liye is file ko
-# .github/workflows/release.yml par move karo, phir:
-#   - Actions tab -> Release -> Run workflow -> version (jaise v8.53.0), ya
-#   - tag push karo: git tag v8.53.0 && git push origin v8.53.0
-# Binaries asli OS runners par bante aur smoke-test hote hain.
+# NOTE: this file lives in ci/ because automation cannot write under
+# .github/workflows/ (403). To enable it, move it once to
+# .github/workflows/release.yml, then either:
+#   - Actions tab -> Release -> Run workflow -> version (e.g. v8.64.0), or
+#   - push a tag: git tag v8.64.0 && git push origin v8.64.0
+# Binaries are built and smoke-tested on real OS runners. The version
+# must match the compiler VERSION and docs/releases/<version>.md must
+# exist, so a typo cannot publish a mislabelled release.
 name: Release
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version tag (jaise v8.53.0)"
+        description: "Version tag (e.g. v8.64.0)"
         required: true
         type: string
   push:
-    tags: ["v*"]
+    tags: ["v*.*.*"]
 
+# Least privilege: only the publish job may write.
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.version || github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
   build:
     name: build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -45,8 +53,33 @@ jobs:
             asset: macos-x86_64
             cc: clang
             exe: kshana
+    env:
+      # Passed through env, never interpolated into the shell script,
+      # so a crafted version string cannot inject commands.
+      VERSION_INPUT: ${{ inputs.version }}
+      REF_NAME: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate version (format, compiler VERSION, release notes)
+        shell: bash
+        run: |
+          version="${VERSION_INPUT:-$REF_NAME}"
+          if ! printf '%s' "$version" | grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'; then
+            echo "ERROR: version '$version' is not a vX.Y.Z tag" >&2
+            exit 1
+          fi
+          compiler_version=$(sed -n 's/^VERSION = "\([0-9][0-9.]*\)"/\1/p' bootstrap/compiler.py | head -n 1)
+          if [ "$version" != "v$compiler_version" ]; then
+            echo "ERROR: version '$version' does not match compiler VERSION 'v$compiler_version'" >&2
+            exit 1
+          fi
+          if [ ! -f "docs/releases/$version.md" ]; then
+            echo "ERROR: docs/releases/$version.md is missing" >&2
+            exit 1
+          fi
+          echo "version ok: $version"
       - name: Build native compiler from release/kshana.c
         shell: bash
         run: |
@@ -54,55 +87,111 @@ jobs:
           case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) extra="-lws2_32";; esac
           ${{ matrix.cc }} -O2 -std=c11 -w -fno-omit-frame-pointer \
             -o "${{ matrix.exe }}" release/kshana.c -lm -pthread $extra
-      - name: Smoke test on this OS
+      - name: Smoke test on this OS (version + fib + stdlib import)
         shell: bash
         run: |
-          ./${{ matrix.exe }} --version
+          version="${VERSION_INPUT:-$REF_NAME}"
+          reported=$(./${{ matrix.exe }} --version)
+          echo "reported: $reported"
+          test "$reported" = "Kshana ${version#v}"
           printf '$fib(n){?n<2{^n}^fib(n-1)+fib(n-2)}!fib(20)' > smoke.ksh
           out=$(./${{ matrix.exe }} run smoke.ksh)
           echo "smoke output: $out"
           test "$out" = "6765"
-      - name: Package
+          # The packaged layout (exe + stdlib/ beside it) must resolve
+          # &"stdlib/..." imports with no repo and no KSHANA_STDLIB.
+          mkdir -p pkg-smoke/stdlib
+          cp "${{ matrix.exe }}" pkg-smoke/
+          cp stdlib/*.ksh pkg-smoke/stdlib/
+          printf '&"stdlib/kjson.ksh"\n!kjvalid("{}")\n' > pkg-smoke/t.ksh
+          out=$(cd pkg-smoke && "./${{ matrix.exe }}" run t.ksh)
+          echo "stdlib smoke output: $out"
+          test "$out" = "true"
+      - name: Package (binary + stdlib + README + LICENSE)
         shell: bash
         run: |
-          version="${{ inputs.version || github.ref_name }}"
-          mkdir -p dist
-          cp "${{ matrix.exe }}" "dist/"
-          cp README.md LICENSE dist/ 2>/dev/null || true
+          version="${VERSION_INPUT:-$REF_NAME}"
+          rm -rf dist
+          mkdir -p dist/stdlib
+          cp "${{ matrix.exe }}" dist/
+          cp README.md LICENSE dist/
+          cp stdlib/*.ksh dist/stdlib/
+          asset="kshana-${version}-${{ matrix.asset }}.zip"
+          rm -f "$asset"
           cd dist
           if command -v zip >/dev/null; then
-            zip -r "../kshana-${version}-${{ matrix.asset }}.zip" .
+            zip -r "../$asset" .
           else
-            python3 -c "import shutil; shutil.make_archive('../kshana-${version}-${{ matrix.asset }}','zip','.')" || \
-            python -c "import shutil; shutil.make_archive('../kshana-${version}-${{ matrix.asset }}','zip','.')"
+            python3 -c "import shutil,sys; shutil.make_archive(sys.argv[1],'zip','.') " "../${asset%.zip}" || \
+            python -c "import shutil,sys; shutil.make_archive(sys.argv[1],'zip','.') " "../${asset%.zip}"
           fi
+          cd ..
+          test -s "$asset"
+          ls -l "$asset"
       - uses: actions/upload-artifact@v4
         with:
           name: kshana-${{ matrix.asset }}
           path: kshana-*.zip
+          if-no-files-found: error
+          retention-days: 7
 
   release:
     name: publish release
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION_INPUT: ${{ inputs.version }}
+      REF_NAME: ${{ github.ref_name }}
+      REF_TYPE: ${{ github.ref_type }}
+      EVENT_NAME: ${{ github.event_name }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           path: assets
           merge-multiple: true
-      - name: Checksums
-        run: cd assets && sha256sum *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Validate version and assets, write checksums
+        shell: bash
+        run: |
+          version="${VERSION_INPUT:-$REF_NAME}"
+          if ! printf '%s' "$version" | grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'; then
+            echo "ERROR: version '$version' is not a vX.Y.Z tag" >&2
+            exit 1
+          fi
+          compiler_version=$(sed -n 's/^VERSION = "\([0-9][0-9.]*\)"/\1/p' bootstrap/compiler.py | head -n 1)
+          test "$version" = "v$compiler_version"
+          test -f "docs/releases/$version.md"
+          count=$(find assets -maxdepth 1 -name '*.zip' | wc -l)
+          echo "zip assets: $count"
+          test "$count" -eq 4
+          cd assets
+          LC_ALL=C sha256sum *.zip > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          cat SHA256SUMS.txt
       - name: Create or update GitHub Release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version="${{ inputs.version || github.ref_name }}"
-          notes="docs/releases/${version}.md"
+          version="${VERSION_INPUT:-$REF_NAME}"
+          notes="docs/releases/$version.md"
           if gh release view "$version" >/dev/null 2>&1; then
+            gh release edit "$version" --title "KSHANA $version" \
+              --notes-file "$notes"
             gh release upload "$version" assets/* --clobber
-          elif [ -f "$notes" ]; then
-            gh release create "$version" assets/* --title "KSHANA $version" --notes-file "$notes"
+          elif [ "$EVENT_NAME" = "push" ]; then
+            # Tag push: the tag already exists; refuse to invent one.
+            gh release create "$version" assets/* --verify-tag \
+              --title "KSHANA $version" --notes-file "$notes"
           else
-            gh release create "$version" assets/* --title "KSHANA $version" --generate-notes
+            # Manual dispatch: create the tag at this exact commit,
+            # not at whatever the default branch points to later.
+            gh release create "$version" assets/* \
+              --target "$GITHUB_SHA" \
+              --title "KSHANA $version" --notes-file "$notes"
           fi

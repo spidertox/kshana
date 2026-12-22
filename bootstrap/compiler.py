@@ -18,15 +18,17 @@ import json
 import math
 import os
 import re
+import shlex
 import shutil
 import subprocess
+import time
 import sys
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-VERSION = "8.53.0"
+VERSION = "8.64.0"
 # Deeply nested (but valid) programs recurse in parser/analyzer/codegen;
 # CPython frames are heap-allocated, so a generous limit is safe and
 # matches the self-hosted compiler, which handles thousands of levels.
@@ -154,6 +156,12 @@ BUILTINS = {"abs": (1, 1), "min": (2, 2), "max": (2, 2), "sqrt": (1, 1),
             "zdef": (1, 1), "zinf": (1, 1), "zdefl": (2, 2), "zinfl": (2, 2),
             # v7.9: socket/TLS receive with timeout (slowloris guard)
             "tcprecvt": (3, 3), "tlsrecvt": (3, 3),
+            # v8.58: raw TCP byte receive with timeout (DNS TCP fallback)
+            "tcprecvbt": (3, 3),
+            # v8.59: STARTTLS upgrade of a connected TCP fd (SMTP)
+            "tlsstart": (2, 2), "tlsstarti": (2, 2),
+            # v8.63: raw TLS byte receive with timeout (FTP data)
+            "tlsrecvbt": (3, 3),
             # v8.42: HTTP/2 client (curl --http2, strict negotiation)
             "h2get": (1, 1), "h2post": (2, 2), "h2req": (4, 4),
             "h2ver": (1, 1), "h2last": (0, 0),
@@ -161,7 +169,11 @@ BUILTINS = {"abs": (1, 1), "min": (2, 2), "max": (2, 2), "sqrt": (1, 1),
             "tlslistenh2": (3, 3), "tlsconnecth2": (2, 2),
             "tlsconnecth2i": (2, 2), "tlsalpn": (1, 1),
             # v8.49: CSPRNG (OS secure random, error-as-value)
-            "csprng": (1, 1), "csprnghex": (1, 1), "csprngb64": (1, 1)}
+            "csprng": (1, 1), "csprnghex": (1, 1), "csprngb64": (1, 1),
+            # v8.57: UDP datagrams (DNS client transport)
+            "udpconnect": (2, 2), "udpbind": (1, 1), "udpsendb": (2, 2),
+            "udpsendto": (4, 4), "udprecvb": (3, 3), "udpclose": (1, 1),
+            "udperr": (0, 0)}
 # Math constants (predefined float names, shadowable): pi, tau, eu.
 CONSTANTS = {"pi": "3.141592653589793", "tau": "6.283185307179586",
              "eu": "2.718281828459045"}
@@ -187,51 +199,161 @@ SYMBOL_TOKENS = {
 
 
 def _classify_error(message: str) -> tuple[str, str]:
-    """Map a human message to a stable machine code + agent-actionable hint."""
-    m = message.lower()
-    rules = [
-        ("c compiler", "E900", "Check the C compiler works (kshana doctor); if it does, report this as a compiler bug."),
-        ("index sirf", "E203", "Index/slice bounds must be int: a[0], s[1:3]."),
-        ("array nahi hai", "E203", "Only arrays (ai/af/as/ab/aai/...), maps (mi/ms/...) and strings can be indexed or iterated; push needs an array."),
-        ("map nahi hai", "E203", "Maps are mi/ms/mai/... (string keys): m[\"k\"], |m|, @k:m{...}, mhas/mdel/mkeys/mget."),
-        ("builtin", "E202", "Check the built-in name and argument count in DESIGN-AI.md."),
-        ("reserved naam", "E205", "Built-in names (abs/min/max/sort/rd/...) cannot be redefined."),
-        ("khaali array", "E203", "Annotate an empty array/map: a:ai:=[], m:mi:={}, or push/assign so the type is inferred."),
-        ("push sirf statement", "E204", "Use a<<value as a statement, not inside an expression."),
-        ("define nahi hai", "E201", "Define it before use: name := value, or $name(...) { ... } for a function."),
-        ("argument chahiye", "E202", "Call the function with exactly the declared number of arguments."),
-        ("nahi daal sakte", "E203", "Assign a value of the variable's inferred/declared type."),
-        ("wapas karta hai", "E203", "Return a value of the function's return type."),
-        ("sirf int", "E203", "Use int operands here (range bounds and % are int-only)."),
+    """Map a human message to a stable machine code + agent-actionable hint.
 
-        ("argument", "E203", "Pass an argument of the parameter's type."),
-        ("string band nahi", "E102", "Close the string with the matching quote on the same line."),
-        ("unknown escape", "E102", "Valid escapes: \\n \\t \\r \\\\ \\\" \\' \\0."),
-        ("string", "E203", "Check operand types; strings support +, ==/!=, </>, index, slice, sp/jn."),
-        ("indent", "E101", "Use { } blocks (symbol syntax) or consistent 4-space indent."),
-        ("expected tha", "E103", "Insert the expected symbol at this position; see DESIGN-AI.md symbol table."),
-        ("expected thi", "E103", "End the statement with ; or a newline, or close the block with }."),
-        ("samajh nahi aaya", "E100", "Remove/replace this character; see DESIGN-AI.md for valid symbols."),
-        ("sirf loop ke andar", "E204", "!! (break) and ~~ (continue) are only valid inside @/~ loops."),
-        ("sirf kaam", "E204", "^ (return) is only valid inside a $ function body."),
-        ("top level", "E204", "Define $ functions only at file top level."),
-        ("do baar define", "E205", "Rename or remove the duplicate definition."),
-        ("duplicate parameter", "E205", "Give each parameter a unique name."),
-        ("khaali hai", "E103", "A block needs at least one statement."),
-        ("c compiler", "E900", "Check the C compiler works (kshana doctor); if it does, report this as a compiler bug."),
-        ("file nahi mili", "E901", "Check the source file path."),
-        ("struct", "E203", "Structs: %Name{field:type} defines, Name{v,...} constructs, p.field reads."),
-        ("import", "E206", "Import with &\"path.ksh\" relative to the importing file; cycles are rejected."),
-        ("match pattern", "E203", "Match patterns are literals of the subject type, or :{ } for default."),
-        ("literal range", "E105", "Int literals fit in signed 64-bit (max 9223372036854775807; write INT64_MIN as -9223372036854775807-1) and float literals must be finite."),
-        ("utf-8 nahi", "E100", "Source files must be UTF-8 text without NUL bytes."),
-        ("nesting bahut gehri", "E105", "Reduce expression/block nesting depth."),
-        ("constant", "E205", "pi/tau/eu are reserved math constants and cannot be assigned."),
+    v8.55: rules are ordered specific-before-generic (a message about a
+    field/argument/condition that mentions "string" must not fall into
+    the generic string rule), unknown characters get a per-character
+    canonical-form hint, and this table is byte-identical to classify()
+    in self/cli.ksh (run_v855_tests.py pins both)."""
+    m = message.lower()
+    if "samajh nahi aaya:" in m:
+        char_hints = {
+        '&': 'Import is &"path.ksh"; logical AND is && (a single & is not an operator).',
+        '`': 'No template strings: use "text"+ts(x) concatenation, or print parts: !"text",x.',
+        '\\': 'Backslash only appears in string escapes (\\n \\\\ \\"); division is /, comments start with #.',
+        '#': '# starts a comment; print is !expr.',
+        '$': '$ defines a function: $name(args){...}; variables are plain names, x:=1.',
+        '@': '@ starts a loop: @i:1..10{...} or @x:arr{...}.',
+        '~': '~ starts a while loop: ~cond{...}; ~~ is continue inside a loop.',
+        '^': '^ returns from a $function: ^value; ^^code exits the process.',
+        '?': '? is if: ?cond{...}:{...}; ?=x{...} is match, ??{...}:{...} is try.',
+        }
+        tail = message.rsplit(":", 1)[-1].strip().strip("'\"")
+        if tail in char_hints:
+            return "E100", char_hints[tail]
+        if tail and ord(tail[0]) > 127:
+            return "E100", ("Unicode glyphs are aliases only; use the ASCII "
+                            "sigil: $ ^ ? @ ~ ! := && || (docs/SYMBOLS.md).")
+    rules = [
+        ('literal range', 'E105', 'Int literals fit in signed 64-bit (max 9223372036854775807; write INT64_MIN as -9223372036854775807-1) and float literals must be finite.'),
+        ('utf-8 nahi', 'E100', 'Source files must be UTF-8 text without NUL bytes.'),
+        ('nesting bahut gehri', 'E105', 'Reduce expression/block nesting depth (limit 1000); split into $functions or intermediate variables.'),
+        ('string band nahi', 'E102', 'Close the string with the matching quote on the same line: "text".'),
+        ('unknown escape', 'E102', 'Valid escapes: \\n \\t \\r \\\\ \\" \\\' \\0. For a literal backslash write \\\\; regex patterns need doubled backslashes.'),
+        ('c compiler', 'E900', 'Check the C compiler works (kshana doctor); if it does, report this as a compiler bug.'),
+        ('statement ke baad', 'E103', 'One statement per line (or ; separator). Missing sigil? $f(){...} function, ?cond{...} if, @x:a{...} loop, !expr print, x:=value assign, ^value return.'),
+        ('expected tha', 'E103', 'Insert the expected symbol at this position; arguments are comma-separated f(a,b), blocks use { }. See docs/AGENT-QUICKSTART.md.'),
+        ('expected thi', 'E103', 'End the statement with ; or a newline, or close the block with }.'),
+        ('non-canonical', 'E104', 'Use the canonical spelling in the message (one construct, one spelling), or run: kshana fmt -w <file.ksh>.'),
+        ('unknown type', 'E203', 'Canonical types: i f s b v, arrays ai/af/as/ab/aai, maps mi/ms/ni, Result ri/rs, or a %StructName. int->i, float->f, string->s, bool->b, void->v.'),
+        ('result type samajh', 'E203', 'Annotate the Result type: r:ri:=bad("msg") or return bad(...) from a function declared :ri.'),
+        ('block khaali', 'E103', 'A block needs at least one statement: ?cond{!0} -- or remove the empty block/branch.'),
+        ('khaali array', 'E203', 'Annotate an empty array/map: a:ai:=[], m:mi:={}, or push/assign so the type is inferred.'),
+        ('value wapas karni', 'E203', 'Return a value on every path: ^value. For no value, declare the function :v and use bare ^.'),
+        ('void', 'E203', 'void (:v) means no value: call it as a statement f(), do not assign/print/return its result.'),
+        ('index sirf', 'E203', 'Index/slice bounds must be int: a[0], s[1:3]. Convert with ti(x); string keys only work on maps m["k"].'),
+        ('array/map nahi hai', 'E203', 'Only arrays (ai/af/as/ab/aai/...), maps (mi/ms/...) and strings can be indexed; length is |x|.'),
+        ('map ki key', 'E203', 'String-key maps are m<val>: m["k"]; int-key maps are n<val>: n[1]. Match the key type to the map type.'),
+        ('condition', 'E203', 'Conditions must be bool or int (0=false): write an explicit comparison, e.g. s!="" or |a|>0.'),
+        ('ka field', 'E203', "Pass a value of the field's declared type (convert with ti/tf/ts if needed); fields are positional in %Name{...} order."),
+        ('ka argument', 'E203', "Pass an argument of the parameter's type (convert with ti/tf/ts if needed)."),
+        ('match pattern', 'E203', 'Match patterns are literals of the subject type, or :{ } for default: ?=x{1{...}:{{...}}}.'),
+        ('string ke saath', 'E203', 'Convert the other side first: "a"+ts(1), or print separately: !"a",1.'),
+        ('string par', 'E203', 'Strings support +, ==/!=, </>, index s[0], slice s[1:3], sp/jn. Convert numbers with ts(x).'),
+        ('string ki tulna', 'E203', 'Compare strings with strings: convert with ts(x), or parse the string with ti(s)/tf(s).'),
+        ('mix nahi', 'E203', 'Arrays/maps are homogeneous: make every element the same type (convert with ts/ti/tf) or use separate variables.'),
+        ('struct nahi hai', 'E203', '.field/.method() only work on %structs. Length is |a|, push is a<<v, other operations are builtins f(x).'),
+        ('mein field', 'E203', "Use one of the struct's fields (listed in the hint), or add the field to the %Name{...} definition."),
+        ('ka method', 'E201', 'Use a method listed in the hint, or define $Type.name(...){...} first. Builtins are called as f(x), not x.f().'),
+        ('builtin', 'E202', 'Check the built-in name and argument count in docs/CHEATSHEET.md; fixed arity everywhere, no defaults.'),
+        ('reserved naam', 'E205', 'Built-in names (abs/min/max/sort/rd/...) cannot be redefined as functions/structs; rename it. Variables may shadow builtins, but avoid that too.'),
+        ('push sirf statement', 'E204', 'Use a<<value as a statement on its own line, not inside an expression.'),
+        ('define nahi hai', 'E201', 'Define it before use: name:=value, $name(...){...} for a function, %Name{...} for a struct. Check spelling against the hint.'),
+        ('argument chahiye', 'E202', 'Pass exactly the declared number of arguments (no defaults, no varargs); struct fields are positional in definition order.'),
+        ('nahi daal sakte', 'E203', "Assign a value of the variable's declared/inferred type (convert with ti/tf/ts), or rename for a new variable of the other type."),
+        ('wapas karta hai', 'E203', "Return a value of the function's declared return type (convert with ti/tf/ts), or change the :type in the $header."),
+        ('sirf int', 'E203', 'Use int operands here (range bounds @i:a..b and % are int-only); convert with ti(x).'),
+        ('indent', 'E101', 'Use { } blocks (canonical symbol syntax, indentation ignored) or consistent 4-space indent.'),
+        ('samajh nahi aaya', 'E100', 'Remove/replace this character; canonical sigils: $ ^ ? @ ~ ! := && ||. See docs/AGENT-QUICKSTART.md.'),
+        ('sirf loop ke andar', 'E204', '!! (break) and ~~ (continue) are only valid inside @/~ loops.'),
+        ('sirf kaam', 'E204', '^ (return) is only valid inside a $ function body; at top level use ^^code to exit.'),
+        ('top level', 'E204', 'Define $ functions, %structs and &imports only at file top level.'),
+        ('cycle hai', 'E206', 'Remove the cycle: imports must form a DAG, structs cannot contain themselves by value.'),
+        ('do baar define', 'E205', 'Rename or remove the duplicate definition (one definition per name).'),
+        ('duplicate', 'E205', 'Give each parameter/field/case a unique name/value.'),
+        ('file nahi mili', 'E901', 'Check the path: imports are &"relative/path.ksh" (relative to the importing file), &"stdlib/kjson.ksh", or &"pkg:name" after kshana install.'),
+        ('import', 'E206', 'Import with &"path.ksh" relative to the importing file; cycles are rejected.'),
+        ('array nahi hai', 'E203', 'Only arrays (ai/af/as/ab/aai/...) can be pushed/sliced/iterated like that; maps use m["k"], strings use s[lo:hi].'),
+        ('map nahi hai', 'E203', 'Maps are mi/ms/mai/... (string keys) or ni/ns/... (int keys): m["k"], |m|, @k:m{...}, mhas/mdel/mkeys/mget.'),
+        ('khaali hai', 'E103', 'A block needs at least one statement: ?cond{!0} -- or remove the empty block/branch.'),
+        ('struct', 'E203', 'Structs: %Name{field:type} defines, Name{v,...} constructs (positional), p.field reads, $Name.m(){...} defines a method.'),
+        ('constant', 'E205', 'pi/tau/eu are reserved math constants and cannot be assigned; rename the variable.'),
+        ('string', 'E203', 'Check operand types; strings support +, ==/!=, </>, index, slice, sp/jn. Convert with ts(x)/ti(s).'),
+        ('argument', 'E203', "Pass an argument of the parameter's type (convert with ti/tf/ts if needed)."),
     ]
     for needle, code, hint in rules:
         if needle in m:
             return code, hint
-    return "E999", "See DESIGN-AI.md / SPEC.md for the valid syntax."
+    return "E999", ("See docs/AGENT-QUICKSTART.md for canonical forms; "
+                    "kshana check --canonical --json-errors <file> gives "
+                    "the machine-readable error.")
+
+
+def _expected_got(message: str) -> tuple[str, str]:
+    """Derive (expected, got) for the JSON error from the message text,
+    so an agent can fix in one retry without parsing Hinglish prose.
+    Mirrored exactly by expgot() in self/cli.ksh (v8.55)."""
+    msg = message
+    if " expected tha, lekin " in msg:
+        exp, _, rest = msg.partition(" expected tha, lekin ")
+        return exp, rest.removesuffix(" mila")
+    m = re.search(r"ko (\d+) argument chahiye, (\d+) diye", msg)
+    if m:
+        return f"{m.group(1)} arguments", f"{m.group(2)} arguments"
+    m = re.search(r"ko (\d+) argument chahiye", msg)
+    if m:
+        return f"{m.group(1)} arguments", ""
+    m = re.search(r"'[^']+' (\S+) hai, usme (\S+) nahi daal", msg)
+    if m:
+        return m.group(1), m.group(2)
+    m = re.search(r"ka (?:argument|field '[^']+') (\S+) hai, (\S+) diya", msg)
+    if m:
+        return m.group(1), m.group(2)
+    m = re.search(r"(\S+) wapas karta hai, (\S+) nahi", msg)
+    if m:
+        return m.group(1), m.group(2)
+    m = re.search(r"ko (\S+) value wapas karni hai", msg)
+    if m:
+        return f"{m.group(1)} value", "bare ^ (no value)"
+    m = re.search(r"index sirf int hota hai, (\S+) diya", msg)
+    if m:
+        return "int", m.group(1)
+    m = re.search(r"map ki key sirf (\S+) hoti hai.*?, (\S+) diya", msg)
+    if m:
+        return m.group(1), m.group(2)
+    m = re.search(r"string ke saath sirf string jod sakte ho, (\S+) diya", msg)
+    if m:
+        return "string", m.group(1)
+    m = re.search(r"condition .*?, (\S+) diya", msg)
+    if m:
+        return "bool or int", m.group(1)
+    m = re.search(r"struct '([^']+)' mein field '([^']+)' nahi hai", msg)
+    if m:
+        return f"field of {m.group(1)}", m.group(2)
+    m = re.search(r"'([^']+)' ka method '([^']+)' define nahi hai", msg)
+    if m:
+        return f"method of {m.group(1)}", m.group(2)
+    m = re.search(r"(function|variable|struct|interface) '([^']+)' define nahi hai", msg)
+    if m:
+        return f"defined {m.group(1)}", m.group(2)
+    m = re.search(r"import file nahi mili: (.+)$", msg)
+    if m:
+        return "existing .ksh file", m.group(1)
+    m = re.search(r"'([^']+)' reserved naam hai", msg)
+    if m:
+        return "non-reserved name", m.group(1)
+    m = re.search(r"unknown type '([^']+)'", msg)
+    if m:
+        return "i/f/s/b/v/ai/mi/StructName", m.group(1)
+    m = re.search(r"canonical hai '([^']+)'", msg)
+    if m:
+        first = re.search(r"'([^']+)'", msg)
+        return m.group(1), first.group(1) if first else ""
+    m = re.search(r"match pattern (\S+) hai, subject (\S+) hai", msg)
+    if m:
+        return m.group(2), m.group(1)
+    return "", ""
 
 
 class KshanaError(Exception):
@@ -241,11 +363,7 @@ class KshanaError(Exception):
         auto_code, auto_hint = _classify_error(message)
         self.code = code or auto_code
         self.hint = hint or auto_hint
-        # expected/got extracted from parser phrasing when present
-        self.expected = self.got = ""
-        if " expected tha, lekin " in message:
-            self.expected, _, rest = message.partition(" expected tha, lekin ")
-            self.got = rest.removesuffix(" mila")
+        self.expected, self.got = _expected_got(message)
         loc = f"{filename}:" if filename else ""
         if line:
             loc += f"{line}:{col}: " if col else f"{line}: "
@@ -299,7 +417,7 @@ class Token:
             return "indent"
         if self.kind == "DEDENT":
             return "dedent"
-        return repr(self.value)
+        return f"'{self.value}'"
 
 
 class Lexer:
@@ -1736,6 +1854,70 @@ class Analyzer:
         close = difflib.get_close_matches(name, candidates, n=1, cutoff=0.7)
         return close[0] if close else ""
 
+    # v8.55 agent-error ergonomics: other-language names an agent
+    # reaches for first get the canonical KSHANA form, not "define it".
+    _ALIAS_FN = {'print': 'Print is !expr, no function needed: !x or !"a",x.', 'println': 'Print is !expr, no function needed: !x or !"a",x.', 'prnt': 'Print is !expr, no function needed: !x or !"a",x.', 'echo': 'Print is !expr, no function needed: !x or !"a",x.', 'log': 'Print is !expr, no function needed: !x or !"a",x.', 'str': 'Convert to string with ts(x).', 'string': 'Convert to string with ts(x).', 'tostring': 'Convert to string with ts(x).', 'int': 'Convert/parse to int with ti(x) (ti("42")=42).', 'integer': 'Convert/parse to int with ti(x) (ti("42")=42).', 'parseint': 'Convert/parse to int with ti(x) (ti("42")=42).', 'float': 'Convert/parse to float with tf(x).', 'double': 'Convert/parse to float with tf(x).', 'parsefloat': 'Convert/parse to float with tf(x).', 'input': 'Read stdin with rd() (line), rdi() (int) or rdf() (float).', 'readline': 'Read stdin with rd() (line), rdi() (int) or rdf() (float).', 'prompt': 'Read stdin with rd() (line), rdi() (int) or rdf() (float).', 'upper': 'Uppercase is up(s); lowercase is lo(s).', 'toupper': 'Uppercase is up(s); lowercase is lo(s).', 'lower': 'Lowercase is lo(s); uppercase is up(s).', 'tolower': 'Lowercase is lo(s); uppercase is up(s).', 'strip': 'Trim whitespace with tr(s).', 'trim': 'Trim whitespace with tr(s).', 'split': 'Split is sp(s,sep):as.', 'join': 'Join is jn(a,sep):s.', 'replace': 'Replace is rep(s,old,new).', 'contains': 'Contains is has(s,sub); array index is idx(a,v).', 'includes': 'Contains is has(s,sub); array index is idx(a,v).', 'startswith': 'Starts-with is pre(s,prefix); ends-with is suf(s,suffix).', 'endswith': 'Ends-with is suf(s,suffix); starts-with is pre(s,prefix).', 'keys': 'Map keys are mkeys(m); values via @k:m{!m[k]}.', 'range': 'Ranges are loops: @i:1..10{...} (inclusive), not a function.', 'type': 'Types are static (i/f/s/b/ai/mi/%Struct); there is no runtime type(). Annotate x:i:=... if needed.', 'typeof': 'Types are static (i/f/s/b/ai/mi/%Struct); there is no runtime type(). Annotate x:i:=... if needed.', 'exit': 'Exit the process with ^^code at statement level.', 'quit': 'Exit the process with ^^code at statement level.', 'throw': 'Throw with thr(msg); catch with ??{...}:{...} and ex().', 'raise': 'Throw with thr(msg); catch with ??{...}:{...} and ex().', 'list': 'Array literal is [1,2,3] (type ai); empty needs a:ai:=[] .', 'array': 'Array literal is [1,2,3] (type ai); empty needs a:ai:=[] .', 'dict': 'Map literal is {"k":1} (type mi); empty needs m:mi:={} .', 'map': 'Map literal is {"k":1} (type mi); empty needs m:mi:={} .', 'object': 'Map literal is {"k":1} (type mi); empty needs m:mi:={} .', 'open': 'Read a file with fr(path):s (fe() gives the error); write with fw(path,s).', 'readfile': 'Read a file with fr(path):s (fe() gives the error); write with fw(path,s).', 'writefile': 'Write a file with fw(path,s):b; append with fa(path,s).', 'sleep': 'Sleep is slp(ms).', 'delay': 'Sleep is slp(ms).', 'random': 'Random is rnd():f in [0,1) or rndi(lo,hi):i; seed(n) for determinism.', 'rand': 'Random is rnd():f in [0,1) or rndi(lo,hi):i; seed(n) for determinism.', 'filter': 'Filter is flt(a,f) with a $function name; map(a,f) and red(a,f,init) also exist.', 'reduce': 'Fold is red(a,f,init) with a $function name.', 'fold': 'Fold is red(a,f,init) with a $function name.', 'zip': 'Iterate by index: @i:0..|a|-1{!i,a[i]}.', 'enumerate': 'Iterate by index: @i:0..|a|-1{!i,a[i]}.', 'format': 'Format by concatenation: "x="+ts(x); kfmt stdlib has kfmtpad/kfmtnum.', 'sprintf': 'Format by concatenation: "x="+ts(x); kfmt stdlib has kfmtpad/kfmtnum.', 'len': 'Length is |x| (len(x) also works).', 'length': 'Length is |x| (len(x) also works).', 'size': 'Length is |x| (len(x) also works).', 'count': 'Length is |x| (len(x) also works).', 'append': 'Push is a<<v as a statement (push(a,v) also works).', 'push': 'Push is a<<v as a statement (push(a,v) also works).', 'add': 'Push is a<<v as a statement (push(a,v) also works).', 'charat': 'String index is s[i] (byte) or uat(s,i) (codepoint).', 'substring': 'Slice is s[lo:hi] / a[lo:hi].', 'substr': 'Slice is s[lo:hi] / a[lo:hi].', 'slice': 'Slice is s[lo:hi] / a[lo:hi].', 'indexof': 'Index search is idx(a,v) for arrays, has(s,sub) for strings.', 'find': 'Index search is idx(a,v) for arrays, has(s,sub) for strings.', 'get': 'Map get with default is mget(m,k,default); m[k] errors R104 if missing.'}
+    _ALIAS_VAR = {'null': 'There is no null: use a default value (0/""/false), a bool flag, or Result ri/rs with ok(v)/bad(msg).', 'None': 'There is no null: use a default value (0/""/false), a bool flag, or Result ri/rs with ok(v)/bad(msg).', 'nil': 'There is no null: use a default value (0/""/false), a bool flag, or Result ri/rs with ok(v)/bad(msg).', 'undefined': 'There is no null: use a default value (0/""/false), a bool flag, or Result ri/rs with ok(v)/bad(msg).', 'NaN': 'There is no null: use a default value (0/""/false), a bool flag, or Result ri/rs with ok(v)/bad(msg).', 'nan': 'There is no null: use a default value (0/""/false), a bool flag, or Result ri/rs with ok(v)/bad(msg).', 'True': 'Boolean literals are true/false (lowercase).', 'TRUE': 'Boolean literals are true/false (lowercase).', 'False': 'Boolean literals are true/false (lowercase).', 'FALSE': 'Boolean literals are true/false (lowercase).', 'self': 'self only exists inside a $Type.method(){...} body; elsewhere use the variable name.', 'this': 'self only exists inside a $Type.method(){...} body; elsewhere use the variable name.', 'undefined': 'There is no undefined: define it first with name:=value.'}
+    _METHOD_ALIAS = {'append': 'Push is a<<v as a statement, not a method.', 'push': 'Push is a<<v as a statement, not a method.', 'add': 'Push is a<<v as a statement, not a method.', 'length': 'Length is |a|, not a method/field.', 'size': 'Length is |a|, not a method/field.', 'count': 'Length is |a|, not a method/field.', 'len': 'Length is |a|, not a method/field.', 'pop': 'Pop is pop(a), a builtin function.', 'sort': 'Sort in place with sort(a); sorted(a) returns a copy.', 'reverse': 'Reverse with rev(a).', 'map': 'Map is map(a,f) with a $function name, not a method.', 'filter': 'Filter is flt(a,f) with a $function name.', 'join': 'Join is jn(a,sep).', 'split': 'Split is sp(s,sep).', 'upper': 'Uppercase is up(s).', 'toupper': 'Uppercase is up(s).', 'lower': 'Lowercase is lo(s).', 'tolower': 'Lowercase is lo(s).', 'trim': 'Trim is tr(s).', 'strip': 'Trim is tr(s).', 'replace': 'Replace is rep(s,old,new).', 'contains': 'Contains is has(s,sub); array membership is idx(a,v)>=0.', 'includes': 'Contains is has(s,sub); array membership is idx(a,v)>=0.', 'startswith': 'Starts-with is pre(s,prefix).', 'endswith': 'Ends-with is suf(s,suffix).', 'keys': 'Map keys are mkeys(m).', 'tostring': 'Convert with ts(x).', 'toString': 'Convert with ts(x).', 'charat': 'String index is s[i] or uat(s,i).', 'slice': 'Slice is s[lo:hi] / a[lo:hi].', 'substring': 'Slice is s[lo:hi] / a[lo:hi].', 'substr': 'Slice is s[lo:hi] / a[lo:hi].', 'indexof': 'Index search is idx(a,v).', 'concat': 'Concatenate with a+b (arrays) or s+t (strings).', 'get': 'Map get with default is mget(m,k,default).', 'clear': 'Delete a map key with mdel(m,k); arrays are rebuilt by slicing a[lo:hi].', 'remove': 'Delete a map key with mdel(m,k); arrays are rebuilt by slicing a[lo:hi].', 'delete': 'Delete a map key with mdel(m,k); arrays are rebuilt by slicing a[lo:hi].'}
+
+    def _suggest(self, name, candidates) -> str:
+        close = difflib.get_close_matches(name, candidates, n=1, cutoff=0.7)
+        if close:
+            return close[0]
+        for c in candidates:  # dist->dist2, xx->x (prefix either way)
+            if c and (name.startswith(c) or c.startswith(name)):
+                return c
+        return ""
+
+    def _fn_hint(self, name, scope) -> str:
+        if name in self._ALIAS_FN:
+            return self._ALIAS_FN[name]
+        sug = self._did_you_mean(name, scope)
+        return f"Did you mean '{sug}'?" if sug else ""
+
+    def _var_hint(self, name, scope) -> str:
+        if name in self._ALIAS_VAR:
+            return self._ALIAS_VAR[name]
+        sug = self._did_you_mean(name, scope)
+        return f"Did you mean '{sug}'?" if sug else ""
+
+    def _field_hint(self, bt, fname, fnames) -> str:
+        sug = self._suggest(fname, fnames)
+        head = f"Did you mean '{sug}'? " if sug else ""
+        return head + f"Fields of {bt}: {', '.join(fnames)}."
+
+    def _methods_of(self, bt) -> list:
+        out = []
+        for owner in [bt] + self.embeds_of(bt):
+            for key in self.functions:
+                if key.startswith(owner + "."):
+                    m = key[len(owner) + 1:]
+                    if m not in out:
+                        out.append(m)
+        return out
+
+    def _method_hint(self, bt, mname) -> str:
+        methods = self._methods_of(bt)
+        if not methods:
+            return (f"{bt} has no methods yet; define "
+                    f"${bt}.{mname}(... ){{...}} first.").replace("(... )", "(...)")
+        sug = self._suggest(mname, methods)
+        head = f"Did you mean '{sug}'? " if sug else ""
+        return (head + f"Methods of {bt}: {', '.join(methods)}. "
+                f"Define ${bt}.{mname}(... ){{...}} if it is new.").replace("(... )", "(...)")
+
+    def _nonstruct_method_hint(self, bt, mname) -> str:
+        if mname in self._METHOD_ALIAS:
+            return self._METHOD_ALIAS[mname]
+        return (f"Methods only exist on %structs; {bt} operations are "
+                f"builtins f(x) (length |x|, push a<<v).")
+
+    def _nonstruct_field_hint(self, bt, fname) -> str:
+        if fname in self._METHOD_ALIAS:
+            return self._METHOD_ALIAS[fname]
+        return ("Fields only exist on %structs; length is |x|, "
+                "index is x[i].")
+
     # scope collection ------------------------------------------------------
     def collect(self):
         # Interfaces first (%%Name), then structs (%Name[:Iface,...]).
@@ -2263,7 +2445,7 @@ class Analyzer:
             return "float" if arg_t and arg_t[0] == "af" else "int"
         if name == "pop":
             return self.elem_of(arg_t[0]) if arg_t else "unknown"
-        if name in ("tcprecvb", "tlsrecvb", "zdef", "zinf", "zdefl", "zinfl", "csprng"):
+        if name in ("tcprecvb", "tcprecvbt", "tlsrecvb", "tlsrecvbt", "zdef", "zinf", "zdefl", "zinfl", "csprng", "udprecvb"):
             return "ai"
         if name in ("sp", "args", "jarr", "jkeys", "ls"):
             return "as"
@@ -2276,7 +2458,7 @@ class Analyzer:
                     "tcprecv", "tcprecvt", "tlsrecvt", "tcperr", "uat", "uchr", "uslice", "awaits", "memstat", "tlsget", "sha1", "memcheck",
                     "futsrace", "hreq", "tlsrecv", "tlserr", "sqlerr",
                     "h2get", "h2post", "h2req", "h2ver", "h2last", "tlsalpn",
-                    "csprnghex", "csprngb64"):
+                    "csprnghex", "csprngb64", "udperr"):
             return "string"
         if name in ("rdi", "ti", "len", "ord", "sys", "pid", "hcode", "now",
                     "rndi", "shc", "cnt", "fsz", "fmtm", "sgn", "join",
@@ -2286,7 +2468,9 @@ class Analyzer:
                     "futrace", "tlslisten", "tlsaccept", "tlsacceptt",
                     "tlsconnect", "tlsconnectv", "tlsconnecti", "tlslistenh2",
                     "tlsconnecth2", "tlsconnecth2i", "tlssend", "tlssendb", "tlsport",
-                    "sqlopen", "memmark", "memreset"):
+                    "tlsstart", "tlsstarti",
+                    "sqlopen", "memmark", "memreset", "udpconnect", "udpbind",
+                    "udpsendb", "udpsendto"):
             return "int"
         if name in ("tf", "jnum", "clock", "rnd"):
             return "float"
@@ -2294,7 +2478,7 @@ class Analyzer:
                     "aln", "spc", "js", "rxm", "mkd", "rm", "cp", "mv", "isd",
                     "tty", "mhas", "mdel", "ltry", "chsendt", "chsendts",
                     "hush", "tcpclose", "uvalid", "futdone", "assert", "assertm",
-                    "tlsclose", "sqlexec", "sqlexecp", "sqlclose", "tlsset"):
+                    "tlsclose", "sqlexec", "sqlexecp", "sqlclose", "tlsset", "udpclose"):
             return "bool"
         if name in ("fr", "fe", "up", "lo", "tr", "rep"):
             return "string"
@@ -2345,6 +2529,11 @@ class Analyzer:
         self.compute_warnings()
 
     def _collect_error(self, exc):
+        # v8.55: suppress cascade errors about the "unknown" type that
+        # an earlier error already caused (fix the first, they vanish).
+        if self.errors and (" unknown " in exc.message
+                            or exc.message.startswith("unknown ")):
+            return
         key = (exc.line, exc.col, exc.message)
         if len(self.errors) < 20 and key not in {
                 (e.line, e.col, e.message) for e in self.errors}:
@@ -2522,10 +2711,10 @@ class Analyzer:
                 if self.is_map(bt) and it != self.key_type(bt) \
                         and not (self.key_type(bt) == "int" and it == "bool"):
                     self.error(f"map ki key sirf {self.key_type(bt)} hoti hai "
-                               f"(m<val>=string key, n<val>=int key)",
+                               f"(m<val>=string key, n<val>=int key), {it} diya",
                                stmt.index)
                 if self.is_array(bt) and it not in ("int", "bool"):
-                    self.error("index sirf int hota hai", stmt.index)
+                    self.error(f"index sirf int hota hai, {it} diya", stmt.index)
                 et = self.type_of(stmt.value, scope)
                 if stmt.op == "%=" and self.elem_of(bt) == "float":
                     self.error("'%' sirf int par chalta hai", stmt)
@@ -2880,6 +3069,9 @@ class Analyzer:
                       "tlsconnecth2", "tlsconnecth2i"):
             need(arg_t[0] == "string" and arg_t[1] in ("int", "bool"),
                  f"{name}(host:string, port:int) chahiye")
+        elif name in ("tlsstart", "tlsstarti"):
+            need(arg_t[0] in ("int", "bool") and arg_t[1] == "string",
+                 f"{name}(fd:int, host:string) chahiye")
         elif name == "tlssend":
             need(arg_t[0] in ("int", "bool") and arg_t[1] == "string",
                  "tlssend(handle:int, data:string) chahiye")
@@ -2889,7 +3081,23 @@ class Analyzer:
         elif name == "tlsrecvb":
             need(arg_t[0] in ("int", "bool") and arg_t[1] in ("int", "bool"),
                  "tlsrecvb(handle:int, max:int) chahiye")
-        elif name in ("tcprecvt", "tlsrecvt"):
+        elif name == "udpconnect":
+            need(arg_t[0] == "string" and arg_t[1] in ("int", "bool"),
+                 "udpconnect(host:string, port:int) chahiye")
+        elif name in ("udpbind", "udpclose"):
+            need(arg_t[0] in ("int", "bool"), f"{name}(int) chahiye")
+        elif name == "udpsendb":
+            need(arg_t[0] in ("int", "bool") and arg_t[1] == "ai",
+                 "udpsendb(fd:int, bytes:ai) chahiye")
+        elif name == "udpsendto":
+            need(arg_t[0] in ("int", "bool") and arg_t[1] == "string"
+                 and arg_t[2] in ("int", "bool") and arg_t[3] == "ai",
+                 "udpsendto(fd:int, host:string, port:int, bytes:ai) chahiye")
+        elif name == "udprecvb":
+            need(arg_t[0] in ("int", "bool") and arg_t[1] in ("int", "bool")
+                 and arg_t[2] in ("int", "bool"),
+                 "udprecvb(fd:int, max:int, timeout_ms:int) chahiye")
+        elif name in ("tcprecvt", "tlsrecvt", "tcprecvbt", "tlsrecvbt"):
             need(arg_t[0] in ("int", "bool") and arg_t[1] in ("int", "bool")
                  and arg_t[2] in ("int", "bool"),
                  f"{name}(fd/handle:int, max:int, timeout_ms:int) chahiye")
@@ -3000,21 +3208,21 @@ class Analyzer:
         for stmt in self.program.body:
             if isinstance(stmt, FuncDef):
                 if stmt.name not in called:
-                    self.warn("W202", f"function '{stmt.name}' kabhi call nahi hua", stmt)
+                    self.warn("W202", f"function '{stmt.name}' kabhi call nahi hua", stmt, hint="Call it, or remove it; --strict makes warnings errors.")
                 for pname, _ in stmt.params:
                     if pname == "self" and "." in stmt.name:
                         continue
                     if pname != "_" and (id(stmt), pname) not in used_names:
-                        self.warn("W201", f"parameter '{pname}' use nahi hua", stmt)
+                        self.warn("W201", f"parameter '{pname}' use nahi hua", stmt, hint="Use it or remove it from the $header and call sites.")
                 for vname in self.local_types[id(stmt)]:
                     if vname != "_" and vname not in [p for p, _ in stmt.params] \
                             and (id(stmt), vname) not in used_names:
-                        self.warn("W201", f"variable '{vname}' use nahi hua", stmt)
+                        self.warn("W201", f"variable '{vname}' use nahi hua", stmt, hint="Use it or remove the assignment.")
                     if vname in self.global_types and vname not in top_loop_vars \
                             and vname not in [p for p, _ in stmt.params]:
-                        self.warn("W205", f"local '{vname}' global ko shadow karta hai", stmt)
+                        self.warn("W205", f"local '{vname}' global ko shadow karta hai", stmt, hint="Rename the local, or declare *"+vname+" to write the global.")
                 if stmt.return_type != "void" and not self._always_returns(stmt.body):
-                    self.warn("W203", f"function '{stmt.name}' har path par value wapas nahi karta", stmt)
+                    self.warn("W203", f"function '{stmt.name}' har path par value wapas nahi karta", stmt, hint="Add ^value on every path (missing paths return the default 0/\"\"/false); check --strict makes this an error.")
                 self._warn_unreachable(stmt.body)
             else:
                 self._warn_unreachable([stmt])
@@ -3043,7 +3251,8 @@ class Analyzer:
                                     return found
                     return None
                 self.warn("W201", f"variable '{vname}' use nahi hua",
-                          find_decl(self.program.body) or self.program)
+                          find_decl(self.program.body) or self.program,
+                          hint="Use it or remove the assignment.")
 
     def _warn_lint(self, body):
         """v7.4 lint rules: W206 duplicate match case, W207 constant condition
@@ -3055,24 +3264,24 @@ class Analyzer:
                         and stmt.cond.type_name == "bool":
                     self.warn("W207", "condition hamesha "
                               + ("true" if stmt.cond.value else "false")
-                              + " hai (constant condition)", stmt)
+                              + " hai (constant condition)", stmt, hint="Remove the constant branch, or use a real condition.")
             if isinstance(stmt, While):
                 if isinstance(stmt.cond, Literal) \
                         and stmt.cond.type_name == "bool" \
                         and not stmt.cond.value:
                     self.warn("W207", "condition hamesha false hai "
-                              "(constant condition)", stmt)
+                              "(constant condition)", stmt, hint="Remove the constant branch, or use a real condition.")
             if isinstance(stmt, Assign):
                 if stmt.op in (":=", "=") and isinstance(stmt.value, Name) \
                         and stmt.value.id == stmt.name:
                     self.warn("W208", f"'{stmt.name}' ko khud se assign "
-                              "kiya (self-assignment)", stmt)
+                              "kiya (self-assignment)", stmt, hint="Remove the self-assignment, or assign the intended value.")
                 if isinstance(stmt.value, Literal) \
                         and stmt.value.type_name == "int" and (
                             (stmt.op in ("+=", "-=") and stmt.value.value == 0)
                             or (stmt.op == "*=" and stmt.value.value == 1)):
                     self.warn("W209", f"'{stmt.name}{stmt.op}"
-                              f"{stmt.value.value}' no-op hai", stmt)
+                              f"{stmt.value.value}' no-op hai", stmt, hint="Remove the no-op, or use the intended amount.")
             for attr in ("then_body", "else_body", "body", "handler"):
                 if hasattr(stmt, attr):
                     sub = getattr(stmt, attr)
@@ -3087,7 +3296,7 @@ class Analyzer:
                             if key in seen:
                                 self.warn("W206", "match case "
                                           f"{pat.value!r} do baar hai "
-                                          "(duplicate case)", stmt)
+                                          "(duplicate case)", stmt, hint="Remove the duplicate case; the first matching case wins.")
                             seen.add(key)
                 for _, b in stmt.cases:
                     self._warn_lint(b)
@@ -3115,7 +3324,7 @@ class Analyzer:
         terminated = False
         for stmt in body:
             if terminated:
-                self.warn("W204", "ye statement kabhi nahi chalega (unreachable)", stmt)
+                self.warn("W204", "ye statement kabhi nahi chalega (unreachable)", stmt, hint="Remove it, or move it before the ^/!!/~~/^^ that ends the block.")
                 terminated = False
             if isinstance(stmt, (Return, Break, Continue, Exit)):
                 terminated = True
@@ -3128,12 +3337,12 @@ class Analyzer:
 
     def _check_cond(self, cond, scope):
         self._check_expr(cond, scope)
-        if self.type_of(cond, scope) == "string" \
-                or self.is_composite(self.type_of(cond, scope)) \
-                or self.is_struct(self.type_of(cond, scope)) \
-                or self.is_result(self.type_of(cond, scope)) \
-                or self.is_iface(self.type_of(cond, scope)):
-            self.error("condition string/array nahi ho sakti (sach/jhooth chahiye)", cond)
+        ct = self.type_of(cond, scope)
+        if ct == "string" or self.is_composite(ct) \
+                or self.is_struct(ct) or self.is_result(ct) \
+                or self.is_iface(ct):
+            self.error(f"condition string/array nahi ho sakti "
+                       f"(sach/jhooth chahiye), {ct} diya", cond)
 
     def _check_expr(self, expr, scope):
         if isinstance(expr, StructLit):
@@ -3169,23 +3378,23 @@ class Analyzer:
                 self.error(f"interface '{bt}' ke field nahi hote, sirf "
                            f"method hain (struct)", expr)
             if bt not in self.structs:
-                self.error(f"{bt} struct nahi hai, .{expr.field_name} field nahi hai", expr)
+                self.error(f"{bt} struct nahi hai, .{expr.field_name} field nahi hai",
+                           expr, hint=self._nonstruct_field_hint(
+                               bt, expr.field_name))
             fnames = [f for f, _ in self.struct_fields[bt]] \
                 + self.embeds_of(bt)
             if expr.field_name not in fnames:
-                sug = difflib.get_close_matches(expr.field_name,
-                                                fnames, n=1, cutoff=0.7)
                 self.error(f"struct '{bt}' mein field '{expr.field_name}' nahi hai",
-                           expr, hint=f"Did you mean '{sug[0]}'?" if sug else "")
+                           expr, hint=self._field_hint(
+                               bt, expr.field_name, fnames))
         elif isinstance(expr, Name):
             if expr.id in CONSTANTS and expr.id not in scope \
                     and expr.id not in self.global_types:
                 return
             if expr.id not in scope and expr.id not in self.global_types:
-                sug = self._did_you_mean(expr.id, scope)
-                hint = f"Did you mean '{sug}'?" if sug else ""
                 self.error(f"variable '{expr.id}' define nahi hai "
-                           f"(pehle '{expr.id} := ...' likho)", expr, hint=hint)
+                           f"(pehle '{expr.id} := ...' likho)", expr,
+                           hint=self._var_hint(expr.id, scope))
         elif isinstance(expr, ArrayLit):
             elem = "unknown"
             for e in expr.elements:
@@ -3233,10 +3442,10 @@ class Analyzer:
             if self.is_map(bt) and it != self.key_type(bt) \
                     and not (self.key_type(bt) == "int" and it == "bool"):
                 self.error(f"map ki key sirf {self.key_type(bt)} hoti hai "
-                           f"(m<val>=string key, n<val>=int key)",
+                           f"(m<val>=string key, n<val>=int key), {it} diya",
                            expr.index)
             if not self.is_map(bt) and it not in ("int", "bool"):
-                self.error("index sirf int hota hai", expr.index)
+                self.error(f"index sirf int hota hai, {it} diya", expr.index)
         elif isinstance(expr, Slice):
             self._check_expr(expr.base, scope)
             bt = self.type_of(expr.base, scope)
@@ -3246,7 +3455,8 @@ class Analyzer:
                 if bound is not None:
                     self._check_expr(bound, scope)
                     if self.type_of(bound, scope) not in ("int", "bool"):
-                        self.error("slice bound index sirf int hota hai", bound)
+                        self.error(f"slice bound index sirf int hota hai, "
+                                   f"{self.type_of(bound, scope)} diya", bound)
         elif isinstance(expr, Length):
             self._check_expr(expr.operand, scope)
             bt = self.type_of(expr.operand, scope)
@@ -3314,8 +3524,14 @@ class Analyzer:
                         if mn == mname:
                             sig = (pt, ret)
                     if sig is None:
+                        imethods = [mn for mn, _, _ in
+                                    self.ifaces[bt]["methods"]]
+                        sug = self._suggest(mname, imethods)
+                        head = f"Did you mean '{sug}'? " if sug else ""
                         self.error(f"interface '{bt}' ka method '{mname}' "
-                                   f"define nahi hai (struct)", expr)
+                                   f"define nahi hai (struct)", expr,
+                                   hint=head + f"Methods of {bt}: "
+                                        f"{', '.join(imethods)}.")
                     if len(expr.args) - 1 != len(sig[0]):
                         self.error(f"method '{bt}.{mname}' ko "
                                    f"{len(sig[0])} argument chahiye, "
@@ -3331,9 +3547,13 @@ class Analyzer:
                 if bt in self.structs:
                     owner, fn = self.resolve_method(bt, mname)
                 if fn is None:
-                    self.error(f"struct '{bt}' ka method '{mname}' "
+                    if bt in self.structs:
+                        self.error(f"'{bt}' ka method '{mname}' "
+                                   f"define nahi hai (struct)", expr,
+                                   hint=self._method_hint(bt, mname))
+                    self.error(f"'{bt}' ka method '{mname}' "
                                f"define nahi hai (struct)", expr,
-                               hint=f"Define ${bt}.{mname}(...){{...}} first.")
+                               hint=self._nonstruct_method_hint(bt, mname))
                 if len(expr.args) != len(fn.params):
                     self.error(f"method '{bt}{expr.func}' ko "
                                f"{len(fn.params) - 1} argument chahiye, "
@@ -3347,8 +3567,13 @@ class Analyzer:
                 return
             fn = self.functions.get(expr.func)
             if fn is None:
-                sug = self._did_you_mean(expr.func, scope)
-                hint = f"Did you mean '{sug}'?" if sug else ""
+                vt = scope.get(expr.func) or self.global_types.get(expr.func)
+                if vt:
+                    hint = (f"'{expr.func}' is a {vt} variable, not a "
+                            f"function: remove (...) or define "
+                            f"${expr.func}(...){{...}} (rename one).")
+                else:
+                    hint = self._fn_hint(expr.func, scope)
                 self.error(f"function '{expr.func}' define nahi hai", expr, hint=hint)
             if len(expr.args) != len(fn.params):
                 self.error(f"function '{expr.func}' ko {len(fn.params)} argument chahiye, "
@@ -3396,7 +3621,8 @@ class Analyzer:
                     "+", "==", "!=", "<", "<=", ">", ">="):
                 self.error(f"string par '{expr.op}' nahi chalta", expr)
             if expr.op == "+" and (lt == "string") != (rt == "string"):
-                self.error("string ke saath sirf string jod sakte ho", expr)
+                self.error(f"string ke saath sirf string jod sakte ho, "
+                           f"{rt if lt == 'string' else lt} diya", expr)
             if expr.op in ("<", "<=", ">", ">=") and (lt == "string") != (rt == "string"):
                 self.error("string ki tulna sirf string se hoti hai", expr)
         elif isinstance(expr, UnaryOp):
@@ -6750,6 +6976,7 @@ class CodeGen:
         e('   (listen on port 0 for an ephemeral port). hush: no real sockets. ---- */')
         e('static _Thread_local const char *kshana_rt_tcp_err = "";')
         e('static const char *kshana_tcperr(void) { return kshana_rt_tcp_err; }')
+        e('static const char *kshana_udperr(void) { return kshana_rt_tcp_err; }')
         e('#if !defined(_WIN32) && !defined(__wasi__)')
         e('static long long kshana_tcp_fail(void) {')
         e('    const char *m = strerror(errno);')
@@ -6887,12 +7114,128 @@ class CodeGen:
         e('    kshana_rt_tcp_err = "";')
         e('    return out;')
         e('}')
+        e('/* Raw byte receive with timeout (v8.58): poll first; [] + tcperr()="timeout". */')
+        e('static kshana_arr_i *kshana_tcprecvbt(long long fd, long long max, long long ms) {')
+        e('    if (ms >= 0) {')
+        e('        struct pollfd pfd;')
+        e('        pfd.fd = (int)fd; pfd.events = POLLIN; pfd.revents = 0;')
+        e('        int r = poll(&pfd, 1, (int)ms);')
+        e('        if (r == 0) { kshana_rt_tcp_err = "timeout"; kshana_rt_file_err = "timeout"; return kshana_arr_i_new(); }')
+        e('        if (r < 0) { kshana_tcp_fail(); return kshana_arr_i_new(); }')
+        e('    }')
+        e('    return kshana_tcprecvb(fd, max);')
+        e('}')
         e('static int kshana_tcpclose(long long fd) {')
         e('    if (fd < 0) return 0;')
         e('    if (close((int)fd) != 0) { kshana_tcp_fail(); return 0; }')
         e('    kshana_rt_tcp_err = "";')
         e('    return 1;')
         e('}')
+        e('/* UDP datagrams (v8.57): connected client + bound server socket.')
+        e('   One send = one datagram (no partial-send loop); udprecvb polls')
+        e('   for ms (ms<0 blocks), [] + udperr()="timeout" on timeout; an')
+        e('   empty datagram is [] with udperr()=="". hush: no sockets. */')
+        e('static long long kshana_udpconnect(const char *host, long long port) {')
+        e('    if (kshana_hush_flag) { kshana_rt_tcp_err = "hush: socket not opened"; return -1; }')
+        e('    char portbuf[16];')
+        e('    snprintf(portbuf, sizeof(portbuf), "%lld", port);')
+        e('    struct addrinfo hints;')
+        e('    memset(&hints, 0, sizeof(hints));')
+        e('    hints.ai_family = AF_UNSPEC;')
+        e('    hints.ai_socktype = SOCK_DGRAM;')
+        e('    struct addrinfo *res = NULL;')
+        e('    if (getaddrinfo(host, portbuf, &hints, &res) != 0) {')
+        e('        kshana_rt_tcp_err = "cannot resolve host";')
+        e('        kshana_rt_file_err = kshana_rt_tcp_err;')
+        e('        return -1;')
+        e('    }')
+        e('    int fd = -1;')
+        e('    for (struct addrinfo *ai = res; ai; ai = ai->ai_next) {')
+        e('        fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);')
+        e('        if (fd < 0) continue;')
+        e('        if (connect(fd, ai->ai_addr, ai->ai_addrlen) == 0) break;')
+        e('        close(fd);')
+        e('        fd = -1;')
+        e('    }')
+        e('    freeaddrinfo(res);')
+        e('    if (fd < 0) return kshana_tcp_fail();')
+        e('    kshana_rt_tcp_err = "";')
+        e('    return fd;')
+        e('}')
+        e('static long long kshana_udpbind(long long port) {')
+        e('    if (kshana_hush_flag) { kshana_rt_tcp_err = "hush: socket not opened"; return -1; }')
+        e('    int fd = socket(AF_INET, SOCK_DGRAM, 0);')
+        e('    if (fd < 0) return kshana_tcp_fail();')
+        e('    int one = 1;')
+        e('    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));')
+        e('    struct sockaddr_in addr;')
+        e('    memset(&addr, 0, sizeof(addr));')
+        e('    addr.sin_family = AF_INET;')
+        e('    addr.sin_addr.s_addr = htonl(INADDR_ANY);')
+        e('    addr.sin_port = htons((unsigned short)port);')
+        e('    if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {')
+        e('        long long r = kshana_tcp_fail();')
+        e('        close(fd);')
+        e('        return r;')
+        e('    }')
+        e('    kshana_rt_tcp_err = "";')
+        e('    return fd;')
+        e('}')
+        e('static long long kshana_udpsendb(long long fd, kshana_arr_i *bytes) {')
+        e('    if (!bytes) return 0;')
+        e('    if (kshana_hush_flag) return bytes->len;')
+        e('    unsigned char *buf = (unsigned char *)kshana_alloc_raw((size_t)(bytes->len ? bytes->len : 1));')
+        e('    for (long long k = 0; k < bytes->len; k++) buf[k] = (unsigned char)(bytes->data[k] & 255);')
+        e('    ssize_t r = send((int)fd, buf, (size_t)bytes->len, 0);')
+        e('    if (r < 0) return kshana_tcp_fail();')
+        e('    kshana_rt_tcp_err = "";')
+        e('    return (long long)r;')
+        e('}')
+        e('static long long kshana_udpsendto(long long fd, const char *host, long long port, kshana_arr_i *bytes) {')
+        e('    if (!bytes) return 0;')
+        e('    if (kshana_hush_flag) return bytes->len;')
+        e('    char portbuf[16];')
+        e('    snprintf(portbuf, sizeof(portbuf), "%lld", port);')
+        e('    struct addrinfo hints;')
+        e('    memset(&hints, 0, sizeof(hints));')
+        e('    hints.ai_family = AF_UNSPEC;')
+        e('    hints.ai_socktype = SOCK_DGRAM;')
+        e('    struct addrinfo *res = NULL;')
+        e('    if (getaddrinfo(host, portbuf, &hints, &res) != 0) {')
+        e('        kshana_rt_tcp_err = "cannot resolve host";')
+        e('        kshana_rt_file_err = kshana_rt_tcp_err;')
+        e('        return -1;')
+        e('    }')
+        e('    unsigned char *buf = (unsigned char *)kshana_alloc_raw((size_t)(bytes->len ? bytes->len : 1));')
+        e('    for (long long k = 0; k < bytes->len; k++) buf[k] = (unsigned char)(bytes->data[k] & 255);')
+        e('    ssize_t r = -1;')
+        e('    for (struct addrinfo *ai = res; ai; ai = ai->ai_next) {')
+        e('        r = sendto((int)fd, buf, (size_t)bytes->len, 0, ai->ai_addr, ai->ai_addrlen);')
+        e('        if (r >= 0) break;')
+        e('    }')
+        e('    freeaddrinfo(res);')
+        e('    if (r < 0) return kshana_tcp_fail();')
+        e('    kshana_rt_tcp_err = "";')
+        e('    return (long long)r;')
+        e('}')
+        e('static kshana_arr_i *kshana_udprecvb(long long fd, long long max, long long ms) {')
+        e('    if (max <= 0) max = 65536;')
+        e('    kshana_arr_i *out = kshana_arr_i_new();')
+        e('    if (ms >= 0) {')
+        e('        struct pollfd pfd;')
+        e('        pfd.fd = (int)fd; pfd.events = POLLIN; pfd.revents = 0;')
+        e('        int pr = poll(&pfd, 1, (int)ms);')
+        e('        if (pr == 0) { kshana_rt_tcp_err = "timeout"; kshana_rt_file_err = "timeout"; return out; }')
+        e('        if (pr < 0) { kshana_tcp_fail(); return out; }')
+        e('    }')
+        e('    unsigned char *buf = (unsigned char *)kshana_alloc_raw((size_t)max);')
+        e('    ssize_t r = recv((int)fd, buf, (size_t)max, 0);')
+        e('    if (r < 0) { kshana_tcp_fail(); return out; }')
+        e('    for (ssize_t k = 0; k < r; k++) kshana_push_i(out, (long long)buf[k]);')
+        e('    kshana_rt_tcp_err = "";')
+        e('    return out;')
+        e('}')
+        e('static int kshana_udpclose(long long fd) { return kshana_tcpclose(fd); }')
         e('#elif defined(_WIN32)')
         e('/* Windows sockets (v7.5): real Winsock2 implementation. Handles are')
         e('   SOCKET values carried in long long; WSAStartup is lazy + once.')
@@ -7058,12 +7401,127 @@ class CodeGen:
         e('kshana_rt_tcp_err = "";', 1)
         e('return out;', 1)
         e('}')
+        e('static kshana_arr_i *kshana_tcprecvbt(long long fd, long long max, long long ms) {')
+        e('if (ms >= 0) {')
+        e('fd_set rf; FD_ZERO(&rf); FD_SET((SOCKET)(uintptr_t)fd, &rf);')
+        e('struct timeval tv; tv.tv_sec = (long)(ms / 1000); tv.tv_usec = (long)((ms % 1000) * 1000);')
+        e('int r = select(0, &rf, NULL, NULL, &tv);')
+        e('if (r == 0) { kshana_rt_tcp_err = "timeout"; kshana_rt_file_err = "timeout"; return kshana_arr_i_new(); }')
+        e('if (r < 0) { kshana_tcp_fail(); return kshana_arr_i_new(); }')
+        e('}')
+        e('return kshana_tcprecvb(fd, max);')
+        e('}')
         e('static int kshana_tcpclose(long long fd) {')
         e('if (fd < 0) return 0;', 1)
         e('if (closesocket((SOCKET)(uintptr_t)fd) != 0) { kshana_tcp_fail(); return 0; }', 1)
         e('kshana_rt_tcp_err = "";', 1)
         e('return 1;', 1)
         e('}')
+        e('/* UDP datagrams (v8.57): Winsock2 mirror of the POSIX block. */')
+        e('static long long kshana_udpconnect(const char *host, long long port) {')
+        e('if (kshana_hush_flag) { kshana_rt_tcp_err = "hush: socket not opened"; return -1; }', 1)
+        e('if (!kshana_wsa_init()) return -1;', 1)
+        e('char portbuf[16];', 1)
+        e('snprintf(portbuf, sizeof(portbuf), "%lld", port);', 1)
+        e('struct addrinfo hints;', 1)
+        e('memset(&hints, 0, sizeof(hints));', 1)
+        e('hints.ai_family = AF_UNSPEC;', 1)
+        e('hints.ai_socktype = SOCK_DGRAM;', 1)
+        e('struct addrinfo *res = NULL;', 1)
+        e('if (getaddrinfo(host, portbuf, &hints, &res) != 0) {', 1)
+        e('kshana_rt_tcp_err = "cannot resolve host";', 2)
+        e('kshana_rt_file_err = kshana_rt_tcp_err;', 2)
+        e('return -1;', 2)
+        e('}', 1)
+        e('SOCKET fd = INVALID_SOCKET;', 1)
+        e('for (struct addrinfo *ai = res; ai; ai = ai->ai_next) {', 1)
+        e('fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);', 2)
+        e('if (fd == INVALID_SOCKET) continue;', 2)
+        e('if (connect(fd, ai->ai_addr, (int)ai->ai_addrlen) == 0) break;', 2)
+        e('closesocket(fd);', 2)
+        e('fd = INVALID_SOCKET;', 2)
+        e('}', 1)
+        e('freeaddrinfo(res);', 1)
+        e('if (fd == INVALID_SOCKET) return kshana_tcp_fail();', 1)
+        e('kshana_rt_tcp_err = "";', 1)
+        e('return (long long)(uintptr_t)fd;', 1)
+        e('}')
+        e('static long long kshana_udpbind(long long port) {')
+        e('if (kshana_hush_flag) { kshana_rt_tcp_err = "hush: socket not opened"; return -1; }', 1)
+        e('if (!kshana_wsa_init()) return -1;', 1)
+        e('SOCKET fd = socket(AF_INET, SOCK_DGRAM, 0);', 1)
+        e('if (fd == INVALID_SOCKET) return kshana_tcp_fail();', 1)
+        e('int one = 1;', 1)
+        e('setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof(one));', 1)
+        e('struct sockaddr_in addr;', 1)
+        e('memset(&addr, 0, sizeof(addr));', 1)
+        e('addr.sin_family = AF_INET;', 1)
+        e('addr.sin_addr.s_addr = htonl(INADDR_ANY);', 1)
+        e('addr.sin_port = htons((unsigned short)port);', 1)
+        e('if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {', 1)
+        e('long long r = kshana_tcp_fail();', 2)
+        e('closesocket(fd);', 2)
+        e('return r;', 2)
+        e('}', 1)
+        e('kshana_rt_tcp_err = "";', 1)
+        e('return (long long)(uintptr_t)fd;', 1)
+        e('}')
+        e('static long long kshana_udpsendb(long long fd, kshana_arr_i *bytes) {')
+        e('if (!bytes) return 0;', 1)
+        e('if (kshana_hush_flag) return bytes->len;', 1)
+        e('unsigned char *buf = (unsigned char *)kshana_alloc_raw((size_t)(bytes->len ? bytes->len : 1));', 1)
+        e('for (long long k = 0; k < bytes->len; k++) buf[k] = (unsigned char)(bytes->data[k] & 255);', 1)
+        e('int r = send((SOCKET)(uintptr_t)fd, (const char *)buf, (int)bytes->len, 0);', 1)
+        e('if (r < 0) return kshana_tcp_fail();', 1)
+        e('kshana_rt_tcp_err = "";', 1)
+        e('return (long long)r;', 1)
+        e('}')
+        e('static long long kshana_udpsendto(long long fd, const char *host, long long port, kshana_arr_i *bytes) {')
+        e('if (!bytes) return 0;', 1)
+        e('if (kshana_hush_flag) return bytes->len;', 1)
+        e('if (!kshana_wsa_init()) return -1;', 1)
+        e('char portbuf[16];', 1)
+        e('snprintf(portbuf, sizeof(portbuf), "%lld", port);', 1)
+        e('struct addrinfo hints;', 1)
+        e('memset(&hints, 0, sizeof(hints));', 1)
+        e('hints.ai_family = AF_UNSPEC;', 1)
+        e('hints.ai_socktype = SOCK_DGRAM;', 1)
+        e('struct addrinfo *res = NULL;', 1)
+        e('if (getaddrinfo(host, portbuf, &hints, &res) != 0) {', 1)
+        e('kshana_rt_tcp_err = "cannot resolve host";', 2)
+        e('kshana_rt_file_err = kshana_rt_tcp_err;', 2)
+        e('return -1;', 2)
+        e('}', 1)
+        e('unsigned char *buf = (unsigned char *)kshana_alloc_raw((size_t)(bytes->len ? bytes->len : 1));', 1)
+        e('for (long long k = 0; k < bytes->len; k++) buf[k] = (unsigned char)(bytes->data[k] & 255);', 1)
+        e('int r = -1;', 1)
+        e('for (struct addrinfo *ai = res; ai; ai = ai->ai_next) {', 1)
+        e('r = sendto((SOCKET)(uintptr_t)fd, (const char *)buf, (int)bytes->len, 0, ai->ai_addr, (int)ai->ai_addrlen);', 2)
+        e('if (r >= 0) break;', 2)
+        e('}', 1)
+        e('freeaddrinfo(res);', 1)
+        e('if (r < 0) return kshana_tcp_fail();', 1)
+        e('kshana_rt_tcp_err = "";', 1)
+        e('return (long long)r;', 1)
+        e('}')
+        e('static kshana_arr_i *kshana_udprecvb(long long fd, long long max, long long ms) {')
+        e('if (max <= 0) max = 65536;', 1)
+        e('kshana_arr_i *out = kshana_arr_i_new();', 1)
+        e('if (ms >= 0) {', 1)
+        e('fd_set rf; FD_ZERO(&rf); FD_SET((SOCKET)(uintptr_t)fd, &rf);', 2)
+        e('struct timeval tv; tv.tv_sec = (long)(ms / 1000); tv.tv_usec = (long)((ms % 1000) * 1000);', 2)
+        e('int pr = select(0, &rf, NULL, NULL, &tv);', 2)
+        e('if (pr == 0) { kshana_rt_tcp_err = "timeout"; kshana_rt_file_err = "timeout"; return out; }', 2)
+        e('if (pr < 0) { kshana_tcp_fail(); return out; }', 2)
+        e('}', 1)
+        e('unsigned char *buf = (unsigned char *)kshana_alloc_raw((size_t)max);', 1)
+        e('int r = recv((SOCKET)(uintptr_t)fd, (char *)buf, (int)max, 0);', 1)
+        e('if (r < 0) { kshana_tcp_fail(); return out; }', 1)
+        e('for (int k = 0; k < r; k++) kshana_push_i(out, (long long)buf[k]);', 1)
+        e('kshana_rt_tcp_err = "";', 1)
+        e('return out;', 1)
+        e('}')
+        e('static int kshana_udpclose(long long fd) { return kshana_tcpclose(fd); }')
         e('#else /* __wasi__: no sockets in WASI preview1, error-as-value */')
         e('static long long kshana_tcp_fail(void) { kshana_rt_tcp_err = "sockets unavailable on WASI build"; kshana_rt_file_err = kshana_rt_tcp_err; return -1; }')
         e('static long long kshana_tcplisten(long long port) { (void)port; return kshana_tcp_fail(); }')
@@ -7076,7 +7534,14 @@ class CodeGen:
         e('static const char *kshana_tcprecvt(long long fd, long long max, long long ms) { (void)fd; (void)max; (void)ms; kshana_tcp_fail(); return ""; }')
         e('static long long kshana_tcpsendb(long long fd, kshana_arr_i *bytes) { (void)fd; (void)bytes; return kshana_tcp_fail(); }')
         e('static kshana_arr_i *kshana_tcprecvb(long long fd, long long max) { (void)fd; (void)max; kshana_tcp_fail(); kshana_arr_i *out = (kshana_arr_i *)kshana_alloc(sizeof(kshana_arr_i)); return out; }')
+        e('static kshana_arr_i *kshana_tcprecvbt(long long fd, long long max, long long ms) { (void)fd; (void)max; (void)ms; kshana_tcp_fail(); kshana_arr_i *out = (kshana_arr_i *)kshana_alloc(sizeof(kshana_arr_i)); return out; }')
         e('static int kshana_tcpclose(long long fd) { (void)fd; return 0; }')
+        e('static long long kshana_udpconnect(const char *host, long long port) { (void)host; (void)port; return kshana_tcp_fail(); }')
+        e('static long long kshana_udpbind(long long port) { (void)port; return kshana_tcp_fail(); }')
+        e('static long long kshana_udpsendb(long long fd, kshana_arr_i *bytes) { (void)fd; (void)bytes; return kshana_tcp_fail(); }')
+        e('static long long kshana_udpsendto(long long fd, const char *host, long long port, kshana_arr_i *bytes) { (void)fd; (void)host; (void)port; (void)bytes; return kshana_tcp_fail(); }')
+        e('static kshana_arr_i *kshana_udprecvb(long long fd, long long max, long long ms) { (void)fd; (void)max; (void)ms; kshana_tcp_fail(); kshana_arr_i *out = (kshana_arr_i *)kshana_alloc(sizeof(kshana_arr_i)); return out; }')
+        e('static int kshana_udpclose(long long fd) { (void)fd; return 0; }')
         e('#endif')
         e('/* ---- v6.8: assert, string futures (us), generic HTTP request, TLS via')
         e('   dlopen(libssl), SQLite via dlopen(libsqlite3), profiling + coverage.')
@@ -7842,6 +8307,52 @@ class CodeGen:
         e('static long long kshana_tlsconnecth2i(const char *host, long long port) {')
         e('    return kshana_tlsconnect2(host, port, 0, 1);')
         e('}')
+        e('/* STARTTLS upgrade (v8.59): wrap an already-connected TCP fd in')
+        e('   client TLS (SMTP/IMAP/POP3 STARTTLS). Ownership of fd moves to')
+        e('   the TLS handle; on failure the fd is closed. tlsstart verifies')
+        e('   CA+hostname against host, tlsstarti is the insecure opt-out. */')
+        e('static long long kshana_tlsstart2(long long fd, const char *host, int verify) {')
+        e('    if (kshana_hush_flag) { kshana_rt_tls_err = "hush: TLS not opened"; return -1; }')
+        e('    if (fd < 0) { kshana_rt_tls_err = "invalid TCP fd"; return -1; }')
+        e('    if (!kshana_tls_load()) { kshana_tcpclose(fd); return -1; }')
+        e('    void *ctx = ks_SSL_CTX_new(ks_TLS_client_method());')
+        e('    if (!ctx) { kshana_tcpclose(fd); return kshana_tls_fail("SSL_CTX_new failed"); }')
+        e('    if (verify) {')
+        e('        if (ks_SSL_CTX_set_default_verify_paths) ks_SSL_CTX_set_default_verify_paths(ctx);')
+        e('        if (ks_SSL_CTX_set_verify) ks_SSL_CTX_set_verify(ctx, 1, NULL);')
+        e('    }')
+        e('    void *ssl = ks_SSL_new(ctx);')
+        e('    if (!ssl) { kshana_tcpclose(fd); ks_SSL_CTX_free(ctx); return kshana_tls_fail("SSL_new failed"); }')
+        e('    ks_SSL_set_fd(ssl, (int)fd);')
+        e('    if (ks_SSL_ctrl) ks_SSL_ctrl(ssl, 55, 0, (void *)host);')
+        e('    if (verify && ks_SSL_set1_host) ks_SSL_set1_host(ssl, host);')
+        e('    if (ks_SSL_connect(ssl) != 1) {')
+        e('        long long r = kshana_tls_fail("TLS handshake failed (starttls)");')
+        e('        ks_SSL_free(ssl);')
+        e('        ks_SSL_CTX_free(ctx);')
+        e('        kshana_tcpclose(fd);')
+        e('        return r;')
+        e('    }')
+        e('    if (verify && ks_SSL_get_verify_result && ks_SSL_get_verify_result(ssl) != 0) {')
+        e('        kshana_rt_tls_err = "TLS certificate verification failed";')
+        e('        kshana_rt_file_err = kshana_rt_tls_err;')
+        e('        ks_SSL_free(ssl);')
+        e('        ks_SSL_CTX_free(ctx);')
+        e('        kshana_tcpclose(fd);')
+        e('        return -1;')
+        e('    }')
+        e('    long long h = kshana_tls_slot_new(ssl, ctx, fd);')
+        e('    if (h < 0) { ks_SSL_free(ssl); ks_SSL_CTX_free(ctx); kshana_tcpclose(fd); return -1; }')
+        e('    kshana_rt_tls_err = "";')
+        e('    return h;')
+        e('}')
+        e('static long long kshana_tlsstart(long long fd, const char *host) {')
+        e('    return kshana_tlsstart2(fd, host, 1);')
+        e('}')
+        e('/* Explicit insecure STARTTLS opt-out (self-signed dev servers). */')
+        e('static long long kshana_tlsstarti(long long fd, const char *host) {')
+        e('    return kshana_tlsstart2(fd, host, 0);')
+        e('}')
         e('/* Negotiated ALPN protocol (v8.44): "h2" / "http/1.1" / "" when the')
         e('   peer offered none (or the handle is a listener/invalid). */')
         e('static const char *kshana_tlsalpn(long long h) {')
@@ -7940,6 +8451,31 @@ class CodeGen:
         e('for (int k = 0; k < r; k++) kshana_push_i(out, (long long)buf[k]);', 1)
         e('kshana_rt_tls_err = "";', 1)
         e('return out;', 1)
+        e('}')
+        e('/* Raw TLS byte receive with timeout (v8.63): socket-level')
+        e('   poll/select on the underlying fd, then SSL_read via')
+        e('   kshana_tlsrecvb. Same buffered-plaintext caveat as')
+        e('   kshana_tlsrecvt: a timeout can fire while a buffered')
+        e('   record waits; call again to drain it. */')
+        e('static kshana_arr_i *kshana_tlsrecvbt(long long h, long long max, long long ms) {')
+        e('    kshana_tls_slot *s = kshana_tls_at(h);')
+        e('    if (!s || !s->ssl) { kshana_rt_tls_err = "invalid TLS handle"; return kshana_arr_i_new(); }')
+        e('    if (ms >= 0) {')
+        e('#ifdef _WIN32')
+        e('        fd_set rf; FD_ZERO(&rf); FD_SET((SOCKET)(uintptr_t)s->fd, &rf);')
+        e('        struct timeval tv; tv.tv_sec = (long)(ms / 1000); tv.tv_usec = (long)((ms % 1000) * 1000);')
+        e('        int r = select(0, &rf, NULL, NULL, &tv);')
+        e('#elif defined(__wasi__)')
+        e('        int r = 1;')
+        e('#else')
+        e('        struct pollfd pfd;')
+        e('        pfd.fd = (int)s->fd; pfd.events = POLLIN; pfd.revents = 0;')
+        e('        int r = poll(&pfd, 1, (int)ms);')
+        e('#endif')
+        e('        if (r == 0) { kshana_rt_tls_err = "timeout"; kshana_rt_file_err = "timeout"; return kshana_arr_i_new(); }')
+        e('        if (r < 0) { kshana_rt_tls_err = "poll failed"; kshana_rt_file_err = "poll failed"; return kshana_arr_i_new(); }')
+        e('    }')
+        e('    return kshana_tlsrecvb(h, max);')
         e('}')
         e('static int kshana_tlsclose(long long h) {')
         e('    kshana_tls_slot *s = kshana_tls_at(h);')
@@ -10079,11 +10615,13 @@ class CodeGen:
         if name == "hush":
             return f"kshana_sethush({args[0]})"
         if name in ("tcplisten", "tcpaccept", "tcpclose", "tcpport",
-                    "tcperr", "ulen", "uvalid", "uchr", "await", "futdone",
+                    "tcperr", "udpbind", "udpclose", "udperr",
+                    "ulen", "uvalid", "uchr", "await", "futdone",
                     "memmark", "memreset", "memstat", "tlsget", "memcheck",
                     "zdef", "zinf"):
             return f"kshana_{name}({', '.join(args)})"
         if name in ("tcpacceptt", "tcpconnect", "tcpsend", "tcprecv", "tcpsendb", "tcprecvb", "zdefl", "zinfl",
+                    "udpconnect", "udpsendb",
                     "uat", "ucode", "awaitt", "tlsset"):
             return f"kshana_{name}({args[0]}, {args[1]})"
         if name == "uslice":
@@ -10093,10 +10631,12 @@ class CodeGen:
                     "sqlopen", "sqlclose", "sqlerr"):
             return f"kshana_{name}({', '.join(args)})"
         if name in ("awaitts", "tlsacceptt", "tlsconnect", "tlsconnectv",
-                    "tlsconnecti", "tlsconnecth2", "tlsconnecth2i", "tlssend", "tlsrecv", "tlssendb", "tlsrecvb", "sqlexec", "sqlquery"):
+                    "tlsconnecti", "tlsconnecth2", "tlsconnecth2i", "tlssend", "tlsrecv", "tlssendb", "tlsrecvb", "sqlexec", "sqlquery", "tlsstart", "tlsstarti"):
             return f"kshana_{name}({args[0]}, {args[1]})"
-        if name in ("sqlexecp", "sqlqueryp", "tcprecvt", "tlsrecvt"):
+        if name in ("sqlexecp", "sqlqueryp", "tcprecvt", "tlsrecvt", "tcprecvbt", "tlsrecvbt", "udprecvb"):
             return f"kshana_{name}({args[0]}, {args[1]}, {args[2]})"
+        if name == "udpsendto":
+            return f"kshana_udpsendto({args[0]}, {args[1]}, {args[2]}, {args[3]})"
         if name in ("tlslisten", "tlslistenh2"):
             return f"kshana_{name}({args[0]}, {args[1]}, {args[2]})"
         if name == "hreq":
@@ -10506,6 +11046,12 @@ def _expand_imports(program: Program, filename: str,
                 if stmt.path.startswith("pkg:"):
                     hint = ("Install it first: kshana install <user/repo>, "
                             "then &\"pkg:name\".")
+                elif stmt.path.startswith("std:"):
+                    hint = ("Stdlib imports look like "
+                            "&\"stdlib/kjson.ksh\" (stdlib files are "
+                            "k*.ksh); there is no std: prefix. Relative "
+                            "imports are &\"path.ksh\", packages "
+                            "&\"pkg:name\".")
                 elif stmt.path.startswith("stdlib/"):
                     hint = ("Stdlib module not found in the search path. "
                             "Run 'kshana doctor' to see where stdlib was "
@@ -10514,6 +11060,19 @@ def _expand_imports(program: Program, filename: str,
                             "the stdlib directory.")
                 else:
                     hint = "Path is relative to the importing .ksh file."
+                    if ":" in stmt.path or not stmt.path.endswith(".ksh"):
+                        hint = ("Canonical import forms: "
+                                "&\"relative/path.ksh\", "
+                                "&\"stdlib/kjson.ksh\", &\"pkg:name\".")
+                    try:
+                        nearby = sorted(q.name for q in base.iterdir()
+                                        if q.is_file()
+                                        and q.name.endswith(".ksh"))
+                    except OSError:
+                        nearby = []
+                    if nearby and len(nearby) <= 10:
+                        hint += (" Nearby .ksh files: "
+                                 + ", ".join(nearby) + ".")
                 raise KshanaError(f"import file nahi mili: {stmt.path}",
                                   stmt.line, stmt.col, filename, code="E901",
                                   hint=hint)
@@ -10563,13 +11122,14 @@ _GENERIC_BUILTIN_RET = {
     "futsrace": "string", "sqlquery": "as", "hreq": "string",
     "tlsrecv": "string", "tlserr": "string", "sqlerr": "string",
     "tlssendb": "int", "tlsrecvb": "ai", "zdef": "ai", "zinf": "ai", "zdefl": "ai", "zinfl": "ai",
-    "tcprecvt": "string", "tlsrecvt": "string",
+    "tcprecvt": "string", "tlsrecvt": "string", "tcprecvbt": "ai", "tlsrecvbt": "ai",
     "h2get": "string", "h2post": "string", "h2req": "string",
     "h2ver": "string", "h2last": "string", "tlsalpn": "string",
     "assert": "bool", "assertm": "bool",
     "csprng": "ai", "csprnghex": "string", "csprngb64": "string",
-    "csprng": "ai", "csprnghex": "string", "csprngb64": "string",
-    "csprng": "ai", "csprnghex": "string", "csprngb64": "string",
+    "udpconnect": "int", "udpbind": "int", "udpsendb": "int",
+    "udpsendto": "int", "udprecvb": "ai", "udpclose": "bool",
+    "udperr": "string", "tlsstart": "int", "tlsstarti": "int",
 }
 
 
@@ -11634,6 +12194,67 @@ def _cc_run(cc: str, args) -> None:
         raise KshanaError(f"C compiler ({cc}) fail hua:\n{result.stderr.strip()}")
 
 
+def _rt_obj_path(runtime: str, cc: str, cc_fp: str, flags) -> Path:
+    return _cache_dir() / ("rt-" + _hashkey(
+        runtime + "|" + cc + "|" + cc_fp + "|"
+        + " ".join(sorted(set(flags))) + "|" + _platform_tag()) + ".o")
+
+
+def _warm_runtime_bg(cc: str, flags, runtime: str, rt_obj: Path) -> bool:
+    """v8.54 cold-start: build the cached runtime object in a detached
+    background process instead of blocking the first run on it.
+
+    Measured v8.53: cold first run 3.65s, of which ~3.4s is cc -O2
+    optimising the whole de-static'd runtime TU (376 functions, most
+    unused by the program); the same program as one TU with the static
+    runtime (dead-stripped by cc) compiles in ~0.31s. So a cold cache
+    now compiles single-TU like --no-cache and warms rt.o in the
+    background (nice'd, lock-guarded, atomic rename -- same cache key
+    and trust model as v8.50); the next changed program gets the
+    ~0.15s incremental path. Opt out: KSHANA_NO_WARM=1. Force the old
+    synchronous split build: KSHANA_WARM_SYNC=1. Background warming is
+    skipped on Windows and on single-core machines (it would steal the
+    only core from the foreground); KSHANA_WARM_BG=1 forces it."""
+    if os.name == "nt" or os.environ.get("KSHANA_NO_WARM"):
+        return False
+    if not os.environ.get("KSHANA_WARM_BG") \
+            and (os.cpu_count() or 1) < 2:
+        return False
+    cache = _cache_dir()
+    lock = cache / (rt_obj.name + ".lock")
+    src = cache / (rt_obj.name + ".c")
+    tmp_obj = cache / f"rt-tmp-{os.getpid()}.o"
+    try:
+        if lock.is_dir() and time.time() - lock.stat().st_mtime > 180:
+            shutil.rmtree(lock, ignore_errors=True)  # stale: warmer died
+        lock.mkdir()
+    except OSError:
+        return False  # another process is already warming this rt.o
+    try:
+        src.write_text(_runtime_c(runtime), encoding="utf-8")
+        script = (
+            # sleep first: an immediate edit-rerun should not fight
+            # the warmer for CPU; nice 19 keeps it behind foreground.
+            'sleep 2; NICE=""; command -v nice >/dev/null 2>&1 '
+            '&& NICE="nice -n 19"; '
+            f"$NICE {shlex.quote(cc)} "
+            + " ".join(shlex.quote(f) for f in flags)
+            + f" -c {shlex.quote(str(src))} -o {shlex.quote(str(tmp_obj))}"
+            f" >/dev/null 2>&1 && mv {shlex.quote(str(tmp_obj))} "
+            f"{shlex.quote(str(rt_obj))}; "
+            f"rm -f {shlex.quote(str(src))} {shlex.quote(str(tmp_obj))}; "
+            f"rmdir {shlex.quote(str(lock))} 2>/dev/null")
+        subprocess.Popen(["sh", "-c", script],
+                         stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL,
+                         stdin=subprocess.DEVNULL,
+                         start_new_session=True, close_fds=True)
+        return True
+    except OSError:
+        shutil.rmtree(lock, ignore_errors=True)
+        return False
+
+
 def build(source_path: Path, output: Optional[Path] = None,
           keep_c: bool = False, cc: Optional[str] = None,
           use_cache: bool = True, debug: bool = False,
@@ -11682,13 +12303,16 @@ def build(source_path: Path, output: Optional[Path] = None,
     runtime, user = _split_runtime(c_code)
     with tempfile.TemporaryDirectory(prefix="kshana-") as td:
         td = Path(td)
-        if cache_on and runtime is not None:
+        rt_obj = (_rt_obj_path(runtime, cc, cc_fp, flags)
+                  if cache_on and runtime is not None else None)
+        rt_warm = (rt_obj is not None and rt_obj.is_file()
+                   and rt_obj.stat().st_size > 0)
+        if rt_obj is not None and (rt_warm
+                                   or os.environ.get("KSHANA_WARM_SYNC")):
             # Incremental: reuse the cached runtime object, compile only
-            # the user translation unit, then link.
-            rt_obj = _cache_dir() / ("rt-" + _hashkey(
-                runtime + "|" + cc + "|" + cc_fp + "|"
-                + " ".join(sorted(set(flags))) + "|" + _platform_tag()) + ".o")
-            if not rt_obj.is_file() or rt_obj.stat().st_size == 0:
+            # the user translation unit, then link. KSHANA_WARM_SYNC=1
+            # forces building rt.o synchronously here (pre-v8.54 path).
+            if not rt_warm:
                 rt_c = td / "runtime.c"
                 rt_c.write_text(_runtime_c(runtime), encoding="utf-8")
                 tmp_obj = _cache_dir() / f"rt-tmp-{os.getpid()}.o"
@@ -11701,10 +12325,14 @@ def build(source_path: Path, output: Optional[Path] = None,
             _cc_run(cc, [str(rt_obj), str(user_o), "-o", str(output), "-lm", "-pthread"]
                     + (["-lws2_32"] if os.name == "nt" else []))
         else:
+            # Cold cache (or --no-cache): single TU, static runtime is
+            # dead-stripped by cc (~0.31s vs ~3.65s split-cold, v8.54).
             c_path = td / "program.c"
             c_path.write_text(c_code, encoding="utf-8")
             _cc_run(cc, flags + [str(c_path), "-o", str(output), "-lm", "-pthread"]
                     + (["-lws2_32"] if os.name == "nt" else []))
+            if rt_obj is not None:
+                _warm_runtime_bg(cc, flags, runtime, rt_obj)
     if cache_bin is not None:
         tmp_bin = _cache_dir() / f"bin-tmp-{os.getpid()}"
         shutil.copyfile(output, tmp_bin)
@@ -11724,6 +12352,9 @@ def _emit_error(exc: KshanaError, json_errors: bool) -> None:
     else:
         for e in errors:
             print(str(e), file=sys.stderr)
+            if e.expected or e.got:
+                print(f"  expected: {e.expected}, got: {e.got}",
+                      file=sys.stderr)
             if e.hint:
                 print(f"  hint: {e.hint}", file=sys.stderr)
         if len(errors) > 1:
@@ -11898,10 +12529,19 @@ LSP_BUILTIN_DOCS = [
     ('tcprecvb', 'tcprecvb(fd,max):ai — receive raw bytes 0-255, [] on close/error'),
     ('tcprecv', 'tcprecv(fd,max):s — receive up to max bytes, "" on close/error'),
     ('tcprecvt', 'tcprecvt(fd,max,ms):s — receive with timeout, "" + tcperr()="timeout"'),
+    ('tcprecvbt', 'tcprecvbt(fd,max,ms):ai — receive raw bytes with timeout, [] + tcperr()="timeout"'),
     ('tlsrecvt', 'tlsrecvt(handle,max,ms):s — TLS receive with timeout, "" + tlserr()="timeout"'),
+    ('tlsrecvbt', 'tlsrecvbt(handle,max,ms):ai — TLS receive raw bytes with timeout, [] + tlserr()="timeout"'),
     ('tcpclose', 'tcpclose(fd):b — close socket'),
     ('tcpport', 'tcpport(fd):i — bound local port (after tcplisten(0))'),
     ('tcperr', 'tcperr():s — last socket error, "" when ok'),
+    ('udpconnect', 'udpconnect(host,port):i — connected UDP socket fd, -1+udperr() on error'),
+    ('udpbind', 'udpbind(port):i — bound UDP server socket fd (port 0 = ephemeral, tcpport reads it), -1+udperr()'),
+    ('udpsendb', 'udpsendb(fd,bytes:ai):i — send one datagram on a connected UDP socket, count or -1'),
+    ('udpsendto', 'udpsendto(fd,host,port,bytes:ai):i — send one datagram to host:port, count or -1'),
+    ('udprecvb', 'udprecvb(fd,max,ms):ai — receive one datagram, [] + udperr()="timeout" on timeout (ms<0 blocks)'),
+    ('udpclose', 'udpclose(fd):b — close UDP socket'),
+    ('udperr', 'udperr():s — last socket error (shared with tcperr), "" when ok'),
     ('ulen', 'ulen(s):i — UTF-8 codepoint count (not bytes)'),
     ('uat', 'uat(s,i):s — codepoint string at index i (negative from end), "" out of range'),
     ('ucode', 'ucode(s,i):i — codepoint value at index i, -1 out of range'),
@@ -11926,6 +12566,8 @@ LSP_BUILTIN_DOCS = [
     ('tlsaccept', 'tlsaccept(srv):i — accept TLS client (blocks), handle or -1'),
     ('tlsacceptt', 'tlsacceptt(srv,ms):i — accept TLS client with timeout'),
     ('tlsconnect', 'tlsconnect(host,port):i — TLS connect, CA+hostname verify by default (v7), handle or -1'),
+    ('tlsstart', 'tlsstart(fd,host):i — STARTTLS upgrade of a connected TCP fd, CA+hostname verify, TLS handle or -1 (fd closed on failure)'),
+    ('tlsstarti', 'tlsstarti(fd,host):i — STARTTLS upgrade WITHOUT cert verify (explicit insecure, self-signed dev only)'),
     ('tlsconnecti', 'tlsconnecti(host,port):i — TLS connect WITHOUT cert verify (explicit insecure, self-signed dev only)'),
     ('tlsconnectv', 'tlsconnectv(host,port):i — TLS connect with CA+hostname verify'),
     ('tlssendb', 'tlssendb(h,bytes:ai):i — send raw bytes 0-255 over TLS (NUL-safe, wss frames)'),
@@ -13895,6 +14537,9 @@ def run_doctor(json_out: bool = False) -> int:
     cache = _cache_dir()
     cache_ok = any(os.access(d, os.W_OK)
                    for d in [cache, *cache.parents] if d.is_dir())
+    rt_objects = (len([f for f in cache.glob("rt-*.o")
+                       if f.stat().st_size > 0])
+                  if cache.is_dir() else 0)
     sdir = _stdlib_dir()
     scount = len(list(sdir.glob("*.ksh"))) if sdir else 0
     pkg_dir = _pkg_dir()
@@ -13922,6 +14567,8 @@ def run_doctor(json_out: bool = False) -> int:
                    "version": cc_ver, "ok": bool(cc_path)},
             "curl": curl_path, "git": git_path,
             "cache_dir": str(cache), "cache_ok": cache_ok,
+            "runtime_cache_warm": rt_objects > 0,
+            "runtime_cache_objects": rt_objects,
             "packages_dir": str(pkg_dir), "packages": pcount,
             "stdlib_dir": str(sdir) if sdir else "",
             "stdlib_modules": scount,
@@ -13944,6 +14591,9 @@ def run_doctor(json_out: bool = False) -> int:
     print(f"  ok   cache: {cache}" if cache_ok else
           f"  FAIL cache: {cache} is not writable "
           "(set KSHANA_CACHE_DIR to a writable dir)")
+    print(f"  runtime cache: {'warm' if rt_objects else 'cold'} "
+          f"({rt_objects} object(s); first build warms it in the "
+          f"background, v8.54)")
     print(f"  packages: {pkg_dir} ({pcount} installed)")
     print(f"  ok   stdlib: {sdir} ({scount} modules)" if sdir else
           "  warn stdlib: not found in search path (reinstall: "
@@ -14223,19 +14873,31 @@ def main(argv=None) -> int:
                 source, str(source_path),
                 strict=getattr(args, "strict_canonical", False))
             if violations:
-                for exc in violations:
-                    _emit_error(exc, json_errors)
+                # one JSON object with errors[] (v8.55), not one per line
+                _emit_error(KshanaMultiError(violations)
+                            if len(violations) > 1 else violations[0],
+                            json_errors)
                 return 1
         if getattr(args, "strict", False) and args.command in ("build", "run", "check"):
             _, strict_an = analyze(source, str(source_path))
             if strict_an.warnings:
                 if json_errors:
-                    print(json.dumps({"ok": False, "warnings": strict_an.warnings},
+                    errs = [{"file": str(source_path), "line": w["line"],
+                             "col": w["col"], "code": w["code"],
+                             "severity": "error", "message": w["message"],
+                             "hint": w.get("hint", ""), "expected": "",
+                             "got": "", "context": ""}
+                            for w in strict_an.warnings]
+                    print(json.dumps({"ok": False, "error": errs[0],
+                                      "errors": errs,
+                                      "warnings": strict_an.warnings},
                                      ensure_ascii=False), file=sys.stderr)
                 else:
                     for w in strict_an.warnings:
                         print(f"{source_path}:{w['line']}:{w['col']}: "
                               f"warning[{w['code']}]: {w['message']}", file=sys.stderr)
+                        if w.get("hint"):
+                            print(f"  hint: {w['hint']}", file=sys.stderr)
                 return 1
         if args.command == "check":
             _, check_an = analyze(source, str(source_path))
@@ -14246,6 +14908,8 @@ def main(argv=None) -> int:
                 for w in check_an.warnings:
                     print(f"{source_path}:{w['line']}:{w['col']}: "
                           f"warning[{w['code']}]: {w['message']}", file=sys.stderr)
+                    if w.get("hint"):
+                        print(f"  hint: {w['hint']}", file=sys.stderr)
                 print(f"{source_path}: OK")
         elif args.command == "fmt":
             fmt_cfg = _fmt_config(str(source_path))

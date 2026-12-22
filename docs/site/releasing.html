@@ -8,7 +8,7 @@ overflow-x:auto} pre code{background:none;color:inherit;padding:0}
 table{border-collapse:collapse} td,th{border:1px solid #ccc;padding:.3em .6em}
 nav{margin-bottom:1.5rem} nav a{margin-right:1rem}
 h1,h2,h3{color:#16213e}
-</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Releasing KSHANA — semver policy and tag guide</h1>
+</style></head><body><nav><a href="readme.html">Readme</a><a href="spec.html">Spec</a><a href="design-ai.html">Design-Ai</a><a href="agent-quickstart.html">Agent-Quickstart</a><a href="cheatsheet.html">Cheatsheet</a><a href="llvm.html">Llvm</a><a href="registry.html">Registry</a><a href="releasing.html">Releasing</a><a href="runtime-kshana.html">Runtime-Kshana</a><a href="security.html">Security</a><a href="symbols.html">Symbols</a><a href="tutorial.html">Tutorial</a><a href="examples.html">Examples</a></nav><h1>Releasing KSHANA — semver policy and tag guide</h1>
 <h2>Versioning policy (semver)</h2>
 <p>KSHANA versions are <code>MAJOR.MINOR.PATCH</code> and the git tag is <code>vX.Y.Z</code>.</p>
 <p>The version number is a promise about three surfaces, in this order:</p>
@@ -78,11 +78,20 @@ git add -A &amp;&amp; git commit -m &quot;release: vX.Y.Z&quot;
 git push origin main
 git tag -a vX.Y.Z -m &quot;KSHANA vX.Y.Z&quot;
 git push origin vX.Y.Z</code></pre>
-<p>Then on GitHub: **Releases → Draft a new release → choose tag</p>
-<p><code>vX.Y.Z</code>**, title <code>KSHANA vX.Y.Z</code>, paste the body from</p>
-<p><code>docs/releases/vX.Y.Z.md</code>, publish. Optionally attach a tarball of the</p>
-<p>repo at the tag; <code>release/kshana.c</code> + <code>install.sh</code> are the install</p>
-<p>path, so no binary asset is required.</p>
+<p>Then publish with the release workflow (once <code>ci/release.yml</code> has</p>
+<p>been moved to <code>.github/workflows/release.yml</code>): pushing the tag, or</p>
+<p>Actions → Release → Run workflow with version <code>vX.Y.Z</code>, builds and</p>
+<p>smoke-tests native binaries on Linux/Windows/macOS runners, packages</p>
+<p>binary + <code>stdlib/</code> + <code>README.md</code> + <code>LICENSE</code> per platform with</p>
+<p><code>SHA256SUMS.txt</code>, and creates the release from</p>
+<p><code>docs/releases/vX.Y.Z.md</code>. The workflow refuses a version that does</p>
+<p>not match the compiler <code>VERSION</code> or lacks a notes file, and a manual</p>
+<p>dispatch tags the dispatched commit. Before the first run (and after</p>
+<p>any workflow change), audit it locally:</p>
+<p><code>python3 scripts/release_audit.py</code>. The manual fallback remains:</p>
+<p><strong>Releases → Draft a new release → choose tag <code>vX.Y.Z</code></strong>, paste the</p>
+<p>notes body, publish; <code>release/kshana.c</code> + <code>install.sh</code> are always a</p>
+<p>valid install path.</p>
 <p>After publishing: bump <code>TERMUX_PKG_VERSION</code> in <code>termux/kshana/build.sh</code></p>
 <p>to the tag and fill in the tarball SHA256 if submitting to Termux</p>
 <p>(see <code>termux/kshana/SUBMIT.md</code>); the version-check script intentionally</p>

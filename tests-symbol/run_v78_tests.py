@@ -59,8 +59,8 @@ def main():
         inp = f"Content-Length: {len(msg)}\r\n\r\n{msg}"
         r = subprocess.run(cmd + ["lsp"], input=inp,
                            capture_output=True, text=True, timeout=60)
-        check(f"{label} lsp initialize v8.53.0",
-              '"version":"8.53.0"' in r.stdout.replace(" ", ""),
+        check(f"{label} lsp initialize v8.64.0",
+              '"version":"8.64.0"' in r.stdout.replace(" ", ""),
               f"out={r.stdout[:200]!r}")
 
     with tempfile.TemporaryDirectory() as td:
@@ -88,7 +88,7 @@ def main():
         except Exception:
             out = {}
         check("wasm --version", out.get("version", {}).get("stdout")
-              == "Kshana 8.53.0\n", f"out={r.stdout[:300]} err={r.stderr[:200]}")
+              == "Kshana 8.64.0\n", f"out={r.stdout[:300]} err={r.stderr[:200]}")
         check("wasm check ok",
               out.get("checkOk", {}).get("code") == 0
               and "OK" in out.get("checkOk", {}).get("stdout", ""))

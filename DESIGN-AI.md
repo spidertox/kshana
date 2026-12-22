@@ -780,6 +780,56 @@ Cache key is now SHA-256 over generated C + cc name/version fingerprint + flags 
   `krstaticfile` contained static serving. Method-override
   headers are not honored.
 
+## v8.55 additions (agent error ergonomics)
+
+- Audit method: 116 agent-mistake programs x both compilers x
+  `check --json-errors`, scored on one-retry fixability (line/col,
+  expected, hint, did-you-mean, canonical form). 114/116 now emit
+  identical parsed JSON; exceptions: legacy `def` parser recovery
+  position, exe-relative stdlib lookup outside the repo.
+- Error classification is a specific-before-generic table shared
+  byte-identically by both compilers (a field/argument/condition
+  message mentioning "string" must not fall into the generic string
+  rule); unknown characters get per-character canonical hints
+  (`&` -> import/`&&`, backtick -> concatenation).
+- `expected`/`got` are derived from the message in both compilers
+  (arity, types, canonical spelling, field/method, import path), so
+  the JSON is actionable without parsing Hinglish prose. Text mode
+  prints the same expected/got + hint lines.
+- Unknown names: other-language aliases (`str`->`ts(x)`,
+  `a.append(v)`->`a<<v`, `a.length`->`|a|`, `null`->default/Result)
+  beat did-you-mean; unknown field/method list the struct's
+  fields/methods; calling a variable names its type.
+- Multi-error: `errors[]` always present, canonical violations and
+  --strict warnings use the same one-object shape, cascade
+  "unknown type" errors are suppressed so every listed error is
+  independently fixable.
+- docs/AGENT-QUICKSTART.md: spec load order (quickstart ->
+  cheatsheet -> symbols -> spec feature), canonical rules, traps
+  table, error-JSON repair loop.
+
+## v8.54 additions (cold-start speed)
+
+- Profiled cold first run (v8.53: 3.65s cold, 18ms warm, 146ms
+  changed-with-rt.o, 310ms --no-cache, 3ms emit-c): ~3.4s was
+  cc -O2 optimising the whole de-static'd runtime TU (376
+  functions, mostly unused) synchronously for the cached rt.o.
+  Single-TU with static runtime dead-stripped: ~0.31s. Runtime
+  slicing measured and rejected (hello needs 56/423 functions,
+  59KB slice, ~0.46s compile -- worse than single-TU; user-TU
+  header compile 80ms + link 40ms explain the 146ms changed path).
+- Fix (both compilers): cold cache = single-TU compile + rt.o
+  warmed by a detached, nice'd (19), lock-guarded background
+  process (sleep 2 so an immediate edit-rerun does not fight it;
+  stale lock stolen after 180s; atomic rename; v8.50 cache keys
+  identical, cross-compiler bin/rt hashes verified equal).
+  KSHANA_NO_WARM=1 / KSHANA_WARM_SYNC=1 (old path) /
+  KSHANA_WARM_BG=1 (force on single-core; skipped there and on
+  Windows by default). Measured: cold 333ms, warm 17ms,
+  changed-immediately 322ms, changed-after-warm 144ms,
+  install.sh 16.6s -> 13.1s same session. doctor reports
+  runtime-cache warm/cold.
+
 ## v8.53 additions (first-run experience)
 
 - Simulated new-user audit (fresh install, first program, typo,
@@ -795,3 +845,140 @@ Cache key is now SHA-256 over generated C + cc name/version fingerprint + flags 
   `version`, unknown-command did-you-mean, extra-arg and
   directory errors, cc-missing preflight with install hint,
   did-you-mean threshold raised (no more `prnt` -> `csprng`).
+
+## v8.56 additions (release readiness)
+
+The release workflow (`ci/release.yml`) is audited locally before
+its first GitHub run: `scripts/release_audit.py` simulates version
+validation (dispatch input and tag path), the build flags, the
+version/fib/stdlib smoke, zip packaging, a fresh extract and
+checksum verification. Release zips carry `stdlib/` and `LICENSE`
+beside the binary, so `&"stdlib/..."` imports work from an extracted
+release with no repository checkout. The workflow refuses a version
+that does not match the compiler `VERSION` or lacks
+`docs/releases/<version>.md`. Demo: `examples/v856.ksh`.
+
+## v8.57 additions (UDP + DNS)
+
+The socket family gains UDP in both compilers
+(udpconnect/udpbind/udpsendb/udpsendto/udprecvb/udpclose/udperr,
+POSIX + Winsock2 + WASI stub, hush-aware, error-as-value), closing
+the gap that made DNS impossible. `stdlib/kdns.ksh` is the DNS
+client in pure KSHANA: wire codec, compression-pointer parsing
+(backwards-only, so loops error instead of hanging), A/AAAA/CNAME/
+MX/TXT, caller-configured timeout/retry, stray-ID packets ignored.
+Honest limits: no EDNS0, no TCP fallback (TC is surfaced, not
+followed), no DNSSEC. Demo: `examples/v857.ksh`.
+
+## v8.58 additions (DNS EDNS0 + TCP fallback)
+
+The v8.57 kdns limits (no EDNS0, no TCP fallback) are closed in
+pure KSHANA: OPT pseudo-record build/parse, FORMERR retry without
+EDNS0, TC retry over length-prefixed TCP with exact-length
+reassembly. One runtime builtin was added to both compilers,
+`tcprecvbt(fd,max,ms):ai`, because raw byte receive had no timeout
+variant and a DNS TCP read must not block forever.
+
+## v8.64 additions (MQTT client + Redis pub/sub/cluster)
+
+`stdlib/kmqtt.ksh` is an MQTT 3.1.1 client in pure KSHANA:
+remaining-length varint codec, CONNECT with clean session/
+username/password/keepalive, CONNACK refusal codes as error
+values, QoS 1 PUBLISH waiting for the matching PUBACK while
+queueing (and PUBACKing) interleaved incoming publishes for
+`kmqttnext`, SUBACK 128 as a session-preserving refusal, and
+a soft receive timeout (`kind="timeout"`, fd kept) so a
+subscriber loop can poll without reconnecting. No runtime
+change: it rides `tcprecvbt`/`tlsrecvbt`. `stdlib/kredis.ksh`
+closes its v8.63 limits: pub/sub confirmations and messages
+share the RESP array shape, so `kredisnext` is a soft-timeout
+read plus a queue for messages that arrive during other
+commands; cluster mode retries MOVED/ASK exactly once (ASK
+keeps the original session after ASKING, MOVED adopts the
+new node and resets subscriptions), re-sending credentials
+recorded at AUTH time only when cluster mode was already on.
+Honest limits: no QoS 2, no last-will, no MQTT 5, keepalive
+PINGREQ is the caller's job, no slot-map cache, pipelines
+and (p)subscribe are not redirect-retried. Demo:
+`examples/v864.ksh`.
+
+## v8.63 additions (tlsrecvbt + Redis client)
+
+The v8.62 FTP limit — TLS data reads blocking until EOF — is
+closed by one runtime builtin in both compilers,
+`tlsrecvbt(handle,max,ms):ai`, mirroring `tcprecvbt` (v8.58):
+socket-level poll/select on the underlying fd, then
+`SSL_read`, `[]` + `tlserr()="timeout"` on timeout, same
+buffered-plaintext caveat as `tlsrecvt`. kftp data reads use
+it with the session timeout per chunk, so a stalled FTPS
+data channel is a timeout error, not a hang (slow-data
+oracle). On the byte builtins, `stdlib/kredis.ksh` is a
+Redis client in pure KSHANA: RESP2 encode/parse with RESP3
+shapes flattened, AUTH/PING/SET/GET (binary-safe)/DEL/
+EXPIRE/TTL/INCR/HSET/HGETALL/LPUSH/LRANGE, generic
+`krediscmd`, and `kredispipeline` that drains every reply so
+an error reply cannot desync the session. Server errors keep
+the session usable; transport failures close it. Honest
+limits: no pub/sub, no cluster redirects, bulk cap 10 MB (pub/sub + cluster closed in v8.64).
+Demo: `examples/v863.ksh`.
+
+## v8.62 additions (FTP client)
+
+`stdlib/kftp.ksh` is the FTP client in pure KSHANA: multiline
+reply-code parsing, FEAT discovery (a 5xx FEAT is tolerated
+with empty feats), USER/PASS (direct-230 login needs no PASS),
+EPSV-first passive data channels with PASV fallback — the data
+connection always targets the control host, so a spoofed PASV
+address cannot bounce the client elsewhere — LIST (Unix +
+Windows lines) / MLSD (RFC 3659 facts) / NLST entry parsing,
+binary RETR/STOR over the raw-byte builtins (`c.bytes:ai` is
+authoritative; `c.data` is a text view because NUL cannot live
+in a KSHANA string). No runtime change: explicit FTPS reuses
+the v8.59 `tlsstart` upgrade (AUTH TLS, then PBSZ 0 + PROT P
+so data is TLS too, FEAT re-run inside TLS) and implicit FTPS
+reuses `tlsconnect` with the same PBSZ/PROT negotiation.
+Errors never echo the PASS argument — only the verb. Honest
+limits: passive mode only (no PORT/EPRT), no REST/APPE,
+transfer cap 10 MB, TLS data reads block until EOF (there is
+no `tlsrecvbt` builtin yet — closed in v8.63). Demo:
+`examples/v862.ksh`.
+
+## v8.61 additions (POP3 client)
+
+`stdlib/kpop3.ksh` is the POP3 client in pure KSHANA: +OK/-ERR
+status lines, multiline dot-unstuffing, CAPA discovery (a -ERR
+CAPA is tolerated with empty caps), USER/PASS and APOP (the
+greeting timestamp is captured at connect; the digest reuses
+the `md5` builtin, so the password never crosses the wire),
+STAT/LIST/UIDL/RETR/TOP/DELE/NOOP/RSET/QUIT. No runtime
+change: STLS reuses the v8.59 `tlsstart` upgrade (pre-TLS caps
+discarded, CAPA re-run) and implicit TLS reuses `tlsconnect`.
+Errors never echo the PASS/APOP argument — only the verb.
+Honest limits: no AUTH (SASL), no PIPELINING, message cap
+10 MB. Demo: `examples/v861.ksh`.
+
+## v8.60 additions (IMAP client)
+
+`stdlib/kimap.ksh` is the IMAP client in pure KSHANA: tagged
+responses, untagged data, literal ({n}) parsing (literals are
+stashed in `c.lits` and replaced by placeholders in the logical
+line, so message bytes never confuse structure parsing),
+capability discovery, LOGIN/SELECT/SEARCH/FETCH/STORE/
+EXPUNGE/LIST/APPEND. No runtime change: STARTTLS reuses the
+v8.59 `tlsstart` upgrade and implicit TLS reuses `tlsconnect`.
+Honest limits: no IDLE, no AUTHENTICATE (LOGIN only), literal
+cap 10 MB. Demo: `examples/v860.ksh`.
+
+## v8.59 additions (SMTP client + STARTTLS upgrade)
+
+`stdlib/ksmtp.ksh` is the SMTP client in pure KSHANA: multiline
+reply parsing, EHLO extension/AUTH discovery, AUTH PLAIN/LOGIN,
+dot-stuffed DATA, per-recipient outcomes. The one runtime gap
+was STARTTLS: `tlsconnect` always dials a fresh connection, so
+an established plaintext session could not be upgraded. Both
+compilers gained `tlsstart(fd,host)`/`tlsstarti(fd,host)`,
+which wrap a connected TCP fd in client TLS (verify-by-default
+like `tlsconnect`, fd closed on failure). The same builtin
+unlocks IMAP/POP3 STARTTLS clients later. Honest limits: no
+PIPELINING/CHUNKING/BINARYMIME, no CRAM-MD5/XOAUTH2, AUTH
+credentials are base64 (use TLS). Demo: `examples/v859.ksh`.
