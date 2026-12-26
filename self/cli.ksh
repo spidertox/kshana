@@ -213,17 +213,22 @@ r+=warnerrjson1(w)
 }
 ^r+"]"
 }
+$iswin():b{^env("OS")=="Windows_NT"}
 $dirname(p:s):s{
-ix:=idx(sp(p,""),"/")
+q:=p;?iswin(){q:=rep(q,"\\","/")}
 last:=-1
-@k:0..|p|-1{?p[k]=="/"{last:=k}}
+@k:0..|q|-1{?q[k]=="/"{last:=k}}
 ?last<0{^"."}
 ?last==0{^"/"}
-^p[0:last]
+?iswin()&&last==2&&q[1]==":"{^q[0:3]}
+^q[0:last]
 }
 $normpath(p:s):s{
-absp:=pre(p,"/")
-parts:=sp(p,"/");outv:as:=[]
+q:=p;?iswin(){q:=rep(q,"\\","/")}
+drive:=""
+?iswin()&&|q|>=2&&q[1]==":"{drive:=q[0:2];q:=q[2:]}
+absp:=pre(q,"/")
+parts:=sp(q,"/");outv:as:=[]
 @part:parts{
 ?part==""||part=="."{~~}
 ?part==".."{
@@ -232,11 +237,12 @@ parts:=sp(p,"/");outv:as:=[]
 }
 r:=jn(outv,"/")
 ?absp{r:="/"+r}
+?drive!=""{r:=drive+r}
 ?r==""{r:="."}
 ^r
 }
 $abspath(p:s):s{
-?pre(p,"/"){^normpath(p)}
+?pre(p,"/")||(iswin()&&|p|>=2&&p[1]==":"){^normpath(p)}
 ^normpath(cwd()+"/"+p)
 }
 seenpaths:as:=[]
@@ -328,8 +334,8 @@ cands:as:=[name+".ksh","main.ksh","lib.ksh","index.ksh"]
 # ~/.local/share/kshana/stdlib, ./stdlib.
 $exepath():s{
 e:=exe()
-?has(e,"/"){^abspath(e)}
-w:=tr(sh("command -v "+shquote(e)+" 2>/dev/null"))
+?has(e,"/")||(iswin()&&has(e,"\\")){^abspath(e)}
+w:=whichcmd(e)
 ?w!=""{^abspath(w)}
 ^abspath(e)
 }
@@ -558,18 +564,33 @@ uni:=false
 }
 ^count
 }
-$shquote(s:s):s{^"'"+rep(s,"'","'\\''")+"'"}
+$shquote(s:s):s{
+?iswin(){
+?s!=""&&!has(s," ")&&!has(s,"\t")&&!has(s,"\"")&&!has(s,"&")&&!has(s,"|")&&!has(s,"<")&&!has(s,">")&&!has(s,"^")&&!has(s,"(")&&!has(s,")"){^s}
+^"\""+rep(s,"\"","\"\"")+"\""
+}
+^"'"+rep(s,"'","'\\''")+"'"
+}
 # Temp dir: TMPDIR (Termux/Android: $PREFIX/tmp, /tmp nahi hota), warna /tmp.
 $exesuffix():s{
-?env("OS")=="Windows_NT"{^".exe"}
+?iswin(){^".exe"}
 ^""
 }
 $winlibs():s{
 # v7.5: Winsock2 link on Windows (sockets are real there now)
-?env("OS")=="Windows_NT"{^" -lws2_32"}
+?iswin(){^" -lws2_32"}
 ^""
 }
 $tmpdir():s{
+?iswin(){
+t:=env("TEMP")
+?t==""{t:=env("TMP")}
+?t==""{td:=env("TMPDIR");?td!=""&&!pre(td,"/"){t:=td}}
+?t==""{^"."}
+t:=rep(t,"/","\\")
+~|t|>1&&suf(t,"\\")&&!(|t|==3&&t[1]==":"){t:=t[0:|t|-1]}
+^t
+}
 t:=env("TMPDIR")
 ?t==""{^"/tmp"}
 ~|t|>1&&suf(t,"/"){t:=t[0:|t|-1]}
@@ -580,6 +601,7 @@ t:=env("TMPDIR")
 $defaultcc():s{
 ?env("CC")!=""{^env("CC")}
 cands:as:=["cc","gcc","clang"]
+?iswin(){@c:cands{?sys("where "+c+" >NUL 2>&1")==0{^c}};^""}
 @c:cands{?sys("command -v "+c+" >/dev/null 2>&1")==0{^c}}
 ^""
 }
@@ -604,7 +626,9 @@ h:=home()
 }
 $hashkey(s:s):s{^sha256(s)}
 $ccfingerprint(cc:s):s{
-outv:=sh(shquote(cc)+" --version 2>/dev/null")
+errnull:=" 2>/dev/null"
+?iswin(){errnull:=" 2>NUL"}
+outv:=sh(shquote(cc)+" --version"+errnull)
 ?outv==""{outv:=sh(shquote(cc)+" --version 2>&1")}
 lines:=sp(outv,"\n")
 ?|lines|>0{^tr(lines[0])}
@@ -2809,7 +2833,12 @@ pad:="";~|names[k]|+|pad|<9{pad+=" "}
 ^0
 }
 $whichcmd(name:s):s{
-?has(name,"/"){?fx(name){^name};^""}
+?has(name,"/")||(iswin()&&has(name,"\\")){?fx(name){^name};^""}
+?iswin(){
+lines:=sp(sh("where "+shquote(name)+" 2>NUL"),"\n")
+?|lines|>0{^tr(lines[0])}
+^""
+}
 ^tr(sh("command -v "+shquote(name)+" 2>/dev/null"))
 }
 $doctor(jsonout:b):i{
@@ -3119,7 +3148,8 @@ outv:=output
 ?outv==""{outv:=stripksh(file)}
 ?outv==file{outv:=file+".out"}
 ?exesuffix()!=""&&!suf(lo(outv),".exe"){outv+=exesuffix()}
-tmpbase:=tmpdir()+"/kshana-"+ts(pid())+"-"+ts(now())
+tmpsep:="/";?iswin(){tmpsep:="\\"}
+tmpbase:=tmpdir()+tmpsep+"kshana-"+ts(pid())+"-"+ts(now())
 gccerr:=tmpbase+".gccerr"
 flags:=" -O2 -fwrapv -std=c11 -Wall -Wextra -Wno-unused-variable -Wno-unused-but-set-variable -Wno-unused-function -Wno-parentheses-equality -fno-omit-frame-pointer -fno-optimize-sibling-calls "
 fasttag:=""
@@ -3144,13 +3174,13 @@ modetag:=""
 ?cacheon{
 ccfp:=ccfingerprint(cc)
 mkd(cachedir())
-sys("chmod 700 "+shquote(cachedir())+" 2>/dev/null")
+?!iswin(){sys("chmod 700 "+shquote(cachedir())+" 2>/dev/null")}
 cachebin:=cachedir()+"/bin-"+hashkey(ccode+"|"+cc+"|"+ccfp+"|"+flagkey+"|"+platformtag()+"|"+VERSION+modetag)+exesuffix()
 ?fx(cachebin)&&fsz(cachebin)>0{
 hit:=true
 ?cmd=="build"{
 cp(cachebin,outv)
-sys("chmod +x "+shquote(outv)+" 2>/dev/null")
+?!iswin(){sys("chmod +x "+shquote(outv)+" 2>/dev/null")}
 ?keepc{fw(stripksh(outv)+".c",ccode)}
 }:{bin:=cachebin}
 }
@@ -3214,12 +3244,15 @@ runcmd="KSHANA_DBG=1 "+runcmd
 @p:progargs{runcmd+=" "+shquote(p)}
 ?jsonout{
 outf:=tmpbase+".out";errf:=tmpbase+".err"
-rc3:=sys(runcmd+" >"+shquote(outf)+" 2>"+shquote(errf))
+jcmd:=runcmd+" >"+shquote(outf)+" 2>"+shquote(errf)
+?iswin()&&pre(jcmd,"\""){jcmd="call "+jcmd}
+rc3:=sys(jcmd)
 okv:="false";?rc3==0{okv:="true"}
 !"{\"ok\":"+okv+",\"exit_code\":"+ts(rc3)+",\"stdout\":\""+jesc(fr(outf))+"\",\"stderr\":\""+jesc(fr(errf))+"\"}"
 cleanuptemps(tmpbase,bin)
 ^rc3
 }
+?iswin()&&pre(runcmd,"\""){runcmd="call "+runcmd}
 rc4:=sys(runcmd)
 cleanuptemps(tmpbase,bin)
 ^rc4
