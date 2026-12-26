@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-VERSION = "8.64.0"
+VERSION = "8.65.0"
 # Deeply nested (but valid) programs recurse in parser/analyzer/codegen;
 # CPython frames are heap-allocated, so a generous limit is safe and
 # matches the self-hosted compiler, which handles thousands of levels.
@@ -3652,6 +3652,164 @@ def c_escape(text: str) -> str:
     return "".join(out)
 
 
+# v8.65: sort runtime C lines per element code (see codegen loop).
+_SORT_RUNTIME = {
+    'i': [
+        'static int kshana_cmp_i(const void *x, const void *y) { long long a = *(const long long *)x, b = *(const long long *)y; return (a > b) - (a < b); }',
+        'static void kshana_isort_i(long long *d, long long lo, long long hi) {',
+        '    for (long long i = lo + 1; i < hi; i++) {',
+        '        long long v = d[i]; long long j = i - 1;',
+        '        while (j >= lo && d[j] > v) { d[j + 1] = d[j]; j--; }',
+        '        d[j + 1] = v;',
+        '    }',
+        '}',
+        '/* v8.65: LSD radix sort (4x16-bit passes) for int arrays: measured',
+        '   ~15x faster than qsort+indirect comparator at 300k elements.',
+        '   Sign bit flipped so unsigned digit order = signed order; even',
+        '   pass count lands the result back in a->data. malloc failure',
+        '   falls back to qsort (never OOM-exits from a sort). */',
+        'static void kshana_sort_i(kshana_arr_i *a) {',
+        '    if (!a || a->len < 2) return;',
+        '    long long n = a->len;',
+        '    if (n < 128) { kshana_isort_i(a->data, 0, n); return; }',
+        '    long long *aux = (long long *)malloc(sizeof(long long) * (size_t)n);',
+        '    size_t *cnt = (size_t *)malloc(sizeof(size_t) * 65536);',
+        '    if (!aux || !cnt) { free(aux); free(cnt);',
+        '        qsort(a->data, (size_t)n, sizeof(long long), kshana_cmp_i); return; }',
+        '    long long *src = a->data, *dst = aux;',
+        '    for (int pass = 0; pass < 4; pass++) {',
+        '        int sh = pass * 16;',
+        '        memset(cnt, 0, sizeof(size_t) * 65536);',
+        '        for (long long i = 0; i < n; i++)',
+        '            cnt[(((unsigned long long)src[i] ^ 0x8000000000000000ULL) >> sh) & 0xFFFF]++;',
+        '        size_t sum = 0;',
+        '        for (int i = 0; i < 65536; i++) { size_t c = cnt[i]; cnt[i] = sum; sum += c; }',
+        '        for (long long i = 0; i < n; i++) {',
+        '            unsigned long long k = (unsigned long long)src[i] ^ 0x8000000000000000ULL;',
+        '            dst[cnt[(k >> sh) & 0xFFFF]++] = src[i];',
+        '        }',
+        '        long long *t = src; src = dst; dst = t;',
+        '    }',
+        '    free(aux); free(cnt);',
+        '}',
+    ],
+    'f': [
+        'static int kshana_cmp_f(const void *x, const void *y) { double a = *(const double *)x, b = *(const double *)y; return (a > b) - (a < b); }',
+        'static void kshana_isort_f(double *d, long long lo, long long hi) {',
+        '    for (long long i = lo + 1; i < hi; i++) {',
+        '        double v = d[i]; long long j = i - 1;',
+        '        while (j >= lo && d[j] > v) { d[j + 1] = d[j]; j--; }',
+        '        d[j + 1] = v;',
+        '    }',
+        '}',
+        '/* v8.65: inline introsort (median-of-3 Hoare partition, insertion',
+        '   sort under 25, qsort fallback past the depth limit) instead of',
+        '   qsort with an indirect comparator call per comparison. */',
+        'static void kshana_qsort_f(double *d, long long lo, long long hi, int depth) {',
+        '    while (hi - lo > 24) {',
+        '        if (depth <= 0) { qsort(d + lo, (size_t)(hi - lo), sizeof(double), kshana_cmp_f); return; }',
+        '        depth--;',
+        '        long long mid = lo + (hi - lo) / 2;',
+        '        double x = d[lo], y = d[mid], z = d[hi - 1];',
+        '        double piv = (x < y ? (y < z ? y : (x < z ? z : x)) : (x < z ? x : (y < z ? z : y)));',
+        '        long long i = lo, j = hi - 1;',
+        '        for (;;) {',
+        '            while (d[i] < piv) i++;',
+        '            while (d[j] > piv) j--;',
+        '            if (i >= j) break;',
+        '            double t = d[i]; d[i] = d[j]; d[j] = t; i++; j--;',
+        '        }',
+        '        if (j - lo < hi - i) { kshana_qsort_f(d, lo, j + 1, depth); lo = i; }',
+        '        else { kshana_qsort_f(d, i, hi, depth); hi = j + 1; }',
+        '    }',
+        '    kshana_isort_f(d, lo, hi);',
+        '}',
+        'static void kshana_sort_f(kshana_arr_f *a) {',
+        '    if (!a || a->len < 2) return;',
+        '    int depth = 0;',
+        '    while ((1LL << depth) < a->len) depth++;',
+        '    kshana_qsort_f(a->data, 0, a->len, depth * 2);',
+        '}',
+    ],
+    's': [
+        'static int kshana_cmp_s(const void *x, const void *y) { return strcmp(*(const char *const *)x, *(const char *const *)y); }',
+        'static void kshana_isort_s(const char * *d, long long lo, long long hi) {',
+        '    for (long long i = lo + 1; i < hi; i++) {',
+        '        const char * v = d[i]; long long j = i - 1;',
+        '        while (j >= lo && strcmp(d[j], v) > 0) { d[j + 1] = d[j]; j--; }',
+        '        d[j + 1] = v;',
+        '    }',
+        '}',
+        '/* v8.65: inline introsort (median-of-3 Hoare partition, insertion',
+        '   sort under 25, qsort fallback past the depth limit) instead of',
+        '   qsort with an indirect comparator call per comparison. */',
+        'static void kshana_qsort_s(const char * *d, long long lo, long long hi, int depth) {',
+        '    while (hi - lo > 24) {',
+        '        if (depth <= 0) { qsort(d + lo, (size_t)(hi - lo), sizeof(const char *), kshana_cmp_s); return; }',
+        '        depth--;',
+        '        long long mid = lo + (hi - lo) / 2;',
+        '        const char *x = d[lo]; const char *y = d[mid]; const char *z = d[hi - 1];',
+        '        const char * piv = (strcmp(x, y) < 0 ? (strcmp(y, z) < 0 ? y : (strcmp(x, z) < 0 ? z : x)) : (strcmp(x, z) < 0 ? x : (strcmp(y, z) < 0 ? z : y)));',
+        '        long long i = lo, j = hi - 1;',
+        '        for (;;) {',
+        '            while (strcmp(d[i], piv) < 0) i++;',
+        '            while (strcmp(d[j], piv) > 0) j--;',
+        '            if (i >= j) break;',
+        '            const char * t = d[i]; d[i] = d[j]; d[j] = t; i++; j--;',
+        '        }',
+        '        if (j - lo < hi - i) { kshana_qsort_s(d, lo, j + 1, depth); lo = i; }',
+        '        else { kshana_qsort_s(d, i, hi, depth); hi = j + 1; }',
+        '    }',
+        '    kshana_isort_s(d, lo, hi);',
+        '}',
+        'static void kshana_sort_s(kshana_arr_s *a) {',
+        '    if (!a || a->len < 2) return;',
+        '    int depth = 0;',
+        '    while ((1LL << depth) < a->len) depth++;',
+        '    kshana_qsort_s(a->data, 0, a->len, depth * 2);',
+        '}',
+    ],
+    'b': [
+        'static int kshana_cmp_b(const void *x, const void *y) { int a = *(const int *)x, b = *(const int *)y; return (a > b) - (a < b); }',
+        'static void kshana_isort_b(int *d, long long lo, long long hi) {',
+        '    for (long long i = lo + 1; i < hi; i++) {',
+        '        int v = d[i]; long long j = i - 1;',
+        '        while (j >= lo && d[j] > v) { d[j + 1] = d[j]; j--; }',
+        '        d[j + 1] = v;',
+        '    }',
+        '}',
+        '/* v8.65: inline introsort (median-of-3 Hoare partition, insertion',
+        '   sort under 25, qsort fallback past the depth limit) instead of',
+        '   qsort with an indirect comparator call per comparison. */',
+        'static void kshana_qsort_b(int *d, long long lo, long long hi, int depth) {',
+        '    while (hi - lo > 24) {',
+        '        if (depth <= 0) { qsort(d + lo, (size_t)(hi - lo), sizeof(int), kshana_cmp_b); return; }',
+        '        depth--;',
+        '        long long mid = lo + (hi - lo) / 2;',
+        '        int x = d[lo], y = d[mid], z = d[hi - 1];',
+        '        int piv = (x < y ? (y < z ? y : (x < z ? z : x)) : (x < z ? x : (y < z ? z : y)));',
+        '        long long i = lo, j = hi - 1;',
+        '        for (;;) {',
+        '            while (d[i] < piv) i++;',
+        '            while (d[j] > piv) j--;',
+        '            if (i >= j) break;',
+        '            int t = d[i]; d[i] = d[j]; d[j] = t; i++; j--;',
+        '        }',
+        '        if (j - lo < hi - i) { kshana_qsort_b(d, lo, j + 1, depth); lo = i; }',
+        '        else { kshana_qsort_b(d, i, hi, depth); hi = j + 1; }',
+        '    }',
+        '    kshana_isort_b(d, lo, hi);',
+        '}',
+        'static void kshana_sort_b(kshana_arr_b *a) {',
+        '    if (!a || a->len < 2) return;',
+        '    int depth = 0;',
+        '    while ((1LL << depth) < a->len) depth++;',
+        '    kshana_qsort_b(a->data, 0, a->len, depth * 2);',
+        '}',
+    ],
+}
+
+
 class CodeGen:
     def __init__(self, program: Program, analyzer: Analyzer, debug=False,
                  fast=False, prof=False, cov=False, chkof=False,
@@ -4310,7 +4468,8 @@ class CodeGen:
         e("static int kshana_rt_unchecked = 0;")
         e("static inline long long kshana_norm(long long idx, long long len, int line) {")
         e("long long j = idx < 0 ? idx + len : idx;", 1)
-        e("if (!kshana_rt_unchecked && (unsigned long long)j >= (unsigned long long)len) kshana_oob(idx, len, line);", 1)
+        e("if ((unsigned long long)j < (unsigned long long)len) return j;", 1)
+        e("if (!kshana_rt_unchecked) kshana_oob(idx, len, line);", 1)
         e("return j;", 1)
         e("}")
         e("static void kshana_slice_bounds(long long len, long long lo, int has_lo,"
@@ -4376,18 +4535,10 @@ class CodeGen:
             e(f"for (long long k = 0; k < la; k++) if ({eq_elem}) return 0;", 1)
             e("return 1;", 1)
             e("}")
-            if code == "s":
-                cmp_body = "return strcmp(*(const char *const *)x, *(const char *const *)y);"
-            elif code == "f":
-                cmp_body = "double d = *(const double *)x - *(const double *)y; return (d > 0) - (d < 0);"
-            elif code == "i":
-                cmp_body = "long long d = *(const long long *)x - *(const long long *)y; return (d > 0) - (d < 0);"
-            else:
-                cmp_body = "return *(const int *)x - *(const int *)y;"
-            e(f"static int kshana_cmp_{code}(const void *x, const void *y) {{ {cmp_body} }}")
-            e(f"static void kshana_sort_{code}({arr} *a) {{")
-            e(f"if (a && a->len > 1) qsort(a->data, (size_t)a->len, sizeof({ct}), kshana_cmp_{code});", 1)
-            e("}")
+            # v8.65 sort runtime (radix int / introsort f,s,b); the
+            # self-hosted codegen emits these exact lines.
+            for _sort_line in _SORT_RUNTIME[code]:
+                e(_sort_line)
             e(f"static void kshana_rev_{code}({arr} *a) {{")
             e("if (!a) return;", 1)
             e(f"for (long long k = 0; k < a->len / 2; k++) {{ {ct} t = a->data[k];", 1)
@@ -4746,6 +4897,11 @@ class CodeGen:
         e('    *out = v; return 1;')
         e('}')
         e('static const char *kshana_js_decode(const char *p) {')
+        e('    /* v8.65 fast path: no escapes -> one memcpy alloc instead')
+        e('       of a string-builder append (and realloc) per char. */')
+        e("    const char *q = p + 1;")
+        e('    while (*q && *q != \'"\' && *q != \'\\\\\') q++;')
+        e('    if (*q == \'"\') return kshana_strdup_n(p + 1, (size_t)(q - p - 1));')
         e('    kshana_sb b = {0, 0, 0}; p++;')
         e('    while (*p && *p != \'"\') {')
         e("        if (*p == '\\\\') {")
@@ -4792,10 +4948,17 @@ class CodeGen:
         e("            if (*p != '}') {")
         e('                for (;;) {')
         e('                    const char *ke = kshana_js_strend(p);')
-        e('                    const char *kd = kshana_js_decode(p);')
+        e('                    size_t kl = (size_t)(ke - p - 2);')
         e('                    const char *v = kshana_js_ws(kshana_js_ws(ke) + 1);')
         e('                    const char *ve = kshana_js_skip(v, 0);')
-        e('                    if (strlen(kd) == sl && !strncmp(kd, seg, sl)) found = v;')
+        e("                    /* v8.65: compare the raw key slice; decode only")
+        e("                       when the key actually contains an escape. */")
+        e("                    if (!memchr(p + 1, '\\\\', kl)) {")
+        e('                        if (kl == sl && !strncmp(p + 1, seg, sl)) found = v;')
+        e('                    } else {')
+        e('                        const char *kd = kshana_js_decode(p);')
+        e('                        if (strlen(kd) == sl && !strncmp(kd, seg, sl)) found = v;')
+        e('                    }')
         e('                    p = kshana_js_ws(ve);')
         e("                    if (*p == '}') break;")
         e('                    p = kshana_js_ws(p + 1);')
@@ -10434,7 +10597,16 @@ class CodeGen:
             code = self.gen_expr(expr.operand)
             if bt == "string":
                 return f"kshana_slen({code})"
-            return f"({code} ? {code}->len : 0)"
+            # v8.65: evaluate the operand once. The old form emitted
+            # (expr ? expr->len : 0), so |sp(s,",")| / |jkeys(j)|
+            # ran the call twice (correctness + 2x cost).
+            if isinstance(expr.operand, Name) \
+                    or not self.an.is_composite(bt):
+                return f"({code} ? {code}->len : 0)"
+            self.temp_id += 1
+            tmp = f"kshana_lv{self.temp_id}"
+            return (f"({{ {self.c_type(bt)}{tmp} = {code}; "
+                    f"{tmp} ? {tmp}->len : 0; }})")
         if isinstance(expr, BinOp):
             lt = self.an.type_of(expr.left, self.scope)
             rt = self.an.type_of(expr.right, self.scope)
@@ -10469,9 +10641,21 @@ class CodeGen:
                 return f"(strcmp({left}, {right}) {expr.op} 0)"
             if expr.op == "**":
                 return f"pow({left}, {right})"
+            # v8.65: nonzero literal divisor can never divide by
+            # zero or hit LLONG_MIN/-1, so emit the C operator
+            # directly (cc turns %2, /10 etc. into shifts/multiplies
+            # instead of a runtime call + idiv instruction).
+            _lit_div = (isinstance(expr.right, Literal)
+                        and expr.right.type_name == "int"
+                        and isinstance(expr.right.value, int)
+                        and expr.right.value not in (0, -1))
             if expr.op == "/" and lt in ("int", "bool"):
+                if _lit_div:
+                    return f"(({left}) / ({right}))"
                 return f"kshana_idiv({left}, {right}, {expr.line})"
             if expr.op == "%":
+                if _lit_div:
+                    return f"(({left}) % ({right}))"
                 return f"kshana_imod({left}, {right}, {expr.line})"
             if self.chkof and lt in ("int", "bool") and expr.op in ("+", "-", "*"):
                 fn = {"+": "kshana_add_chk", "-": "kshana_sub_chk",
@@ -10577,7 +10761,13 @@ class CodeGen:
             bt = arg_t[0]
             if bt == "string":
                 return f"kshana_slen({args[0]})"
-            return f"({args[0]} ? {args[0]}->len : 0)"
+            if isinstance(expr.args[0], Name) \
+                    or not self.an.is_composite(bt):
+                return f"({args[0]} ? {args[0]}->len : 0)"
+            self.temp_id += 1
+            tmp = f"kshana_lv{self.temp_id}"
+            return (f"({{ {self.c_type(bt)}{tmp} = {args[0]}; "
+                    f"{tmp} ? {tmp}->len : 0; }})")
         if name in ("mhas", "mdel", "mkeys"):
             return f"kshana_{name}_{self.arr_code(arg_t[0])}({', '.join(args)})"
         if name == "mget":

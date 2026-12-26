@@ -1574,6 +1574,30 @@ r:=kredisredirectparse(&quot;MOVED 3999 127.0.0.1:7001&quot;)
 !&quot;redirect:&quot;,r.kind,r.reply,r.num
 !&quot;mqtt invalid topic:&quot;,|kmqttbuildpublish(&quot;a/#&quot;,[1],0,false,0)|
 </code></pre>
+<h2>v865.ksh</h2>
+<p>v8.65 demo: string/JSON/sort performance round (Phases 1-3).</p>
+<pre><code># v8.65 demo: string/JSON/sort performance round (Phases 1-3).
+# |expr| and len(expr) now evaluate expr exactly once (before,
+# |sp(s,&quot;,&quot;)| ran split twice); int sort is a radix sort, float/
+# string/bool sort is an inline introsort, and the old int
+# comparator overflowed on extreme values (sort was wrong).
+# JSON string decode has a no-escape fast path and key lookup
+# compares the raw key slice instead of decoding every key.
+calls:=0
+$mk():ai{*calls;calls+=1;^[3,1,2]}
+!&quot;len evaluates once:&quot;,|mk()|,calls
+a:ai:=[5,-1,9223372036854775807,-9223372036854775807,0]
+sort(a)
+!&quot;sorted extremes:&quot;,a
+w:as:=[&quot;pear&quot;,&quot;apple&quot;,&quot;fig&quot;]
+sort(w)
+!&quot;sorted words:&quot;,w
+js:=&quot;{\&quot;name\&quot;:\&quot;krishna\&quot;,\&quot;age\&quot;:21,\&quot;addr\&quot;:{\&quot;city\&quot;:\&quot;Patna\&quot;}}&quot;
+!&quot;json:&quot;,jget(js,&quot;name&quot;),jget(js,&quot;age&quot;),jget(js,&quot;addr.city&quot;),jkeys(js)
+st:=jn([&quot;item-0&quot;,&quot;item-1&quot;,&quot;item-2&quot;],&quot;,&quot;)
+!&quot;string:&quot;,st,|sp(st,&quot;,&quot;)|,cnt(st,&quot;item-&quot;)
+!&quot;divmod:&quot;,17/5,17%5,-17%5
+</code></pre>
 <h2>v87.ksh</h2>
 <p>v87.ksh — v8.7 demo: kcli argument parsing + klog levels.</p>
 <pre><code># v87.ksh — v8.7 demo: kcli argument parsing + klog levels.

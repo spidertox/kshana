@@ -36,7 +36,7 @@ The same Fibonacci program in the legacy keyword syntax is 139 characters;
 in canonical KSHANA it is 61 — less than half.
 
 Structs, modules, pattern matching and file I/O (v4) look like this
-(full program in `examples/app.ksh`; all 98 examples are
+(full program in `examples/app.ksh`; all 99 examples are
 indexed by category in [`examples/README.md`](examples/README.md)):
 
 ```kshana
@@ -137,6 +137,30 @@ else is quoted/escaped.
 Legacy keyword syntax (Hinglish, English, and Unicode aliases) still
 compiles for backward compatibility, but it is non-canonical; `kshana fmt`
 rewrites any alias form into the canonical symbol form.
+
+## What's new in v8.65.0
+
+String/JSON/sort performance round (production Phases 1-3),
+measured on the big benchmark (same algorithm, median):
+string10k 0.054s -> 0.024s (Python 0.038s), json20k 0.079s ->
+0.028s (Python 0.072s), sort300k 0.066s -> 0.009s (Python
+0.200s). The biggest bug was codegen: `|expr|`/`len(expr)`
+emitted `(expr ? expr->len : 0)`, so `|sp(s,",")|` and
+`|jkeys(j)|` ran the call twice; the operand is now evaluated
+exactly once. JSON key lookup compares the raw key slice
+instead of decoding every key through a per-char builder, and
+string decode has a no-escape memcpy fast path (duplicate keys
+still last-wins, escaped keys still match). `sort(ai)` is a
+4x16-bit LSD radix sort (insertion sort under 128 elements,
+qsort fallback if malloc fails); `sort(af/as/ab)` is an inline
+introsort. The old int comparator subtracted its operands and
+overflowed on extreme values, so sorting arrays containing
+near-LLONG_MAX/LLONG_MIN values could return a wrong order —
+fixed and regression-tested. Nonzero literal divisors emit the
+C `/`/`%` operators directly, and in-range bounds checks no
+longer load the unchecked flag (out-of-bounds still errors
+cleanly). Both compilers emit identical C; full notes:
+`docs/releases/v8.65.0.md`.
 
 ## What's new in v8.64.0
 
@@ -1734,8 +1758,8 @@ python3 tests-symbol/run_v4_tests.py     # 8 strict/JSON-error/import-cycle chec
 ```
 
 Every test program is compiled to a native binary and verified against its
-expected output. Latest run (v8.64.0): **8/8 legacy, 117/117 canonical,
-125/125 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
+expected output. Latest run (v8.65.0): **8/8 legacy, 118/118 canonical,
+126/126 formatter, 8/8 v4, 13/13 v6, 54/54 v6.2 (both compilers),
 50/50 v6.3 LSP/debugger/platform (both compilers),
 70/70 v6.4 fuzz-regression/security/memory (both compilers),
 44/44 v6.6, 41/41 v6.7, 42/42 v6.8, 44/44 v6.9, 18/18 v7.0,
@@ -1819,10 +1843,14 @@ compilers, offline),
 oracles with self-signed cert: QoS 0/1, SUBACK refusal,
 MOVED/ASK one-retry, TLS, error paths; both compilers,
 offline),
-87/87 suite files total, fixpoint identical
-(Python/stage1/stage2 emit byte-identical C, 31,568 lines),
-437/437 under the self-compiler with emit-c byte-identical
-307/307, lexer 312/312, expr 23/23, AST 312/312,
+11/11 v8.65 string/JSON/sort performance (single-evaluation
+length counter proof, extreme-value sort, sort fuzz across
+thresholds for every element type, JSON escape/duplicate/
+invalid cases, big-benchmark checksums; both compilers),
+88/88 suite files total, fixpoint identical
+(Python/stage1/stage2 emit byte-identical C, 31,875 lines),
+440/440 under the self-compiler with emit-c byte-identical
+309/309, lexer 314/314, expr 23/23, AST 314/314,
 playground 49/49 under node,
 version check clean**. Fuzzing (v6.4.0 campaign): 20,000 mutated programs through
 the Python compiler, 2,400 through the self-hosted compiler under
