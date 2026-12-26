@@ -57,7 +57,7 @@ def suite(label, cmd, td):
     rc3, out3, err3 = run(cmd + ["doctor", "--json"], cwd=td, env=env)
     try:
         doc = json.loads(out3)
-        version_ok = (doc["version"] == "8.64.0"
+        version_ok = (doc["version"] == "8.65.0"
                       and doc["stdlib_modules"] >= 54)
     except Exception:
         version_ok = False
@@ -68,7 +68,7 @@ def suite(label, cmd, td):
           and rc2 == 0
           and out2 == (ROOT / "tests-symbol"
                        / "110_v857.expected").read_text()
-          and version_ok and out4.strip() == "Kshana 8.64.0",
+          and version_ok and out4.strip() == "Kshana 8.65.0",
           out + err + out2 + err2 + out3 + err3 + out4 + err4)
 
 

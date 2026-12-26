@@ -223,7 +223,7 @@ def suite(label, cmd, td):
     r3 = subprocess.run(cmd + ["doctor", "--json"], capture_output=True,
                         text=True, cwd=td, env=env, timeout=120)
     try:
-        version_ok = json.loads(r3.stdout)["version"] == "8.64.0"
+        version_ok = json.loads(r3.stdout)["version"] == "8.65.0"
     except Exception:
         version_ok = False
     check(f"{label} v855 example + canonical + version",

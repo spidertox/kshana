@@ -116,6 +116,7 @@ suites, so they always work with the current compiler.
 | [`v859.ksh`](v859.ksh) | v859.ksh — v8.59 demo: ksmtp SMTP client reply parse + dot-stuffing (STARTTLS via tlsstart). |
 | [`v860.ksh`](v860.ksh) | v860.ksh — v8.60 demo: kimap IMAP client capability/search parse + header lookup. |
 | [`v864.ksh`](v864.ksh) | v864.ksh — v8.64 demo: kmqtt MQTT packet build/parse + kredis cluster redirect parse. |
+| [`v865.ksh`](v865.ksh) | v865.ksh — v8.65 demo: single-eval length, radix/introsort, JSON fast paths. |
 | [`v863.ksh`](v863.ksh) | v863.ksh — v8.63 demo: tlsrecvbt builtin + kredis Redis RESP encode/parse. |
 | [`v862.ksh`](v862.ksh) | v862.ksh — v8.62 demo: kftp FTP client PASV/EPSV reply + LIST/MLSD line parse. |
 | [`v861.ksh`](v861.ksh) | v861.ksh — v8.61 demo: kpop3 POP3 client greeting/APOP timestamp + dot-unstuffing parse. |

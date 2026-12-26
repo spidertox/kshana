@@ -766,6 +766,15 @@ h1,h2,h3{color:#16213e}
 <p>reassembly. One runtime builtin was added to both compilers,</p>
 <p><code>tcprecvbt(fd,max,ms):ai</code>, because raw byte receive had no timeout</p>
 <p>variant and a DNS TCP read must not block forever.</p>
+<h2>v8.65 additions (string/JSON/sort performance)</h2>
+<p>Profiling the big benchmark found codegen, not algorithms, was</p>
+<p>the string/JSON gap: <code>|expr|</code> emitted <code>(expr ? expr-&gt;len : 0)</code>,</p>
+<p>running call operands twice. Single evaluation plus JSON</p>
+<p>raw-key comparison and a no-escape decode fast path put both</p>
+<p>sections ahead of CPython. Int sort moved from qsort+indirect</p>
+<p>comparator to a radix sort; the old comparator also overflowed</p>
+<p>on extreme values. Lesson kept: measure the generated C, not</p>
+<p>just the runtime functions. Demo: <code>examples/v865.ksh</code>.</p>
 <h2>v8.64 additions (MQTT client + Redis pub/sub/cluster)</h2>
 <p><code>stdlib/kmqtt.ksh</code> is an MQTT 3.1.1 client in pure KSHANA:</p>
 <p>remaining-length varint codec, CONNECT with clean session/</p>

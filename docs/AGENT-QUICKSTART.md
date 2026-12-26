@@ -1,4 +1,4 @@
-# KSHANA Agent Quickstart (one page, v8.64.0)
+# KSHANA Agent Quickstart (one page, v8.65.0)
 
 KSHANA is designed exclusively for AI coding agents. This page is the
 load-first document: read it, then [CHEATSHEET.md](CHEATSHEET.md) for

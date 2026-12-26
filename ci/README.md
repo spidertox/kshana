@@ -89,8 +89,8 @@ git push
 Then publish a release either way:
 
 - **Actions** tab → **Release** → **Run workflow** → enter the
-  version (for example `v8.64.0`) → **Run workflow**, or
-- push a tag: `git tag v8.64.0 && git push origin v8.64.0`.
+  version (for example `v8.65.0`) → **Run workflow**, or
+- push a tag: `git tag v8.65.0 && git push origin v8.65.0`.
 
 The release appears under the repo's **Releases** with one zip per
 platform (binary + `stdlib/` + `README.md` + `LICENSE`) plus

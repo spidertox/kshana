@@ -85,7 +85,7 @@ def suite(label, cmd, td):
         doc = json.loads(r.stdout)
         cold_doc = (doc["runtime_cache_warm"] is False
                     and doc["runtime_cache_objects"] == 0
-                    and doc["version"] == "8.64.0")
+                    and doc["version"] == "8.65.0")
     except Exception as e:  # noqa: BLE001
         cold_doc, doc = False, str(e)
     check(f"{label} doctor runtime-cache cold + version", cold_doc,

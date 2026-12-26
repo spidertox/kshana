@@ -10,6 +10,28 @@ before that), so early entries summarize what those documents record
 rather than quoting per-commit history. Dates are given only where the
 project record states them.
 
+## [8.65.0] - 2026-12-26
+
+String/JSON/sort performance (production Phases 1-3), both
+compilers, identical emitted C. `|expr|`/`len(expr)` evaluate
+the operand exactly once (the old `(expr ? expr->len : 0)`
+form ran calls like `sp(...)`/`jkeys(...)` twice). JSON key
+lookup compares the raw key slice and only decodes escaped
+keys; JSON string decode has a no-escape memcpy fast path
+(duplicate keys still last-wins). `sort(ai)` is a 4x16-bit
+LSD radix sort (insertion sort under 128, qsort fallback on
+malloc failure); `sort(af/as/ab)` is an inline introsort
+(median-of-3 Hoare partition, insertion sort under 25, qsort
+past the depth limit). Comparators no longer subtract, fixing
+a wrong-order bug when int arrays held near-LLONG_MAX/
+LLONG_MIN values. Nonzero literal divisors emit C `/`/`%`
+directly; the bounds-check fast path skips the unchecked-flag
+load in range (out-of-bounds still a clean R101 error).
+Measured (big benchmark median, this machine): string10k
+0.054s -> 0.024s (Python 0.038s), json20k 0.079s -> 0.028s
+(Python 0.072s), sort300k 0.066s -> 0.009s (Python 0.200s),
+collatz200k 0.247s -> 0.074s, matrix150 0.025s -> 0.024s.
+
 ## [8.64.0] - 2026-12-22
 
 MQTT client + Redis pub/sub/cluster (maturity/ecosystem):

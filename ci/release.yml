@@ -3,8 +3,8 @@
 # NOTE: this file lives in ci/ because automation cannot write under
 # .github/workflows/ (403). To enable it, move it once to
 # .github/workflows/release.yml, then either:
-#   - Actions tab -> Release -> Run workflow -> version (e.g. v8.64.0), or
-#   - push a tag: git tag v8.64.0 && git push origin v8.64.0
+#   - Actions tab -> Release -> Run workflow -> version (e.g. v8.65.0), or
+#   - push a tag: git tag v8.65.0 && git push origin v8.65.0
 # Binaries are built and smoke-tested on real OS runners. The version
 # must match the compiler VERSION and docs/releases/<version>.md must
 # exist, so a typo cannot publish a mislabelled release.
@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version tag (e.g. v8.64.0)"
+        description: "Version tag (e.g. v8.65.0)"
         required: true
         type: string
   push:

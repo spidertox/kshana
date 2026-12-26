@@ -65,7 +65,7 @@ def suite(label, cmd, td):
         cwd=td, env=env)
     rc3, out3, err3 = run(cmd + ["doctor", "--json"], cwd=td, env=env)
     try:
-        version_ok = json.loads(out3)["version"] == "8.64.0"
+        version_ok = json.loads(out3)["version"] == "8.65.0"
     except Exception:
         version_ok = False
     rc4, out4, err4 = run(cmd + ["--version"], cwd=td, env=env)
@@ -75,7 +75,7 @@ def suite(label, cmd, td):
           and rc2 == 0
           and out2 == (ROOT / "tests-symbol"
                        / "109_v856.expected").read_text()
-          and version_ok and out4.strip() == "Kshana 8.64.0",
+          and version_ok and out4.strip() == "Kshana 8.65.0",
           out + err + out2 + err2 + out3 + err3 + out4 + err4)
 
 
@@ -103,7 +103,7 @@ def static_suite():
           and 'test "$count" -eq 4' in wf
           and "sha256sum -c SHA256SUMS.txt" in wf)
     check("workflow English header + current version example",
-          "v8.64.0" in wf and "workflow se" not in wf
+          "v8.65.0" in wf and "workflow se" not in wf
           and "ye file" not in wf)
     lic = ROOT / "LICENSE"
     check("LICENSE exists (MIT, full text)",
@@ -121,14 +121,14 @@ def static_suite():
     check("workflow step names are valid YAML (colon names quoted)",
           not bad_names, str(bad_names))
     notes = ROOT / "docs" / "releases" / "v8.61.0.md"
-    check("release notes v8.64.0 present",
+    check("release notes v8.65.0 present",
           notes.is_file() and "release" in notes.read_text().lower())
 
 
 def validate_suite():
     audit = [sys.executable, str(ROOT / "scripts" / "release_audit.py"),
              "--validate-version"]
-    cases = [("v8.64.0", 0), ("8.64.0", 1), ("v8.56", 1),
+    cases = [("v8.65.0", 0), ("8.65.0", 1), ("v8.56", 1),
              ("v9.9.9", 1), ("v8.55.0", 1), ("v08.59.0", 1),
              ('v8.59.0"; rm -rf / #', 1), ("v8.59.0/x", 1), ("", 1)]
     ok = True
@@ -173,7 +173,7 @@ def package_suite(td):
     shutil.copy2(ROOT / "LICENSE", dist / "LICENSE")
     for mod in (ROOT / "stdlib").glob("*.ksh"):
         shutil.copy2(mod, dist / "stdlib" / mod.name)
-    zip_path = Path(td) / "kshana-v8.64.0-linux-x86_64.zip"
+    zip_path = Path(td) / "kshana-v8.65.0-linux-x86_64.zip"
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
         for p in sorted(dist.rglob("*")):
             if p.is_file():
@@ -202,7 +202,7 @@ def package_suite(td):
                           cwd=home, env=env)
     try:
         doc = json.loads(out2)
-        doctor_ok = (doc["version"] == "8.64.0"
+        doctor_ok = (doc["version"] == "8.65.0"
                      and doc["stdlib_modules"] >= 50)
     except Exception:
         doctor_ok = False

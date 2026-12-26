@@ -186,6 +186,8 @@ jobs:
         run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v863_tests.py
       - name: v8.64 MQTT + Redis pub/sub/cluster tests
         run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v864_tests.py
+      - name: v8.65 string/JSON/sort performance tests
+        run: KSHANA_BIN=$PWD/kshana-bin python3 tests-symbol/run_v865_tests.py
       - name: Benchmark regression gate (thresholds in bench/baseline.json)
         run: python3 bench/regression.py --runs 3
       - name: Self-hosted compiler suites + emit-c parity

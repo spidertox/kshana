@@ -1322,6 +1322,15 @@ r:=kdresolve("1.1.1.1","example.com",kdtype("TXT"))
 !r.ok,r.first(),r.via_tcp,r.edns_size
 ```
 
+## v8.65: faster strings, JSON and sort
+
+No new syntax. `|sp(s,",")|`, `|jkeys(j)|` and friends now run
+the call once (they ran twice before v8.65), JSON lookups skip
+decoding keys that have no escapes, and `sort(a)` on int
+arrays is a radix sort — extreme values near the int64 limits
+also sort correctly now (the old comparator overflowed).
+Demo: `examples/v865.ksh`.
+
 ## v8.64: MQTT with kmqtt, Redis pub/sub and cluster
 
 `stdlib/kmqtt.ksh` is an MQTT 3.1.1 client in pure KSHANA.

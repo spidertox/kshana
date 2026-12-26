@@ -938,6 +938,13 @@ r=kdquery(&quot;1.1.1.1&quot;,53,&quot;example.com&quot;,kdtype(&quot;MX&quot;),
 <pre><code class="language-">&amp;&quot;stdlib/kdns.ksh&quot;
 r:=kdresolve(&quot;1.1.1.1&quot;,&quot;example.com&quot;,kdtype(&quot;TXT&quot;))
 !r.ok,r.first(),r.via_tcp,r.edns_size</code></pre>
+<h2>v8.65: faster strings, JSON and sort</h2>
+<p>No new syntax. <code>|sp(s,&quot;,&quot;)|</code>, <code>|jkeys(j)|</code> and friends now run</p>
+<p>the call once (they ran twice before v8.65), JSON lookups skip</p>
+<p>decoding keys that have no escapes, and <code>sort(a)</code> on int</p>
+<p>arrays is a radix sort — extreme values near the int64 limits</p>
+<p>also sort correctly now (the old comparator overflowed).</p>
+<p>Demo: <code>examples/v865.ksh</code>.</p>
 <h2>v8.64: MQTT with kmqtt, Redis pub/sub and cluster</h2>
 <p><code>stdlib/kmqtt.ksh</code> is an MQTT 3.1.1 client in pure KSHANA.</p>
 <p>Sessions are values, so rebind each step and check</p>
