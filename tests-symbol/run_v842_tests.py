@@ -173,6 +173,42 @@ class Server:
             loc = f"http://127.0.0.1:{self.port}/target".encode()
             blk = headers_block(302, 0, [(b"location", loc)])
             conn.sendall(frame(0x1, 0x4 | 0x1, 1, blk))
+            # Newer curl/nghttp2 reuses this upgraded h2c connection for
+            # same-origin redirects instead of opening a new TCP socket.
+            target_echo = (b"GET /target body= x-test=- ct=-")
+            served_streams = {1}
+            conn.settimeout(2)
+            try:
+                while True:
+                    while len(buf) < 9:
+                        chunk = conn.recv(65536)
+                        if not chunk:
+                            return
+                        buf += chunk
+                    flen = int.from_bytes(buf[0:3], "big")
+                    ftype, fflags = buf[3], buf[4]
+                    fsid = int.from_bytes(buf[5:9], "big") & 0x7FFFFFFF
+                    while len(buf) < 9 + flen:
+                        chunk = conn.recv(65536)
+                        if not chunk:
+                            return
+                        buf += chunk
+                    payload, buf = buf[9:9 + flen], buf[9 + flen:]
+                    if ftype == 0x4 and not (fflags & 0x1):
+                        conn.sendall(frame(0x4, 0x1, 0, b""))
+                    elif ftype == 0x6 and not (fflags & 0x1):
+                        conn.sendall(frame(0x6, 0x1, 0, payload))
+                    elif ftype == 0x1 and fsid > 1 and fsid not in served_streams:
+                        served_streams.add(fsid)
+                        with self.lock:
+                            self.requests.append(("GET", "/target", {}, b"", True))
+                        tblk = headers_block(200, len(target_echo),
+                                             [(b"x-proto", b"h2")])
+                        conn.sendall(frame(0x1, 0x4, fsid, tblk))
+                        conn.sendall(frame(0x0, 0x1, fsid, target_echo))
+            except OSError:
+                pass
+            return
         else:
             status = 404 if "status404" in path else 200
             blk = headers_block(status, len(echo),
