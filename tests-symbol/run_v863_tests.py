@@ -566,7 +566,7 @@ def static_suite():
     check("kredis has pipeline + TLS + RESP codec",
           "kredispipeline" in kredis and "tlsrecvbt" in kredis
           and "kredisencode" in kredis and "kredisparse" in kredis)
-    ci = (ROOT / "ci" / "github-actions.yml").read_text()
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
     check("CI runs v8.63 suite", "run_v863_tests.py" in ci)
     notes = ROOT / "docs" / "releases" / "v8.63.0.md"
     check("release notes v8.63.0 present",

@@ -210,7 +210,7 @@ sort300k 863 462081406 999996259 927372516
 
 
 def static_suite():
-    ci = (ROOT / "ci" / "github-actions.yml").read_text()
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
     check("CI runs v8.65 suite", "run_v865_tests.py" in ci)
     notes = ROOT / "docs" / "releases" / "v8.65.0.md"
     check("release notes v8.65.0 present",

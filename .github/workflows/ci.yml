@@ -1,8 +1,6 @@
 # KSHANA CI -- all suites + bootstrap fixpoint + ASan/UBSan + fuzz smoke.
 #
-# NOTE: this file lives in ci/ because automation cannot write under
-# .github/workflows/ (403). To enable it, move it once to
-# .github/workflows/ci.yml -- guide: ci/README.md
+# Guide: ci/README.md
 name: CI
 
 on:

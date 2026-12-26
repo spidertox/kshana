@@ -339,7 +339,7 @@ def static_suite():
     check("kimap has STARTTLS + literal + FETCH/STORE",
           "tlsstart" in kimap and "kim_literal_len" in kimap
           and "kimfetch" in kimap and "kimstore" in kimap)
-    ci = (ROOT / "ci" / "github-actions.yml").read_text()
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
     check("CI runs v8.60 suite", "run_v860_tests.py" in ci)
     notes = ROOT / "docs" / "releases" / "v8.60.0.md"
     check("release notes v8.60.0 present",

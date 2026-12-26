@@ -64,7 +64,7 @@ def main():
          "LSP version asserted in v6.3 tests"),
         ("CHANGELOG.md", r"## \[(\d+\.\d+\.\d+)\]", "CHANGELOG top entry"),
         ("release/README.md", r"linux-x86_64, v(\d+\.\d+\.\d+)", "release README"),
-        ("ci/release.yml", r"version \(e\.g\. v(\d+\.\d+\.\d+)\)",
+        (".github/workflows/release.yml", r"version \(e\.g\. v(\d+\.\d+\.\d+)\)",
          "release workflow example version"),
         ("ci/README.md", r"for example `v(\d+\.\d+\.\d+)`",
          "CI README release example version"),

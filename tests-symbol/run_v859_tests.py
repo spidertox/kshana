@@ -318,7 +318,7 @@ def static_suite():
     check("ksmtp has STARTTLS + AUTH + dot-stuffing",
           "tlsstart" in ksmtp and "ksmauthplain" in ksmtp
           and "ksmdotstuff" in ksmtp)
-    ci = (ROOT / "ci" / "github-actions.yml").read_text()
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
     check("CI runs v8.59 suite", "run_v859_tests.py" in ci)
     notes = ROOT / "docs" / "releases" / "v8.59.0.md"
     check("release notes v8.59.0 present",

@@ -320,7 +320,7 @@ def static_suite():
     check("stdlib/kdns.ksh present (54th module)",
           kdns.is_file() and "kdquery" in kdns.read_text()
           and len(list((ROOT / "stdlib").glob("*.ksh"))) >= 54)
-    ci = (ROOT / "ci" / "github-actions.yml").read_text()
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
     check("CI runs v8.57 suite", "run_v857_tests.py" in ci)
     notes = ROOT / "docs" / "releases" / "v8.57.0.md"
     check("release notes v8.57.0 present",

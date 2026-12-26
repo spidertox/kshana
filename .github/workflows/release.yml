@@ -1,8 +1,6 @@
 # KSHANA Release -- publish a GitHub Release with native binaries.
 #
-# NOTE: this file lives in ci/ because automation cannot write under
-# .github/workflows/ (403). To enable it, move it once to
-# .github/workflows/release.yml, then either:
+# Trigger either:
 #   - Actions tab -> Release -> Run workflow -> version (e.g. v8.65.0), or
 #   - push a tag: git tag v8.65.0 && git push origin v8.65.0
 # Binaries are built and smoke-tested on real OS runners. The version

@@ -395,7 +395,7 @@ def static_suite():
     check("kftp has AUTH TLS + EPSV + MLSD",
           "tlsstart" in kftp and "kftpauthtls" in kftp
           and "kftpmlsd" in kftp and "PROT P" in kftp)
-    ci = (ROOT / "ci" / "github-actions.yml").read_text()
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
     check("CI runs v8.62 suite", "run_v862_tests.py" in ci)
     notes = ROOT / "docs" / "releases" / "v8.62.0.md"
     check("release notes v8.62.0 present",

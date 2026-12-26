@@ -80,7 +80,7 @@ def suite(label, cmd, td):
 
 
 def static_suite():
-    wf = (ROOT / "ci" / "release.yml").read_text()
+    wf = (ROOT / ".github" / "workflows" / "release.yml").read_text()
     check("workflow version validation (strict, VERSION match, notes)",
           "grep -Eq '^v(0|[1-9][0-9]*)" in wf
           and 'test "$version" = "v$compiler_version"' in wf
@@ -112,7 +112,7 @@ def static_suite():
     cross = (ROOT / "scripts" / "cross_release.py").read_text()
     check("cross_release zips stdlib + LICENSE",
           '"stdlib/" + mod.name' in cross and '"LICENSE"' in cross)
-    ci = (ROOT / "ci" / "github-actions.yml").read_text()
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
     check("CI runs v8.56 suite",
           "run_v856_tests.py" in ci)
     import re as _re

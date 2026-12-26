@@ -329,7 +329,7 @@ def static_suite():
     check("kpop3 has STLS + APOP + RETR/TOP",
           "tlsstart" in kpop3 and "kpopapop" in kpop3
           and "kpopretr" in kpop3 and "kpoptop" in kpop3)
-    ci = (ROOT / "ci" / "github-actions.yml").read_text()
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
     check("CI runs v8.61 suite", "run_v861_tests.py" in ci)
     notes = ROOT / "docs" / "releases" / "v8.61.0.md"
     check("release notes v8.61.0 present",

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Local simulation of the GitHub release workflow (v8.56).
 
-ci/release.yml runs on GitHub runners, which cannot be exercised from
+.github/workflows/release.yml runs on GitHub runners, which cannot be exercised from
 here. This script mirrors every step that can break before the first
 real run, so the workflow is audited locally instead of debugged in
 public:

@@ -298,7 +298,7 @@ def static_suite():
     check("kdns has EDNS0 + TCP fallback",
           "kdquery2" in kdns and "kdquerytcp" in kdns
           and "tcprecvbt" in kdns)
-    ci = (ROOT / "ci" / "github-actions.yml").read_text()
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
     check("CI runs v8.58 suite", "run_v858_tests.py" in ci)
     notes = ROOT / "docs" / "releases" / "v8.58.0.md"
     check("release notes v8.58.0 present",
