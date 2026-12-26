@@ -213,7 +213,7 @@ r+=warnerrjson1(w)
 }
 ^r+"]"
 }
-$iswin():b{^env("OS")=="Windows_NT"}
+$iswin():b{^env("OS")=="Windows_NT"&&(env("SystemRoot")!=""||env("WINDIR")!="")}
 $dirname(p:s):s{
 q:=p;?iswin(){q:=rep(q,"\\","/")}
 last:=-1
@@ -573,7 +573,7 @@ $shquote(s:s):s{
 }
 # Temp dir: TMPDIR (Termux/Android: $PREFIX/tmp, /tmp nahi hota), warna /tmp.
 $exesuffix():s{
-?iswin(){^".exe"}
+?env("OS")=="Windows_NT"{^".exe"}
 ^""
 }
 $winlibs():s{

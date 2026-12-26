@@ -25466,7 +25466,7 @@ static KS_NOINLINE const char * kf_warnerrjson(void) {
 
 static KS_NOINLINE int kf_iswin(void) {
     int kshana_ret;
-    kshana_ret = (strcmp(kshana_env("OS"), "Windows_NT") == 0);
+    kshana_ret = ((strcmp(kshana_env("OS"), "Windows_NT") == 0) && ((strcmp(kshana_env("SystemRoot"), "") != 0) || (strcmp(kshana_env("WINDIR"), "") != 0)));
     return kshana_ret;
 }
 
@@ -26250,7 +26250,7 @@ static KS_NOINLINE const char * kf_shquote(const char * ku_s) {
 
 static KS_NOINLINE const char * kf_exesuffix(void) {
     const char * kshana_ret;
-    if (kf_iswin()) {
+    if ((strcmp(kshana_env("OS"), "Windows_NT") == 0)) {
         kshana_ret = ".exe";
         return kshana_ret;
     }
