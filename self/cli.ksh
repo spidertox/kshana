@@ -3157,6 +3157,9 @@ fasttag:=""
 flags:=" -O2 -fwrapv -std=c11 -Wall -Wextra -Wno-unused-variable -Wno-unused-but-set-variable -Wno-unused-function -Wno-parentheses-equality "
 fasttag:="|fast"
 }
+?release{
+flags:=" -O3 -fwrapv -DKSHANA_UNCHECKED -std=c11 -Wall -Wextra -Wno-unused-variable -Wno-unused-but-set-variable -Wno-unused-function -Wno-parentheses-equality "
+}
 cacheon:b:=!nocache&&env("KSHANA_NO_CACHE")==""
 cachebin:=""
 bin:=outv

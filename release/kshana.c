@@ -565,9 +565,14 @@ static void kshana_oob(long long idx, long long len, int line) {
 static int kshana_rt_unchecked = 0;
 static inline long long kshana_norm(long long idx, long long len, int line) {
     long long j = idx < 0 ? idx + len : idx;
+#ifdef KSHANA_UNCHECKED
+    (void)line;
+    return j;
+#else
     if ((unsigned long long)j < (unsigned long long)len) return j;
     if (!kshana_rt_unchecked) kshana_oob(idx, len, line);
     return j;
+#endif
 }
 static void kshana_slice_bounds(long long len, long long lo, int has_lo, long long hi, int has_hi, long long *out_lo, long long *out_hi) {
     long long a = has_lo ? (lo < 0 ? lo + len : lo) : 0;
@@ -593,11 +598,11 @@ static kshana_arr_i *kshana_arr_i_of(int n, ...) {
     for (int k = 0; k < n; k++) kshana_push_i(a, va_arg(ap, long long));
     va_end(ap); return a;
 }
-static long long kshana_get_i(kshana_arr_i *a, long long idx, int line) {
+static inline long long kshana_get_i(kshana_arr_i *a, long long idx, int line) {
     long long len = a ? a->len : 0;
     return a->data[kshana_norm(idx, len, line)];
 }
-static void kshana_set_i(kshana_arr_i *a, long long idx, long long v, int line) {
+static inline void kshana_set_i(kshana_arr_i *a, long long idx, long long v, int line) {
     long long len = a ? a->len : 0;
     a->data[kshana_norm(idx, len, line)] = v;
 }
@@ -631,33 +636,39 @@ static void kshana_isort_i(long long *d, long long lo, long long hi) {
         d[j + 1] = v;
     }
 }
-/* v8.65: LSD radix sort (4x16-bit passes) for int arrays: measured
-   ~15x faster than qsort+indirect comparator at 300k elements.
-   Sign bit flipped so unsigned digit order = signed order; even
-   pass count lands the result back in a->data. malloc failure
-   falls back to qsort (never OOM-exits from a sort). */
+/* LSD radix sort (11-bit L1-hot passes, constant lanes skipped) for int
+   arrays: sign bit flipped so unsigned digit order = signed order;
+   malloc failure falls back to qsort. */
 static void kshana_sort_i(kshana_arr_i *a) {
     if (!a || a->len < 2) return;
     long long n = a->len;
     if (n < 128) { kshana_isort_i(a->data, 0, n); return; }
+    unsigned long long k0 = (unsigned long long)a->data[0] ^ 0x8000000000000000ULL;
+    unsigned long long diff = 0;
+    for (long long i = 1; i < n; i++)
+        diff |= (((unsigned long long)a->data[i] ^ 0x8000000000000000ULL) ^ k0);
+    if (!diff) return;
     long long *aux = (long long *)malloc(sizeof(long long) * (size_t)n);
-    size_t *cnt = (size_t *)malloc(sizeof(size_t) * 65536);
+    size_t *cnt = (size_t *)malloc(sizeof(size_t) * 2048);
     if (!aux || !cnt) { free(aux); free(cnt);
         qsort(a->data, (size_t)n, sizeof(long long), kshana_cmp_i); return; }
     long long *src = a->data, *dst = aux;
-    for (int pass = 0; pass < 4; pass++) {
-        int sh = pass * 16;
-        memset(cnt, 0, sizeof(size_t) * 65536);
+    const int shs[6] = {0, 11, 22, 33, 44, 55};
+    for (int pass = 0; pass < 6; pass++) {
+        int sh = shs[pass];
+        if (((diff >> sh) & 0x7FFULL) == 0) continue;
+        memset(cnt, 0, sizeof(size_t) * 2048);
         for (long long i = 0; i < n; i++)
-            cnt[(((unsigned long long)src[i] ^ 0x8000000000000000ULL) >> sh) & 0xFFFF]++;
+            cnt[(((unsigned long long)src[i] ^ 0x8000000000000000ULL) >> sh) & 0x7FF]++;
         size_t sum = 0;
-        for (int i = 0; i < 65536; i++) { size_t c = cnt[i]; cnt[i] = sum; sum += c; }
+        for (int i = 0; i < 2048; i++) { size_t c = cnt[i]; cnt[i] = sum; sum += c; }
         for (long long i = 0; i < n; i++) {
             unsigned long long k = (unsigned long long)src[i] ^ 0x8000000000000000ULL;
-            dst[cnt[(k >> sh) & 0xFFFF]++] = src[i];
+            dst[cnt[(k >> sh) & 0x7FF]++] = src[i];
         }
         long long *t = src; src = dst; dst = t;
     }
+    if (src != a->data) memcpy(a->data, src, sizeof(long long) * (size_t)n);
     free(aux); free(cnt);
 }
 static void kshana_rev_i(kshana_arr_i *a) {
@@ -694,11 +705,11 @@ static kshana_arr_f *kshana_arr_f_of(int n, ...) {
     for (int k = 0; k < n; k++) kshana_push_f(a, va_arg(ap, double));
     va_end(ap); return a;
 }
-static double kshana_get_f(kshana_arr_f *a, long long idx, int line) {
+static inline double kshana_get_f(kshana_arr_f *a, long long idx, int line) {
     long long len = a ? a->len : 0;
     return a->data[kshana_norm(idx, len, line)];
 }
-static void kshana_set_f(kshana_arr_f *a, long long idx, double v, int line) {
+static inline void kshana_set_f(kshana_arr_f *a, long long idx, double v, int line) {
     long long len = a ? a->len : 0;
     a->data[kshana_norm(idx, len, line)] = v;
 }
@@ -794,11 +805,11 @@ static kshana_arr_s *kshana_arr_s_of(int n, ...) {
     for (int k = 0; k < n; k++) kshana_push_s(a, va_arg(ap, const char *));
     va_end(ap); return a;
 }
-static const char * kshana_get_s(kshana_arr_s *a, long long idx, int line) {
+static inline const char * kshana_get_s(kshana_arr_s *a, long long idx, int line) {
     long long len = a ? a->len : 0;
     return a->data[kshana_norm(idx, len, line)];
 }
-static void kshana_set_s(kshana_arr_s *a, long long idx, const char * v, int line) {
+static inline void kshana_set_s(kshana_arr_s *a, long long idx, const char * v, int line) {
     long long len = a ? a->len : 0;
     a->data[kshana_norm(idx, len, line)] = v;
 }
@@ -873,7 +884,7 @@ static void kshana_print_s(kshana_arr_s *a) {
     printf("]");
 }
 
-typedef struct kshana_arr_b { long long len; long long cap; int owned; int *data; } kshana_arr_b;
+typedef struct kshana_arr_b { long long len; long long cap; int owned; unsigned char *data; } kshana_arr_b;
 static kshana_arr_b *kshana_arr_b_new(void) {
     kshana_arr_b *a = (kshana_arr_b *)kshana_alloc(sizeof(kshana_arr_b));
     a->len = 0; a->cap = 0; a->data = NULL; return a;
@@ -881,21 +892,21 @@ static kshana_arr_b *kshana_arr_b_new(void) {
 static kshana_arr_b *kshana_push_b(kshana_arr_b *a, int v) {
     if (!a) a = kshana_arr_b_new();
     if (a->len == a->cap) { a->cap = a->cap ? a->cap * 2 : 8;
-        a->data = (int *)kshana_grow(a->data, &a->owned, sizeof(int), a->len, a->cap); }
-    a->data[a->len++] = v; return a;
+        a->data = (unsigned char *)kshana_grow(a->data, &a->owned, sizeof(unsigned char), a->len, a->cap); }
+    a->data[a->len++] = (unsigned char)(v != 0); return a;
 }
 static kshana_arr_b *kshana_arr_b_of(int n, ...) {
     kshana_arr_b *a = kshana_arr_b_new(); va_list ap; va_start(ap, n);
     for (int k = 0; k < n; k++) kshana_push_b(a, va_arg(ap, int));
     va_end(ap); return a;
 }
-static int kshana_get_b(kshana_arr_b *a, long long idx, int line) {
+static inline int kshana_get_b(kshana_arr_b *a, long long idx, int line) {
     long long len = a ? a->len : 0;
     return a->data[kshana_norm(idx, len, line)];
 }
-static void kshana_set_b(kshana_arr_b *a, long long idx, int v, int line) {
+static inline void kshana_set_b(kshana_arr_b *a, long long idx, int v, int line) {
     long long len = a ? a->len : 0;
-    a->data[kshana_norm(idx, len, line)] = v;
+    a->data[kshana_norm(idx, len, line)] = (unsigned char)(v != 0);
 }
 static int kshana_pop_b(kshana_arr_b *a, int line) {
     if (!a || a->len == 0) kshana_oob(-1, 0, line);
@@ -919,45 +930,17 @@ static int kshana_eq_b(kshana_arr_b *a, kshana_arr_b *b) {
     for (long long k = 0; k < la; k++) if (a->data[k] != b->data[k]) return 0;
     return 1;
 }
-static int kshana_cmp_b(const void *x, const void *y) { int a = *(const int *)x, b = *(const int *)y; return (a > b) - (a < b); }
-static void kshana_isort_b(int *d, long long lo, long long hi) {
-    for (long long i = lo + 1; i < hi; i++) {
-        int v = d[i]; long long j = i - 1;
-        while (j >= lo && d[j] > v) { d[j + 1] = d[j]; j--; }
-        d[j + 1] = v;
-    }
-}
-/* v8.65: inline introsort (median-of-3 Hoare partition, insertion
-   sort under 25, qsort fallback past the depth limit) instead of
-   qsort with an indirect comparator call per comparison. */
-static void kshana_qsort_b(int *d, long long lo, long long hi, int depth) {
-    while (hi - lo > 24) {
-        if (depth <= 0) { qsort(d + lo, (size_t)(hi - lo), sizeof(int), kshana_cmp_b); return; }
-        depth--;
-        long long mid = lo + (hi - lo) / 2;
-        int x = d[lo], y = d[mid], z = d[hi - 1];
-        int piv = (x < y ? (y < z ? y : (x < z ? z : x)) : (x < z ? x : (y < z ? z : y)));
-        long long i = lo, j = hi - 1;
-        for (;;) {
-            while (d[i] < piv) i++;
-            while (d[j] > piv) j--;
-            if (i >= j) break;
-            int t = d[i]; d[i] = d[j]; d[j] = t; i++; j--;
-        }
-        if (j - lo < hi - i) { kshana_qsort_b(d, lo, j + 1, depth); lo = i; }
-        else { kshana_qsort_b(d, i, hi, depth); hi = j + 1; }
-    }
-    kshana_isort_b(d, lo, hi);
-}
+/* 1-byte bool arrays sort in O(n) via counting sort (zeros then ones). */
 static void kshana_sort_b(kshana_arr_b *a) {
     if (!a || a->len < 2) return;
-    int depth = 0;
-    while ((1LL << depth) < a->len) depth++;
-    kshana_qsort_b(a->data, 0, a->len, depth * 2);
+    long long zeros = 0;
+    for (long long k = 0; k < a->len; k++) zeros += !a->data[k];
+    if (zeros > 0) memset(a->data, 0, (size_t)zeros);
+    if (zeros < a->len) memset(a->data + zeros, 1, (size_t)(a->len - zeros));
 }
 static void kshana_rev_b(kshana_arr_b *a) {
     if (!a) return;
-    for (long long k = 0; k < a->len / 2; k++) { int t = a->data[k];
+    for (long long k = 0; k < a->len / 2; k++) { unsigned char t = a->data[k];
         a->data[k] = a->data[a->len - 1 - k]; a->data[a->len - 1 - k] = t; }
 }
 static void kshana_print_b(kshana_arr_b *a) {
@@ -6437,7 +6420,7 @@ static long long kf_main(void);
 
 int main(int argc, char **argv);
 static void kshana_user_begin(void);
-static const kshana_fn_ent kshana_fn_table_data[] = {{(const void *)kshana_rt_begin, "", 0}, {(const void *)kshana_rt_end, "", 0}, {(const void *)kshana_user_begin, "", 0}, {(const void *)kf_esc, "esc", 28}, {(const void *)kf_emit, "emit", 29}, {(const void *)kf_fail, "fail", 30}, {(const void *)kf_colof, "colof", 39}, {(const void *)kf_charlen, "charlen", 40}, {(const void *)kf_preat, "preat", 41}, {(const void *)kf_expand, "expand", 42}, {(const void *)kf_strip, "strip", 43}, {(const void *)kf_kwkind, "kwkind", 44}, {(const void *)kf_lexline, "lexline", 46}, {(const void *)kf_lexall, "lexall", 119}, {(const void *)kf_mk, "mk", 27}, {(const void *)kf_addkid, "addkid", 32}, {(const void *)kf_nkids, "nkids", 41}, {(const void *)kf_kidat, "kidat", 44}, {(const void *)kf_pcur, "pcur", 54}, {(const void *)kf_ppeek, "ppeek", 55}, {(const void *)kf_pkind, "pkind", 56}, {(const void *)kf_padv, "padv", 57}, {(const void *)kf_perr, "perr", 58}, {(const void *)kf_psync, "psync", 70}, {(const void *)kf_parsestmtok, "parsestmtok", 82}, {(const void *)kf_pdescribe, "pdescribe", 105}, {(const void *)kf_pexpect, "pexpect", 112}, {(const void *)kf_pmatch, "pmatch", 120}, {(const void *)kf_pskipnl, "pskipnl", 121}, {(const void *)kf_pendstmt, "pendstmt", 122}, {(const void *)kf_istypename, "istypename", 127}, {(const void *)kf_normtype, "normtype", 140}, {(const void *)kf_parsetype, "parsetype", 144}, {(const void *)kf_parsetps, "parsetps", 158}, {(const void *)kf_penter, "penter", 171}, {(const void *)kf_parseblock, "parseblock", 177}, {(const void *)kf_parseblockinner, "parseblockinner", 184}, {(const void *)kf_parseassign, "parseassign", 203}, {(const void *)kf_parsefunc, "parsefunc", 217}, {(const void *)kf_parsestruct, "parsestruct", 258}, {(const void *)kf_parsepattern, "parsepattern", 316}, {(const void *)kf_parsematch, "parsematch", 335}, {(const void *)kf_parseif, "parseif", 357}, {(const void *)kf_parsefor, "parsefor", 382}, {(const void *)kf_parsestmt, "parsestmt", 405}, {(const void *)kf_parseexpr, "parseexpr", 520}, {(const void *)kf_binlevel, "binlevel", 527}, {(const void *)kf_parseor, "parseor", 530}, {(const void *)kf_parseand, "parseand", 536}, {(const void *)kf_parseeq, "parseeq", 542}, {(const void *)kf_parsecmp, "parsecmp", 548}, {(const void *)kf_parseadd, "parseadd", 554}, {(const void *)kf_parsemul, "parsemul", 560}, {(const void *)kf_parseunary, "parseunary", 566}, {(const void *)kf_parsepower, "parsepower", 578}, {(const void *)kf_parseargs, "parseargs", 586}, {(const void *)kf_postfix, "postfix", 593}, {(const void *)kf_parseatom, "parseatom", 623}, {(const void *)kf_parseprog, "parseprog", 669}, {(const void *)kf_parseprogkeep, "parseprogkeep", 674}, {(const void *)kf_dumpast, "dumpast", 692}, {(const void *)kf_a_fail, "a_fail", 99}, {(const void *)kf_a_warn, "a_warn", 111}, {(const void *)kf_a_isin, "a_isin", 117}, {(const void *)kf_a_isconst, "a_isconst", 121}, {(const void *)kf_a_bidx, "a_bidx", 122}, {(const void *)kf_a_isbuiltin, "a_isbuiltin", 127}, {(const void *)kf_a_fnidx, "a_fnidx", 128}, {(const void *)kf_a_gidx, "a_gidx", 133}, {(const void *)kf_a_sidx, "a_sidx", 138}, {(const void *)kf_a_lidx, "a_lidx", 145}, {(const void *)kf_a_isgdecl, "a_isgdecl", 153}, {(const void *)kf_a_isstruct, "a_isstruct", 158}, {(const void *)kf_a_iidx, "a_iidx", 159}, {(const void *)kf_a_isiface, "a_isiface", 164}, {(const void *)kf_a_validcomp, "a_validcomp", 165}, {(const void *)kf_a_isarray, "a_isarray", 172}, {(const void *)kf_a_ismap, "a_ismap", 173}, {(const void *)kf_a_isimap, "a_isimap", 174}, {(const void *)kf_a_keytype, "a_keytype", 175}, {(const void *)kf_a_isresult, "a_isresult", 176}, {(const void *)kf_a_isfuture, "a_isfuture", 177}, {(const void *)kf_a_iscomp, "a_iscomp", 178}, {(const void *)kf_a_elem, "a_elem", 179}, {(const void *)kf_a_embeds_of, "a_embeds_of", 185}, {(const void *)kf_a_emb_walk, "a_emb_walk", 190}, {(const void *)kf_a_resolve_method, "a_resolve_method", 202}, {(const void *)kf_a_iface_problems, "a_iface_problems", 218}, {(const void *)kf_a_satisfies, "a_satisfies", 240}, {(const void *)kf_a_common, "a_common", 243}, {(const void *)kf_a_typecode, "a_typecode", 274}, {(const void *)kf_a_unify, "a_unify", 278}, {(const void *)kf_a_compat, "a_compat", 289}, {(const void *)kf_a_compat_exact, "a_compat_exact", 297}, {(const void *)kf_a_arrtype, "a_arrtype", 304}, {(const void *)kf_a_maptype, "a_maptype", 309}, {(const void *)kf_a_maptype2, "a_maptype2", 310}, {(const void *)kf_a_restype, "a_restype", 315}, {(const void *)kf_a_compatvalue, "a_compatvalue", 320}, {(const void *)kf_a_binop, "a_binop", 349}, {(const void *)kf_a_scopefi, "a_scopefi", 365}, {(const void *)kf_a_scopetype, "a_scopetype", 370}, {(const void *)kf_a_isparam, "a_isparam", 377}, {(const void *)kf_vartype, "vartype", 384}, {(const void *)kf_isglobal, "isglobal", 385}, {(const void *)kf_fparamtype, "fparamtype", 390}, {(const void *)kf_structfieldtype, "structfieldtype", 396}, {(const void *)kf_structfields, "structfields", 404}, {(const void *)kf_structfieldtypes, "structfieldtypes", 410}, {(const void *)kf_a_lcs, "a_lcs", 418}, {(const void *)kf_a_suggest, "a_suggest", 433}, {(const void *)kf_a_didyoumean, "a_didyoumean", 443}, {(const void *)kf_a_hintfor, "a_hintfor", 453}, {(const void *)kf_a_aliasfn, "a_aliasfn", 458}, {(const void *)kf_a_aliasvar, "a_aliasvar", 496}, {(const void *)kf_a_methodalias, "a_methodalias", 504}, {(const void *)kf_a_suggest2, "a_suggest2", 531}, {(const void *)kf_a_fnhint, "a_fnhint", 537}, {(const void *)kf_a_varhint, "a_varhint", 542}, {(const void *)kf_a_fieldhint, "a_fieldhint", 547}, {(const void *)kf_a_methodsof, "a_methodsof", 553}, {(const void *)kf_a_methodhint, "a_methodhint", 567}, {(const void *)kf_a_nonstructmethodhint, "a_nonstructmethodhint", 575}, {(const void *)kf_a_nonstructfieldhint, "a_nonstructfieldhint", 580}, {(const void *)kf_a_builttype, "a_builttype", 587}, {(const void *)kf_a_typeof, "a_typeof", 662}, {(const void *)kf_typeof, "typeof", 763}, {(const void *)kf_a_collect_var, "a_collect_var", 767}, {(const void *)kf_a_setdefault_var, "a_setdefault_var", 778}, {(const void *)kf_a_collect_block, "a_collect_block", 786}, {(const void *)kf_a_collect_stmts, "a_collect_stmts", 790}, {(const void *)kf_a_collect_stmt, "a_collect_stmt", 795}, {(const void *)kf_a_find_gdecls, "a_find_gdecls", 831}, {(const void *)kf_a_visit_struct, "a_visit_struct", 846}, {(const void *)kf_a_snode_of, "a_snode_of", 869}, {(const void *)kf_a_add_iface_methods, "a_add_iface_methods", 874}, {(const void *)kf_a_type_base, "a_type_base", 915}, {(const void *)kf_a_flatten, "a_flatten", 924}, {(const void *)kf_a_collect, "a_collect", 973}, {(const void *)kf_a_upd, "a_upd", 1153}, {(const void *)kf_a_hasvalret_block, "a_hasvalret_block", 1170}, {(const void *)kf_a_hasvalret_stmts, "a_hasvalret_stmts", 1175}, {(const void *)kf_a_hasvalret_stmt, "a_hasvalret_stmt", 1184}, {(const void *)kf_a_calls_in, "a_calls_in", 1203}, {(const void *)kf_a_infer_block, "a_infer_block", 1246}, {(const void *)kf_a_infer_stmts, "a_infer_stmts", 1251}, {(const void *)kf_a_infer_stmt, "a_infer_stmt", 1263}, {(const void *)kf_a_infer_once, "a_infer_once", 1330}, {(const void *)kf_a_infer, "a_infer", 1343}, {(const void *)kf_a_need, "a_need", 1370}, {(const void *)kf_a_check_higher, "a_check_higher", 1373}, {(const void *)kf_a_check_builtin, "a_check_builtin", 1405}, {(const void *)kf_a_check_cond, "a_check_cond", 1708}, {(const void *)kf_a_check_expr, "a_check_expr", 1715}, {(const void *)kf_a_check_block, "a_check_block", 2030}, {(const void *)kf_a_check_stmts, "a_check_stmts", 2034}, {(const void *)kf_a_check_stmt, "a_check_stmt", 2043}, {(const void *)kf_a_check, "a_check", 2247}, {(const void *)kf_a_used_walk, "a_used_walk", 2266}, {(const void *)kf_a_isused, "a_isused", 2296}, {(const void *)kf_a_iscalled, "a_iscalled", 2305}, {(const void *)kf_a_always_stmt, "a_always_stmt", 2310}, {(const void *)kf_a_always_block, "a_always_block", 2336}, {(const void *)kf_a_always_stmts, "a_always_stmts", 2340}, {(const void *)kf_a_warn_unreach_block, "a_warn_unreach_block", 2346}, {(const void *)kf_a_warn_unreach_stmts, "a_warn_unreach_stmts", 2350}, {(const void *)kf_a_collect_toploop, "a_collect_toploop", 2389}, {(const void *)kf_a_decl_walk, "a_decl_walk", 2396}, {(const void *)kf_a_find_decl, "a_find_decl", 2404}, {(const void *)kf_a_warn_lint, "a_warn_lint", 2411}, {(const void *)kf_a_warnings, "a_warnings", 2447}, {(const void *)kf_a_gen_set, "a_gen_set", 2545}, {(const void *)kf_a_gen_get, "a_gen_get", 2549}, {(const void *)kf_a_gen_splitargs, "a_gen_splitargs", 2554}, {(const void *)kf_a_gen_code, "a_gen_code", 2567}, {(const void *)kf_a_gen_elem, "a_gen_elem", 2577}, {(const void *)kf_a_gen_resolved, "a_gen_resolved", 2583}, {(const void *)kf_a_gen_subst, "a_gen_subst", 2594}, {(const void *)kf_a_gen_decode, "a_gen_decode", 2618}, {(const void *)kf_a_gen_match, "a_gen_match", 2623}, {(const void *)kf_a_gen_tpsof, "a_gen_tpsof", 2659}, {(const void *)kf_a_gen_stmpl_tps, "a_gen_stmpl_tps", 2665}, {(const void *)kf_a_gen_istemplate, "a_gen_istemplate", 2669}, {(const void *)kf_a_gen_clone, "a_gen_clone", 2674}, {(const void *)kf_a_gen_normwalk, "a_gen_normwalk", 2684}, {(const void *)kf_a_gen_normalize, "a_gen_normalize", 2691}, {(const void *)kf_a_gen_regfields, "a_gen_regfields", 2706}, {(const void *)kf_a_gen_regfn, "a_gen_regfn", 2715}, {(const void *)kf_a_gen_instantiate, "a_gen_instantiate", 2725}, {(const void *)kf_a_gen_fieldtype, "a_gen_fieldtype", 2779}, {(const void *)kf_a_gen_calltype, "a_gen_calltype", 2800}, {(const void *)kf_a_gen_syntactic, "a_gen_syntactic", 2815}, {(const void *)kf_a_gen_collectann, "a_gen_collectann", 2907}, {(const void *)kf_a_gen_collectsynth, "a_gen_collectsynth", 2914}, {(const void *)kf_a_gen_clonefn, "a_gen_clonefn", 2922}, {(const void *)kf_a_gen_defer, "a_gen_defer", 2942}, {(const void *)kf_a_gen_expand_call, "a_gen_expand_call", 2948}, {(const void *)kf_a_gen_expand_structlit, "a_gen_expand_structlit", 2994}, {(const void *)kf_a_gen_paramann, "a_gen_paramann", 3023}, {(const void *)kf_a_gen_walk, "a_gen_walk", 3041}, {(const void *)kf_a_expand_generics, "a_expand_generics", 3131}, {(const void *)kf_a_gen_collect_bare, "a_gen_collect_bare", 3286}, {(const void *)kf_analyze, "analyze", 3294}, {(const void *)kf_c_e, "c_e", 38}, {(const void *)kf_c_ei, "c_ei", 39}, {(const void *)kf_c_hasin, "c_hasin", 43}, {(const void *)kf_c_idxof, "c_idxof", 44}, {(const void *)kf_c_isstruct, "c_isstruct", 48}, {(const void *)kf_c_isiface, "c_isiface", 49}, {(const void *)kf_c_validcomp, "c_validcomp", 50}, {(const void *)kf_c_isarr, "c_isarr", 57}, {(const void *)kf_c_ismap, "c_ismap", 58}, {(const void *)kf_c_isimap, "c_isimap", 59}, {(const void *)kf_c_isresult, "c_isresult", 60}, {(const void *)kf_c_isfuture, "c_isfuture", 61}, {(const void *)kf_c_iscomp, "c_iscomp", 62}, {(const void *)kf_c_elem, "c_elem", 63}, {(const void *)kf_c_iface_impls, "c_iface_impls", 69}, {(const void *)kf_c_arrcode, "c_arrcode", 74}, {(const void *)kf_c_ctype, "c_ctype", 75}, {(const void *)kf_c_cdef, "c_cdef", 87}, {(const void *)kf_c_typecode, "c_typecode", 95}, {(const void *)kf_c_defaultexpr, "c_defaultexpr", 100}, {(const void *)kf_c_printfn, "c_printfn", 105}, {(const void *)kf_c_eqfn, "c_eqfn", 113}, {(const void *)kf_c_eqexpr, "c_eqexpr", 121}, {(const void *)kf_c_cast, "c_cast", 126}, {(const void *)kf_c_arrtype, "c_arrtype", 130}, {(const void *)kf_c_addcomp, "c_addcomp", 135}, {(const void *)kf_c_walktypes, "c_walktypes", 139}, {(const void *)kf_c_collecttypes, "c_collecttypes", 144}, {(const void *)kf_c_normt, "c_normt", 192}, {(const void *)kf_c_hex2, "c_hex2", 193}, {(const void *)kf_c_cesc, "c_cesc", 197}, {(const void *)kf_c_floatlit, "c_floatlit", 207}, {(const void *)kf_c_basetype, "c_basetype", 211}, {(const void *)kf_c_hasvalret, "c_hasvalret", 216}, {(const void *)kf_c_normret, "c_normret", 222}, {(const void *)kf_c_isbuiltin, "c_isbuiltin", 226}, {(const void *)kf_c_runtime, "c_runtime", 231}, {(const void *)kf_c_visitstruct, "c_visitstruct", 5722}, {(const void *)kf_c_structorder, "c_structorder", 5730}, {(const void *)kf_c_printval, "c_printval", 5736}, {(const void *)kf_c_emitstructs, "c_emitstructs", 5743}, {(const void *)kf_c_emitresult, "c_emitresult", 5863}, {(const void *)kf_c_emitifacedispatch, "c_emitifacedispatch", 5880}, {(const void *)kf_c_emitnested, "c_emitnested", 5949}, {(const void *)kf_c_emitmap, "c_emitmap", 6014}, {(const void *)kf_c_emitcomposites, "c_emitcomposites", 6123}, {(const void *)kf_c_helpername, "c_helpername", 6137}, {(const void *)kf_c_walkhelp, "c_walkhelp", 6154}, {(const void *)kf_c_emithelpers, "c_emithelpers", 6164}, {(const void *)kf_c_findglobals, "c_findglobals", 6195}, {(const void *)kf_c_collectblock, "c_collectblock", 6202}, {(const void *)kf_c_collect, "c_collect", 6205}, {(const void *)kf_c_paramsig, "c_paramsig", 6237}, {(const void *)kf_c_usestry, "c_usestry", 6249}, {(const void *)kf_c_histry, "c_histry", 6256}, {(const void *)kf_c_dbgframe, "c_dbgframe", 6262}, {(const void *)kf_c_genfunc, "c_genfunc", 6275}, {(const void *)kf_c_covwalk, "c_covwalk", 6336}, {(const void *)kf_c_genmain, "c_genmain", 6343}, {(const void *)kf_c_exprt, "c_exprt", 6394}, {(const void *)kf_c_resultctor, "c_resultctor", 6420}, {(const void *)kf_c_resultctorbad, "c_resultctorbad", 6432}, {(const void *)kf_c_resultmethod, "c_resultmethod", 6438}, {(const void *)kf_c_arraylit, "c_arraylit", 6461}, {(const void *)kf_c_maplit, "c_maplit", 6469}, {(const void *)kf_c_addressable, "c_addressable", 6482}, {(const void *)kf_c_rhs, "c_rhs", 6487}, {(const void *)kf_c_lvalue, "c_lvalue", 6498}, {(const void *)kf_c_lvaluefield, "c_lvaluefield", 6517}, {(const void *)kf_c_lvalueindex, "c_lvalueindex", 6533}, {(const void *)kf_c_body, "c_body", 6569}, {(const void *)kf_c_stmt, "c_stmt", 6573}, {(const void *)kf_c_expr, "c_expr", 6820}, {(const void *)kf_c_builtin, "c_builtin", 6988}, {(const void *)kf_c_adduniq, "c_adduniq", 7121}, {(const void *)kf_c_names_unsafe, "c_names_unsafe", 7122}, {(const void *)kf_c_owned_walk, "c_owned_walk", 7127}, {(const void *)kf_c_compute_owned, "c_compute_owned", 7156}, {(const void *)kf_c_collect_names, "c_collect_names", 7187}, {(const void *)kf_gencode, "gencode", 7191}, {(const void *)kf_cescape, "cescape", 2}, {(const void *)kf_fmttype, "fmttype", 11}, {(const void *)kf_prec, "prec", 21}, {(const void *)kf_fmtexpr, "fmtexpr", 28}, {(const void *)kf_fmtblock, "fmtblock", 87}, {(const void *)kf_fmtstmt, "fmtstmt", 92}, {(const void *)kf_fmtprog, "fmtprog", 210}, {(const void *)kf_fmtexpandline, "fmtexpandline", 225}, {(const void *)kf_fmtapplycfg, "fmtapplycfg", 299}, {(const void *)kf_classify, "classify", 11}, {(const void *)kf_q1, "q1", 33}, {(const void *)kf_lastword, "lastword", 38}, {(const void *)kf_firstword, "firstword", 42}, {(const void *)kf_expgot, "expgot", 45}, {(const void *)kf_errjson1, "errjson1", 128}, {(const void *)kf_emitlexerrors, "emitlexerrors", 138}, {(const void *)kf_emitparseerror, "emitparseerror", 145}, {(const void *)kf_emiterror, "emiterror", 157}, {(const void *)kf_warnjson, "warnjson", 197}, {(const void *)kf_warnerrjson1, "warnerrjson1", 205}, {(const void *)kf_warnerrjson, "warnerrjson", 208}, {(const void *)kf_iswin, "iswin", 216}, {(const void *)kf_dirname, "dirname", 217}, {(const void *)kf_normpath, "normpath", 226}, {(const void *)kf_abspath, "abspath", 244}, {(const void *)kf_pkgdir, "pkgdir", 251}, {(const void *)kf_validpkgname, "validpkgname", 253}, {(const void *)kf_plaintextwarn, "plaintextwarn", 260}, {(const void *)kf_validentrypath, "validentrypath", 272}, {(const void *)kf_validgiturl, "validgiturl", 278}, {(const void *)kf_validref, "validref", 291}, {(const void *)kf_validcommit, "validcommit", 296}, {(const void *)kf_validutf8, "validutf8", 301}, {(const void *)kf_readsource, "readsource", 306}, {(const void *)kf_pkgentry, "pkgentry", 316}, {(const void *)kf_exepath, "exepath", 335}, {(const void *)kf_stdlibdirs, "stdlibdirs", 342}, {(const void *)kf_stdlibdir, "stdlibdir", 360}, {(const void *)kf_resolveimport, "resolveimport", 368}, {(const void *)kf_loadprog, "loadprog", 406}, {(const void *)kf_expandimports, "expandimports", 422}, {(const void *)kf_canonadd, "canonadd", 473}, {(const void *)kf_canonviolations, "canonviolations", 477}, {(const void *)kf_depwarn, "depwarn", 533}, {(const void *)kf_migchanges, "migchanges", 549}, {(const void *)kf_shquote, "shquote", 567}, {(const void *)kf_exesuffix, "exesuffix", 575}, {(const void *)kf_winlibs, "winlibs", 579}, {(const void *)kf_tmpdir, "tmpdir", 584}, {(const void *)kf_defaultcc, "defaultcc", 601}, {(const void *)kf_cachedir, "cachedir", 617}, {(const void *)kf_hashkey, "hashkey", 627}, {(const void *)kf_ccfingerprint, "ccfingerprint", 628}, {(const void *)kf_platformtag, "platformtag", 637}, {(const void *)kf_findch, "findch", 641}, {(const void *)kf_runtimeheader, "runtimeheader", 645}, {(const void *)kf_runtimec, "runtimec", 670}, {(const void *)kf_warmbg, "warmbg", 690}, {(const void *)kf_stripksh, "stripksh", 701}, {(const void *)kf_repl_isdecl, "repl_isdecl", 705}, {(const void *)kf_repl_isstmt, "repl_isstmt", 709}, {(const void *)kf_runrepl, "runrepl", 714}, {(const void *)kf_jskipws, "jskipws", 811}, {(const void *)kf_jparsestr, "jparsestr", 815}, {(const void *)kf_jskipval, "jskipval", 834}, {(const void *)kf_jsub, "jsub", 866}, {(const void *)kf_jstr, "jstr", 885}, {(const void *)kf_jtopkeys, "jtopkeys", 889}, {(const void *)kf_readjson, "readjson", 907}, {(const void *)kf_svparts, "svparts", 913}, {(const void *)kf_svcmp, "svcmp", 938}, {(const void *)kf_constraintok, "constraintok", 945}, {(const void *)kf_parsespec, "parsespec", 994}, {(const void *)kf_pkgnameof, "pkgnameof", 1014}, {(const void *)kf_metajson, "metajson", 1021}, {(const void *)kf_manifestof, "manifestof", 1022}, {(const void *)kf_fetchindex, "fetchindex", 1026}, {(const void *)kf_loadindex, "loadindex", 1059}, {(const void *)kf_gittags, "gittags", 1078}, {(const void *)kf_resolveversion, "resolveversion", 1105}, {(const void *)kf_gitout, "gitout", 1161}, {(const void *)kf_scanlinks, "scanlinks", 1167}, {(const void *)kf_installone, "installone", 1185}, {(const void *)kf_pkindex, "pkindex", 1322}, {(const void *)kf_pkrecord, "pkrecord", 1326}, {(const void *)kf_installwithdeps, "installwithdeps", 1340}, {(const void *)kf_writelock, "writelock", 1434}, {(const void *)kf_lockval, "lockval", 1491}, {(const void *)kf_writemanifest, "writemanifest", 1504}, {(const void *)kf_pkreset, "pkreset", 1556}, {(const void *)kf_loadlock, "loadlock", 1560}, {(const void *)kf_pkginstall, "pkginstall", 1583}, {(const void *)kf_copyas, "copyas", 1626}, {(const void *)kf_pkgupdate, "pkgupdate", 1631}, {(const void *)kf_pkglist, "pkglist", 1692}, {(const void *)kf_pkgremove, "pkgremove", 1707}, {(const void *)kf_pkgpublish, "pkgpublish", 1751}, {(const void *)kf_grversion, "grversion", 1911}, {(const void *)kf_grwalk, "grwalk", 1918}, {(const void *)kf_grtree, "grtree", 1934}, {(const void *)kf_pkggraph, "pkggraph", 1960}, {(const void *)kf_lsp_send, "lsp_send", 2031}, {(const void *)kf_lsp_reply, "lsp_reply", 2034}, {(const void *)kf_lsp_notify, "lsp_notify", 2037}, {(const void *)kf_lsp_idraw, "lsp_idraw", 2040}, {(const void *)kf_lsp_isdrive, "lsp_isdrive", 2072}, {(const void *)kf_lsp_uripath, "lsp_uripath", 2075}, {(const void *)kf_lsp_pathuri, "lsp_pathuri", 2107}, {(const void *)kf_lsp_canonuri, "lsp_canonuri", 2129}, {(const void *)kf_lsp_diag1, "lsp_diag1", 2135}, {(const void *)kf_lsp_diags, "lsp_diags", 2140}, {(const void *)kf_lsp_publish, "lsp_publish", 2195}, {(const void *)kf_lsp_setdoc, "lsp_setdoc", 2198}, {(const void *)kf_lsp_getdoc, "lsp_getdoc", 2203}, {(const void *)kf_lsp_isword, "lsp_isword", 2210}, {(const void *)kf_lsp_word, "lsp_word", 2213}, {(const void *)kf_lsp_collect, "lsp_collect", 2229}, {(const void *)kf_lsp_hoverjson, "lsp_hoverjson", 2274}, {(const void *)kf_lsp_hover, "lsp_hover", 2277}, {(const void *)kf_lsp_completion, "lsp_completion", 2292}, {(const void *)kf_lsp_docsymbols, "lsp_docsymbols", 2314}, {(const void *)kf_lsp_offset, "lsp_offset", 2329}, {(const void *)kf_lsp_apply, "lsp_apply", 2338}, {(const void *)kf_lsp_definition, "lsp_definition", 2348}, {(const void *)kf_lsp_wordtail, "lsp_wordtail", 2361}, {(const void *)kf_lsp_occs, "lsp_occs", 2367}, {(const void *)kf_lsp_rangejson, "lsp_rangejson", 2395}, {(const void *)kf_lsp_references, "lsp_references", 2398}, {(const void *)kf_lsp_prepare_rename, "lsp_prepare_rename", 2409}, {(const void *)kf_lsp_rename, "lsp_rename", 2420}, {(const void *)kf_lsp_format, "lsp_format", 2441}, {(const void *)kf_lsp_ws_scan, "lsp_ws_scan", 2455}, {(const void *)kf_lsp_ws_collect, "lsp_ws_collect", 2469}, {(const void *)kf_lsp_ws_symbols, "lsp_ws_symbols", 2478}, {(const void *)kf_lsp_ws_references, "lsp_ws_references", 2495}, {(const void *)kf_lsp_ws_rename, "lsp_ws_rename", 2509}, {(const void *)kf_lsp_ws_definition, "lsp_ws_definition", 2529}, {(const void *)kf_runlsp, "runlsp", 2549}, {(const void *)kf_testnames, "testnames", 2665}, {(const void *)kf_discovertests, "discovertests", 2677}, {(const void *)kf_runtests, "runtests", 2687}, {(const void *)kf_cleanuptemps, "cleanuptemps", 2761}, {(const void *)kf_cmdnames, "cmdnames", 2768}, {(const void *)kf_cmddescs, "cmddescs", 2769}, {(const void *)kf_editdist, "editdist", 2770}, {(const void *)kf_cmdsuggest, "cmdsuggest", 2784}, {(const void *)kf_printhelp, "printhelp", 2794}, {(const void *)kf_whichcmd, "whichcmd", 2835}, {(const void *)kf_doctor, "doctor", 2844}, {(const void *)kf_main, "main", 2894}, {(const void *)main, "main", 1}};
+static const kshana_fn_ent kshana_fn_table_data[] = {{(const void *)kshana_rt_begin, "", 0}, {(const void *)kshana_rt_end, "", 0}, {(const void *)kshana_user_begin, "", 0}, {(const void *)kf_esc, "esc", 28}, {(const void *)kf_emit, "emit", 29}, {(const void *)kf_fail, "fail", 30}, {(const void *)kf_colof, "colof", 39}, {(const void *)kf_charlen, "charlen", 40}, {(const void *)kf_preat, "preat", 41}, {(const void *)kf_expand, "expand", 42}, {(const void *)kf_strip, "strip", 43}, {(const void *)kf_kwkind, "kwkind", 44}, {(const void *)kf_lexline, "lexline", 46}, {(const void *)kf_lexall, "lexall", 119}, {(const void *)kf_mk, "mk", 27}, {(const void *)kf_addkid, "addkid", 32}, {(const void *)kf_nkids, "nkids", 41}, {(const void *)kf_kidat, "kidat", 44}, {(const void *)kf_pcur, "pcur", 54}, {(const void *)kf_ppeek, "ppeek", 55}, {(const void *)kf_pkind, "pkind", 56}, {(const void *)kf_padv, "padv", 57}, {(const void *)kf_perr, "perr", 58}, {(const void *)kf_psync, "psync", 70}, {(const void *)kf_parsestmtok, "parsestmtok", 82}, {(const void *)kf_pdescribe, "pdescribe", 105}, {(const void *)kf_pexpect, "pexpect", 112}, {(const void *)kf_pmatch, "pmatch", 120}, {(const void *)kf_pskipnl, "pskipnl", 121}, {(const void *)kf_pendstmt, "pendstmt", 122}, {(const void *)kf_istypename, "istypename", 127}, {(const void *)kf_normtype, "normtype", 140}, {(const void *)kf_parsetype, "parsetype", 144}, {(const void *)kf_parsetps, "parsetps", 158}, {(const void *)kf_penter, "penter", 171}, {(const void *)kf_parseblock, "parseblock", 177}, {(const void *)kf_parseblockinner, "parseblockinner", 184}, {(const void *)kf_parseassign, "parseassign", 203}, {(const void *)kf_parsefunc, "parsefunc", 217}, {(const void *)kf_parsestruct, "parsestruct", 258}, {(const void *)kf_parsepattern, "parsepattern", 316}, {(const void *)kf_parsematch, "parsematch", 335}, {(const void *)kf_parseif, "parseif", 357}, {(const void *)kf_parsefor, "parsefor", 382}, {(const void *)kf_parsestmt, "parsestmt", 405}, {(const void *)kf_parseexpr, "parseexpr", 520}, {(const void *)kf_binlevel, "binlevel", 527}, {(const void *)kf_parseor, "parseor", 530}, {(const void *)kf_parseand, "parseand", 536}, {(const void *)kf_parseeq, "parseeq", 542}, {(const void *)kf_parsecmp, "parsecmp", 548}, {(const void *)kf_parseadd, "parseadd", 554}, {(const void *)kf_parsemul, "parsemul", 560}, {(const void *)kf_parseunary, "parseunary", 566}, {(const void *)kf_parsepower, "parsepower", 578}, {(const void *)kf_parseargs, "parseargs", 586}, {(const void *)kf_postfix, "postfix", 593}, {(const void *)kf_parseatom, "parseatom", 623}, {(const void *)kf_parseprog, "parseprog", 669}, {(const void *)kf_parseprogkeep, "parseprogkeep", 674}, {(const void *)kf_dumpast, "dumpast", 692}, {(const void *)kf_a_fail, "a_fail", 99}, {(const void *)kf_a_warn, "a_warn", 111}, {(const void *)kf_a_isin, "a_isin", 117}, {(const void *)kf_a_isconst, "a_isconst", 121}, {(const void *)kf_a_bidx, "a_bidx", 122}, {(const void *)kf_a_isbuiltin, "a_isbuiltin", 127}, {(const void *)kf_a_fnidx, "a_fnidx", 128}, {(const void *)kf_a_gidx, "a_gidx", 133}, {(const void *)kf_a_sidx, "a_sidx", 138}, {(const void *)kf_a_lidx, "a_lidx", 145}, {(const void *)kf_a_isgdecl, "a_isgdecl", 153}, {(const void *)kf_a_isstruct, "a_isstruct", 158}, {(const void *)kf_a_iidx, "a_iidx", 159}, {(const void *)kf_a_isiface, "a_isiface", 164}, {(const void *)kf_a_validcomp, "a_validcomp", 165}, {(const void *)kf_a_isarray, "a_isarray", 172}, {(const void *)kf_a_ismap, "a_ismap", 173}, {(const void *)kf_a_isimap, "a_isimap", 174}, {(const void *)kf_a_keytype, "a_keytype", 175}, {(const void *)kf_a_isresult, "a_isresult", 176}, {(const void *)kf_a_isfuture, "a_isfuture", 177}, {(const void *)kf_a_iscomp, "a_iscomp", 178}, {(const void *)kf_a_elem, "a_elem", 179}, {(const void *)kf_a_embeds_of, "a_embeds_of", 185}, {(const void *)kf_a_emb_walk, "a_emb_walk", 190}, {(const void *)kf_a_resolve_method, "a_resolve_method", 202}, {(const void *)kf_a_iface_problems, "a_iface_problems", 218}, {(const void *)kf_a_satisfies, "a_satisfies", 240}, {(const void *)kf_a_common, "a_common", 243}, {(const void *)kf_a_typecode, "a_typecode", 274}, {(const void *)kf_a_unify, "a_unify", 278}, {(const void *)kf_a_compat, "a_compat", 289}, {(const void *)kf_a_compat_exact, "a_compat_exact", 297}, {(const void *)kf_a_arrtype, "a_arrtype", 304}, {(const void *)kf_a_maptype, "a_maptype", 309}, {(const void *)kf_a_maptype2, "a_maptype2", 310}, {(const void *)kf_a_restype, "a_restype", 315}, {(const void *)kf_a_compatvalue, "a_compatvalue", 320}, {(const void *)kf_a_binop, "a_binop", 349}, {(const void *)kf_a_scopefi, "a_scopefi", 365}, {(const void *)kf_a_scopetype, "a_scopetype", 370}, {(const void *)kf_a_isparam, "a_isparam", 377}, {(const void *)kf_vartype, "vartype", 384}, {(const void *)kf_isglobal, "isglobal", 385}, {(const void *)kf_fparamtype, "fparamtype", 390}, {(const void *)kf_structfieldtype, "structfieldtype", 396}, {(const void *)kf_structfields, "structfields", 404}, {(const void *)kf_structfieldtypes, "structfieldtypes", 410}, {(const void *)kf_a_lcs, "a_lcs", 418}, {(const void *)kf_a_suggest, "a_suggest", 433}, {(const void *)kf_a_didyoumean, "a_didyoumean", 443}, {(const void *)kf_a_hintfor, "a_hintfor", 453}, {(const void *)kf_a_aliasfn, "a_aliasfn", 458}, {(const void *)kf_a_aliasvar, "a_aliasvar", 496}, {(const void *)kf_a_methodalias, "a_methodalias", 504}, {(const void *)kf_a_suggest2, "a_suggest2", 531}, {(const void *)kf_a_fnhint, "a_fnhint", 537}, {(const void *)kf_a_varhint, "a_varhint", 542}, {(const void *)kf_a_fieldhint, "a_fieldhint", 547}, {(const void *)kf_a_methodsof, "a_methodsof", 553}, {(const void *)kf_a_methodhint, "a_methodhint", 567}, {(const void *)kf_a_nonstructmethodhint, "a_nonstructmethodhint", 575}, {(const void *)kf_a_nonstructfieldhint, "a_nonstructfieldhint", 580}, {(const void *)kf_a_builttype, "a_builttype", 587}, {(const void *)kf_a_typeof, "a_typeof", 662}, {(const void *)kf_typeof, "typeof", 763}, {(const void *)kf_a_collect_var, "a_collect_var", 767}, {(const void *)kf_a_setdefault_var, "a_setdefault_var", 778}, {(const void *)kf_a_collect_block, "a_collect_block", 786}, {(const void *)kf_a_collect_stmts, "a_collect_stmts", 790}, {(const void *)kf_a_collect_stmt, "a_collect_stmt", 795}, {(const void *)kf_a_find_gdecls, "a_find_gdecls", 831}, {(const void *)kf_a_visit_struct, "a_visit_struct", 846}, {(const void *)kf_a_snode_of, "a_snode_of", 869}, {(const void *)kf_a_add_iface_methods, "a_add_iface_methods", 874}, {(const void *)kf_a_type_base, "a_type_base", 915}, {(const void *)kf_a_flatten, "a_flatten", 924}, {(const void *)kf_a_collect, "a_collect", 973}, {(const void *)kf_a_upd, "a_upd", 1153}, {(const void *)kf_a_hasvalret_block, "a_hasvalret_block", 1170}, {(const void *)kf_a_hasvalret_stmts, "a_hasvalret_stmts", 1175}, {(const void *)kf_a_hasvalret_stmt, "a_hasvalret_stmt", 1184}, {(const void *)kf_a_calls_in, "a_calls_in", 1203}, {(const void *)kf_a_infer_block, "a_infer_block", 1246}, {(const void *)kf_a_infer_stmts, "a_infer_stmts", 1251}, {(const void *)kf_a_infer_stmt, "a_infer_stmt", 1263}, {(const void *)kf_a_infer_once, "a_infer_once", 1330}, {(const void *)kf_a_infer, "a_infer", 1343}, {(const void *)kf_a_need, "a_need", 1370}, {(const void *)kf_a_check_higher, "a_check_higher", 1373}, {(const void *)kf_a_check_builtin, "a_check_builtin", 1405}, {(const void *)kf_a_check_cond, "a_check_cond", 1708}, {(const void *)kf_a_check_expr, "a_check_expr", 1715}, {(const void *)kf_a_check_block, "a_check_block", 2030}, {(const void *)kf_a_check_stmts, "a_check_stmts", 2034}, {(const void *)kf_a_check_stmt, "a_check_stmt", 2043}, {(const void *)kf_a_check, "a_check", 2247}, {(const void *)kf_a_used_walk, "a_used_walk", 2266}, {(const void *)kf_a_isused, "a_isused", 2296}, {(const void *)kf_a_iscalled, "a_iscalled", 2305}, {(const void *)kf_a_always_stmt, "a_always_stmt", 2310}, {(const void *)kf_a_always_block, "a_always_block", 2336}, {(const void *)kf_a_always_stmts, "a_always_stmts", 2340}, {(const void *)kf_a_warn_unreach_block, "a_warn_unreach_block", 2346}, {(const void *)kf_a_warn_unreach_stmts, "a_warn_unreach_stmts", 2350}, {(const void *)kf_a_collect_toploop, "a_collect_toploop", 2389}, {(const void *)kf_a_decl_walk, "a_decl_walk", 2396}, {(const void *)kf_a_find_decl, "a_find_decl", 2404}, {(const void *)kf_a_warn_lint, "a_warn_lint", 2411}, {(const void *)kf_a_warnings, "a_warnings", 2447}, {(const void *)kf_a_gen_set, "a_gen_set", 2545}, {(const void *)kf_a_gen_get, "a_gen_get", 2549}, {(const void *)kf_a_gen_splitargs, "a_gen_splitargs", 2554}, {(const void *)kf_a_gen_code, "a_gen_code", 2567}, {(const void *)kf_a_gen_elem, "a_gen_elem", 2577}, {(const void *)kf_a_gen_resolved, "a_gen_resolved", 2583}, {(const void *)kf_a_gen_subst, "a_gen_subst", 2594}, {(const void *)kf_a_gen_decode, "a_gen_decode", 2618}, {(const void *)kf_a_gen_match, "a_gen_match", 2623}, {(const void *)kf_a_gen_tpsof, "a_gen_tpsof", 2659}, {(const void *)kf_a_gen_stmpl_tps, "a_gen_stmpl_tps", 2665}, {(const void *)kf_a_gen_istemplate, "a_gen_istemplate", 2669}, {(const void *)kf_a_gen_clone, "a_gen_clone", 2674}, {(const void *)kf_a_gen_normwalk, "a_gen_normwalk", 2684}, {(const void *)kf_a_gen_normalize, "a_gen_normalize", 2691}, {(const void *)kf_a_gen_regfields, "a_gen_regfields", 2706}, {(const void *)kf_a_gen_regfn, "a_gen_regfn", 2715}, {(const void *)kf_a_gen_instantiate, "a_gen_instantiate", 2725}, {(const void *)kf_a_gen_fieldtype, "a_gen_fieldtype", 2779}, {(const void *)kf_a_gen_calltype, "a_gen_calltype", 2800}, {(const void *)kf_a_gen_syntactic, "a_gen_syntactic", 2815}, {(const void *)kf_a_gen_collectann, "a_gen_collectann", 2907}, {(const void *)kf_a_gen_collectsynth, "a_gen_collectsynth", 2914}, {(const void *)kf_a_gen_clonefn, "a_gen_clonefn", 2922}, {(const void *)kf_a_gen_defer, "a_gen_defer", 2942}, {(const void *)kf_a_gen_expand_call, "a_gen_expand_call", 2948}, {(const void *)kf_a_gen_expand_structlit, "a_gen_expand_structlit", 2994}, {(const void *)kf_a_gen_paramann, "a_gen_paramann", 3023}, {(const void *)kf_a_gen_walk, "a_gen_walk", 3041}, {(const void *)kf_a_expand_generics, "a_expand_generics", 3131}, {(const void *)kf_a_gen_collect_bare, "a_gen_collect_bare", 3286}, {(const void *)kf_analyze, "analyze", 3294}, {(const void *)kf_c_e, "c_e", 38}, {(const void *)kf_c_ei, "c_ei", 39}, {(const void *)kf_c_hasin, "c_hasin", 43}, {(const void *)kf_c_idxof, "c_idxof", 44}, {(const void *)kf_c_isstruct, "c_isstruct", 48}, {(const void *)kf_c_isiface, "c_isiface", 49}, {(const void *)kf_c_validcomp, "c_validcomp", 50}, {(const void *)kf_c_isarr, "c_isarr", 57}, {(const void *)kf_c_ismap, "c_ismap", 58}, {(const void *)kf_c_isimap, "c_isimap", 59}, {(const void *)kf_c_isresult, "c_isresult", 60}, {(const void *)kf_c_isfuture, "c_isfuture", 61}, {(const void *)kf_c_iscomp, "c_iscomp", 62}, {(const void *)kf_c_elem, "c_elem", 63}, {(const void *)kf_c_iface_impls, "c_iface_impls", 69}, {(const void *)kf_c_arrcode, "c_arrcode", 74}, {(const void *)kf_c_ctype, "c_ctype", 75}, {(const void *)kf_c_cdef, "c_cdef", 87}, {(const void *)kf_c_typecode, "c_typecode", 95}, {(const void *)kf_c_defaultexpr, "c_defaultexpr", 100}, {(const void *)kf_c_printfn, "c_printfn", 105}, {(const void *)kf_c_eqfn, "c_eqfn", 113}, {(const void *)kf_c_eqexpr, "c_eqexpr", 121}, {(const void *)kf_c_cast, "c_cast", 126}, {(const void *)kf_c_arrtype, "c_arrtype", 130}, {(const void *)kf_c_addcomp, "c_addcomp", 135}, {(const void *)kf_c_walktypes, "c_walktypes", 139}, {(const void *)kf_c_collecttypes, "c_collecttypes", 144}, {(const void *)kf_c_normt, "c_normt", 192}, {(const void *)kf_c_hex2, "c_hex2", 193}, {(const void *)kf_c_cesc, "c_cesc", 197}, {(const void *)kf_c_floatlit, "c_floatlit", 207}, {(const void *)kf_c_basetype, "c_basetype", 211}, {(const void *)kf_c_hasvalret, "c_hasvalret", 216}, {(const void *)kf_c_normret, "c_normret", 222}, {(const void *)kf_c_isbuiltin, "c_isbuiltin", 226}, {(const void *)kf_c_runtime, "c_runtime", 231}, {(const void *)kf_c_visitstruct, "c_visitstruct", 5705}, {(const void *)kf_c_structorder, "c_structorder", 5713}, {(const void *)kf_c_printval, "c_printval", 5719}, {(const void *)kf_c_emitstructs, "c_emitstructs", 5726}, {(const void *)kf_c_emitresult, "c_emitresult", 5846}, {(const void *)kf_c_emitifacedispatch, "c_emitifacedispatch", 5863}, {(const void *)kf_c_emitnested, "c_emitnested", 5932}, {(const void *)kf_c_emitmap, "c_emitmap", 5997}, {(const void *)kf_c_emitcomposites, "c_emitcomposites", 6106}, {(const void *)kf_c_helpername, "c_helpername", 6120}, {(const void *)kf_c_walkhelp, "c_walkhelp", 6137}, {(const void *)kf_c_emithelpers, "c_emithelpers", 6147}, {(const void *)kf_c_findglobals, "c_findglobals", 6178}, {(const void *)kf_c_collectblock, "c_collectblock", 6185}, {(const void *)kf_c_collect, "c_collect", 6188}, {(const void *)kf_c_paramsig, "c_paramsig", 6220}, {(const void *)kf_c_usestry, "c_usestry", 6232}, {(const void *)kf_c_histry, "c_histry", 6239}, {(const void *)kf_c_dbgframe, "c_dbgframe", 6245}, {(const void *)kf_c_genfunc, "c_genfunc", 6258}, {(const void *)kf_c_covwalk, "c_covwalk", 6319}, {(const void *)kf_c_genmain, "c_genmain", 6326}, {(const void *)kf_c_exprt, "c_exprt", 6377}, {(const void *)kf_c_resultctor, "c_resultctor", 6403}, {(const void *)kf_c_resultctorbad, "c_resultctorbad", 6415}, {(const void *)kf_c_resultmethod, "c_resultmethod", 6421}, {(const void *)kf_c_arraylit, "c_arraylit", 6444}, {(const void *)kf_c_maplit, "c_maplit", 6452}, {(const void *)kf_c_addressable, "c_addressable", 6465}, {(const void *)kf_c_rhs, "c_rhs", 6470}, {(const void *)kf_c_lvalue, "c_lvalue", 6481}, {(const void *)kf_c_lvaluefield, "c_lvaluefield", 6500}, {(const void *)kf_c_lvalueindex, "c_lvalueindex", 6516}, {(const void *)kf_c_body, "c_body", 6552}, {(const void *)kf_c_stmt, "c_stmt", 6556}, {(const void *)kf_c_expr, "c_expr", 6803}, {(const void *)kf_c_builtin, "c_builtin", 6971}, {(const void *)kf_c_adduniq, "c_adduniq", 7104}, {(const void *)kf_c_names_unsafe, "c_names_unsafe", 7105}, {(const void *)kf_c_owned_walk, "c_owned_walk", 7110}, {(const void *)kf_c_compute_owned, "c_compute_owned", 7139}, {(const void *)kf_c_collect_names, "c_collect_names", 7170}, {(const void *)kf_gencode, "gencode", 7174}, {(const void *)kf_cescape, "cescape", 2}, {(const void *)kf_fmttype, "fmttype", 11}, {(const void *)kf_prec, "prec", 21}, {(const void *)kf_fmtexpr, "fmtexpr", 28}, {(const void *)kf_fmtblock, "fmtblock", 87}, {(const void *)kf_fmtstmt, "fmtstmt", 92}, {(const void *)kf_fmtprog, "fmtprog", 210}, {(const void *)kf_fmtexpandline, "fmtexpandline", 225}, {(const void *)kf_fmtapplycfg, "fmtapplycfg", 299}, {(const void *)kf_classify, "classify", 11}, {(const void *)kf_q1, "q1", 33}, {(const void *)kf_lastword, "lastword", 38}, {(const void *)kf_firstword, "firstword", 42}, {(const void *)kf_expgot, "expgot", 45}, {(const void *)kf_errjson1, "errjson1", 128}, {(const void *)kf_emitlexerrors, "emitlexerrors", 138}, {(const void *)kf_emitparseerror, "emitparseerror", 145}, {(const void *)kf_emiterror, "emiterror", 157}, {(const void *)kf_warnjson, "warnjson", 197}, {(const void *)kf_warnerrjson1, "warnerrjson1", 205}, {(const void *)kf_warnerrjson, "warnerrjson", 208}, {(const void *)kf_iswin, "iswin", 216}, {(const void *)kf_dirname, "dirname", 217}, {(const void *)kf_normpath, "normpath", 226}, {(const void *)kf_abspath, "abspath", 244}, {(const void *)kf_pkgdir, "pkgdir", 251}, {(const void *)kf_validpkgname, "validpkgname", 253}, {(const void *)kf_plaintextwarn, "plaintextwarn", 260}, {(const void *)kf_validentrypath, "validentrypath", 272}, {(const void *)kf_validgiturl, "validgiturl", 278}, {(const void *)kf_validref, "validref", 291}, {(const void *)kf_validcommit, "validcommit", 296}, {(const void *)kf_validutf8, "validutf8", 301}, {(const void *)kf_readsource, "readsource", 306}, {(const void *)kf_pkgentry, "pkgentry", 316}, {(const void *)kf_exepath, "exepath", 335}, {(const void *)kf_stdlibdirs, "stdlibdirs", 342}, {(const void *)kf_stdlibdir, "stdlibdir", 360}, {(const void *)kf_resolveimport, "resolveimport", 368}, {(const void *)kf_loadprog, "loadprog", 406}, {(const void *)kf_expandimports, "expandimports", 422}, {(const void *)kf_canonadd, "canonadd", 473}, {(const void *)kf_canonviolations, "canonviolations", 477}, {(const void *)kf_depwarn, "depwarn", 533}, {(const void *)kf_migchanges, "migchanges", 549}, {(const void *)kf_shquote, "shquote", 567}, {(const void *)kf_exesuffix, "exesuffix", 575}, {(const void *)kf_winlibs, "winlibs", 579}, {(const void *)kf_tmpdir, "tmpdir", 584}, {(const void *)kf_defaultcc, "defaultcc", 601}, {(const void *)kf_cachedir, "cachedir", 617}, {(const void *)kf_hashkey, "hashkey", 627}, {(const void *)kf_ccfingerprint, "ccfingerprint", 628}, {(const void *)kf_platformtag, "platformtag", 637}, {(const void *)kf_findch, "findch", 641}, {(const void *)kf_runtimeheader, "runtimeheader", 645}, {(const void *)kf_runtimec, "runtimec", 670}, {(const void *)kf_warmbg, "warmbg", 690}, {(const void *)kf_stripksh, "stripksh", 701}, {(const void *)kf_repl_isdecl, "repl_isdecl", 705}, {(const void *)kf_repl_isstmt, "repl_isstmt", 709}, {(const void *)kf_runrepl, "runrepl", 714}, {(const void *)kf_jskipws, "jskipws", 811}, {(const void *)kf_jparsestr, "jparsestr", 815}, {(const void *)kf_jskipval, "jskipval", 834}, {(const void *)kf_jsub, "jsub", 866}, {(const void *)kf_jstr, "jstr", 885}, {(const void *)kf_jtopkeys, "jtopkeys", 889}, {(const void *)kf_readjson, "readjson", 907}, {(const void *)kf_svparts, "svparts", 913}, {(const void *)kf_svcmp, "svcmp", 938}, {(const void *)kf_constraintok, "constraintok", 945}, {(const void *)kf_parsespec, "parsespec", 994}, {(const void *)kf_pkgnameof, "pkgnameof", 1014}, {(const void *)kf_metajson, "metajson", 1021}, {(const void *)kf_manifestof, "manifestof", 1022}, {(const void *)kf_fetchindex, "fetchindex", 1026}, {(const void *)kf_loadindex, "loadindex", 1059}, {(const void *)kf_gittags, "gittags", 1078}, {(const void *)kf_resolveversion, "resolveversion", 1105}, {(const void *)kf_gitout, "gitout", 1161}, {(const void *)kf_scanlinks, "scanlinks", 1167}, {(const void *)kf_installone, "installone", 1185}, {(const void *)kf_pkindex, "pkindex", 1322}, {(const void *)kf_pkrecord, "pkrecord", 1326}, {(const void *)kf_installwithdeps, "installwithdeps", 1340}, {(const void *)kf_writelock, "writelock", 1434}, {(const void *)kf_lockval, "lockval", 1491}, {(const void *)kf_writemanifest, "writemanifest", 1504}, {(const void *)kf_pkreset, "pkreset", 1556}, {(const void *)kf_loadlock, "loadlock", 1560}, {(const void *)kf_pkginstall, "pkginstall", 1583}, {(const void *)kf_copyas, "copyas", 1626}, {(const void *)kf_pkgupdate, "pkgupdate", 1631}, {(const void *)kf_pkglist, "pkglist", 1692}, {(const void *)kf_pkgremove, "pkgremove", 1707}, {(const void *)kf_pkgpublish, "pkgpublish", 1751}, {(const void *)kf_grversion, "grversion", 1911}, {(const void *)kf_grwalk, "grwalk", 1918}, {(const void *)kf_grtree, "grtree", 1934}, {(const void *)kf_pkggraph, "pkggraph", 1960}, {(const void *)kf_lsp_send, "lsp_send", 2031}, {(const void *)kf_lsp_reply, "lsp_reply", 2034}, {(const void *)kf_lsp_notify, "lsp_notify", 2037}, {(const void *)kf_lsp_idraw, "lsp_idraw", 2040}, {(const void *)kf_lsp_isdrive, "lsp_isdrive", 2072}, {(const void *)kf_lsp_uripath, "lsp_uripath", 2075}, {(const void *)kf_lsp_pathuri, "lsp_pathuri", 2107}, {(const void *)kf_lsp_canonuri, "lsp_canonuri", 2129}, {(const void *)kf_lsp_diag1, "lsp_diag1", 2135}, {(const void *)kf_lsp_diags, "lsp_diags", 2140}, {(const void *)kf_lsp_publish, "lsp_publish", 2195}, {(const void *)kf_lsp_setdoc, "lsp_setdoc", 2198}, {(const void *)kf_lsp_getdoc, "lsp_getdoc", 2203}, {(const void *)kf_lsp_isword, "lsp_isword", 2210}, {(const void *)kf_lsp_word, "lsp_word", 2213}, {(const void *)kf_lsp_collect, "lsp_collect", 2229}, {(const void *)kf_lsp_hoverjson, "lsp_hoverjson", 2274}, {(const void *)kf_lsp_hover, "lsp_hover", 2277}, {(const void *)kf_lsp_completion, "lsp_completion", 2292}, {(const void *)kf_lsp_docsymbols, "lsp_docsymbols", 2314}, {(const void *)kf_lsp_offset, "lsp_offset", 2329}, {(const void *)kf_lsp_apply, "lsp_apply", 2338}, {(const void *)kf_lsp_definition, "lsp_definition", 2348}, {(const void *)kf_lsp_wordtail, "lsp_wordtail", 2361}, {(const void *)kf_lsp_occs, "lsp_occs", 2367}, {(const void *)kf_lsp_rangejson, "lsp_rangejson", 2395}, {(const void *)kf_lsp_references, "lsp_references", 2398}, {(const void *)kf_lsp_prepare_rename, "lsp_prepare_rename", 2409}, {(const void *)kf_lsp_rename, "lsp_rename", 2420}, {(const void *)kf_lsp_format, "lsp_format", 2441}, {(const void *)kf_lsp_ws_scan, "lsp_ws_scan", 2455}, {(const void *)kf_lsp_ws_collect, "lsp_ws_collect", 2469}, {(const void *)kf_lsp_ws_symbols, "lsp_ws_symbols", 2478}, {(const void *)kf_lsp_ws_references, "lsp_ws_references", 2495}, {(const void *)kf_lsp_ws_rename, "lsp_ws_rename", 2509}, {(const void *)kf_lsp_ws_definition, "lsp_ws_definition", 2529}, {(const void *)kf_runlsp, "runlsp", 2549}, {(const void *)kf_testnames, "testnames", 2665}, {(const void *)kf_discovertests, "discovertests", 2677}, {(const void *)kf_runtests, "runtests", 2687}, {(const void *)kf_cleanuptemps, "cleanuptemps", 2761}, {(const void *)kf_cmdnames, "cmdnames", 2768}, {(const void *)kf_cmddescs, "cmddescs", 2769}, {(const void *)kf_editdist, "editdist", 2770}, {(const void *)kf_cmdsuggest, "cmdsuggest", 2784}, {(const void *)kf_printhelp, "printhelp", 2794}, {(const void *)kf_whichcmd, "whichcmd", 2835}, {(const void *)kf_doctor, "doctor", 2844}, {(const void *)kf_main, "main", 2894}, {(const void *)main, "main", 1}};
 
 static void kshana_user_begin(void) { }
 
@@ -16498,9 +16481,14 @@ static KS_NOINLINE void kf_c_runtime(void) {
     kf_c_e("static int kshana_rt_unchecked = 0;");
     kf_c_e("static inline long long kshana_norm(long long idx, long long len, int line) {");
     kf_c_e("    long long j = idx < 0 ? idx + len : idx;");
+    kf_c_e("#ifdef KSHANA_UNCHECKED");
+    kf_c_e("    (void)line;");
+    kf_c_e("    return j;");
+    kf_c_e("#else");
     kf_c_e("    if ((unsigned long long)j < (unsigned long long)len) return j;");
     kf_c_e("    if (!kshana_rt_unchecked) kshana_oob(idx, len, line);");
     kf_c_e("    return j;");
+    kf_c_e("#endif");
     kf_c_e("}");
     kf_c_e("static void kshana_slice_bounds(long long len, long long lo, int has_lo, long long hi, int has_hi, long long *out_lo, long long *out_hi) {");
     kf_c_e("    long long a = has_lo ? (lo < 0 ? lo + len : lo) : 0;");
@@ -16526,11 +16514,11 @@ static KS_NOINLINE void kf_c_runtime(void) {
     kf_c_e("    for (int k = 0; k < n; k++) kshana_push_i(a, va_arg(ap, long long));");
     kf_c_e("    va_end(ap); return a;");
     kf_c_e("}");
-    kf_c_e("static long long kshana_get_i(kshana_arr_i *a, long long idx, int line) {");
+    kf_c_e("static inline long long kshana_get_i(kshana_arr_i *a, long long idx, int line) {");
     kf_c_e("    long long len = a ? a->len : 0;");
     kf_c_e("    return a->data[kshana_norm(idx, len, line)];");
     kf_c_e("}");
-    kf_c_e("static void kshana_set_i(kshana_arr_i *a, long long idx, long long v, int line) {");
+    kf_c_e("static inline void kshana_set_i(kshana_arr_i *a, long long idx, long long v, int line) {");
     kf_c_e("    long long len = a ? a->len : 0;");
     kf_c_e("    a->data[kshana_norm(idx, len, line)] = v;");
     kf_c_e("}");
@@ -16564,33 +16552,39 @@ static KS_NOINLINE void kf_c_runtime(void) {
     kf_c_e("        d[j + 1] = v;");
     kf_c_e("    }");
     kf_c_e("}");
-    kf_c_e("/* v8.65: LSD radix sort (4x16-bit passes) for int arrays: measured");
-    kf_c_e("   ~15x faster than qsort+indirect comparator at 300k elements.");
-    kf_c_e("   Sign bit flipped so unsigned digit order = signed order; even");
-    kf_c_e("   pass count lands the result back in a->data. malloc failure");
-    kf_c_e("   falls back to qsort (never OOM-exits from a sort). */");
+    kf_c_e("/* LSD radix sort (11-bit L1-hot passes, constant lanes skipped) for int");
+    kf_c_e("   arrays: sign bit flipped so unsigned digit order = signed order;");
+    kf_c_e("   malloc failure falls back to qsort. */");
     kf_c_e("static void kshana_sort_i(kshana_arr_i *a) {");
     kf_c_e("    if (!a || a->len < 2) return;");
     kf_c_e("    long long n = a->len;");
     kf_c_e("    if (n < 128) { kshana_isort_i(a->data, 0, n); return; }");
+    kf_c_e("    unsigned long long k0 = (unsigned long long)a->data[0] ^ 0x8000000000000000ULL;");
+    kf_c_e("    unsigned long long diff = 0;");
+    kf_c_e("    for (long long i = 1; i < n; i++)");
+    kf_c_e("        diff |= (((unsigned long long)a->data[i] ^ 0x8000000000000000ULL) ^ k0);");
+    kf_c_e("    if (!diff) return;");
     kf_c_e("    long long *aux = (long long *)malloc(sizeof(long long) * (size_t)n);");
-    kf_c_e("    size_t *cnt = (size_t *)malloc(sizeof(size_t) * 65536);");
+    kf_c_e("    size_t *cnt = (size_t *)malloc(sizeof(size_t) * 2048);");
     kf_c_e("    if (!aux || !cnt) { free(aux); free(cnt);");
     kf_c_e("        qsort(a->data, (size_t)n, sizeof(long long), kshana_cmp_i); return; }");
     kf_c_e("    long long *src = a->data, *dst = aux;");
-    kf_c_e("    for (int pass = 0; pass < 4; pass++) {");
-    kf_c_e("        int sh = pass * 16;");
-    kf_c_e("        memset(cnt, 0, sizeof(size_t) * 65536);");
+    kf_c_e("    const int shs[6] = {0, 11, 22, 33, 44, 55};");
+    kf_c_e("    for (int pass = 0; pass < 6; pass++) {");
+    kf_c_e("        int sh = shs[pass];");
+    kf_c_e("        if (((diff >> sh) & 0x7FFULL) == 0) continue;");
+    kf_c_e("        memset(cnt, 0, sizeof(size_t) * 2048);");
     kf_c_e("        for (long long i = 0; i < n; i++)");
-    kf_c_e("            cnt[(((unsigned long long)src[i] ^ 0x8000000000000000ULL) >> sh) & 0xFFFF]++;");
+    kf_c_e("            cnt[(((unsigned long long)src[i] ^ 0x8000000000000000ULL) >> sh) & 0x7FF]++;");
     kf_c_e("        size_t sum = 0;");
-    kf_c_e("        for (int i = 0; i < 65536; i++) { size_t c = cnt[i]; cnt[i] = sum; sum += c; }");
+    kf_c_e("        for (int i = 0; i < 2048; i++) { size_t c = cnt[i]; cnt[i] = sum; sum += c; }");
     kf_c_e("        for (long long i = 0; i < n; i++) {");
     kf_c_e("            unsigned long long k = (unsigned long long)src[i] ^ 0x8000000000000000ULL;");
-    kf_c_e("            dst[cnt[(k >> sh) & 0xFFFF]++] = src[i];");
+    kf_c_e("            dst[cnt[(k >> sh) & 0x7FF]++] = src[i];");
     kf_c_e("        }");
     kf_c_e("        long long *t = src; src = dst; dst = t;");
     kf_c_e("    }");
+    kf_c_e("    if (src != a->data) memcpy(a->data, src, sizeof(long long) * (size_t)n);");
     kf_c_e("    free(aux); free(cnt);");
     kf_c_e("}");
     kf_c_e("static void kshana_rev_i(kshana_arr_i *a) {");
@@ -16627,11 +16621,11 @@ static KS_NOINLINE void kf_c_runtime(void) {
     kf_c_e("    for (int k = 0; k < n; k++) kshana_push_f(a, va_arg(ap, double));");
     kf_c_e("    va_end(ap); return a;");
     kf_c_e("}");
-    kf_c_e("static double kshana_get_f(kshana_arr_f *a, long long idx, int line) {");
+    kf_c_e("static inline double kshana_get_f(kshana_arr_f *a, long long idx, int line) {");
     kf_c_e("    long long len = a ? a->len : 0;");
     kf_c_e("    return a->data[kshana_norm(idx, len, line)];");
     kf_c_e("}");
-    kf_c_e("static void kshana_set_f(kshana_arr_f *a, long long idx, double v, int line) {");
+    kf_c_e("static inline void kshana_set_f(kshana_arr_f *a, long long idx, double v, int line) {");
     kf_c_e("    long long len = a ? a->len : 0;");
     kf_c_e("    a->data[kshana_norm(idx, len, line)] = v;");
     kf_c_e("}");
@@ -16727,11 +16721,11 @@ static KS_NOINLINE void kf_c_runtime(void) {
     kf_c_e("    for (int k = 0; k < n; k++) kshana_push_s(a, va_arg(ap, const char *));");
     kf_c_e("    va_end(ap); return a;");
     kf_c_e("}");
-    kf_c_e("static const char * kshana_get_s(kshana_arr_s *a, long long idx, int line) {");
+    kf_c_e("static inline const char * kshana_get_s(kshana_arr_s *a, long long idx, int line) {");
     kf_c_e("    long long len = a ? a->len : 0;");
     kf_c_e("    return a->data[kshana_norm(idx, len, line)];");
     kf_c_e("}");
-    kf_c_e("static void kshana_set_s(kshana_arr_s *a, long long idx, const char * v, int line) {");
+    kf_c_e("static inline void kshana_set_s(kshana_arr_s *a, long long idx, const char * v, int line) {");
     kf_c_e("    long long len = a ? a->len : 0;");
     kf_c_e("    a->data[kshana_norm(idx, len, line)] = v;");
     kf_c_e("}");
@@ -16806,7 +16800,7 @@ static KS_NOINLINE void kf_c_runtime(void) {
     kf_c_e("    printf(\"]\");");
     kf_c_e("}");
     kf_c_e("");
-    kf_c_e("typedef struct kshana_arr_b { long long len; long long cap; int owned; int *data; } kshana_arr_b;");
+    kf_c_e("typedef struct kshana_arr_b { long long len; long long cap; int owned; unsigned char *data; } kshana_arr_b;");
     kf_c_e("static kshana_arr_b *kshana_arr_b_new(void) {");
     kf_c_e("    kshana_arr_b *a = (kshana_arr_b *)kshana_alloc(sizeof(kshana_arr_b));");
     kf_c_e("    a->len = 0; a->cap = 0; a->data = NULL; return a;");
@@ -16814,21 +16808,21 @@ static KS_NOINLINE void kf_c_runtime(void) {
     kf_c_e("static kshana_arr_b *kshana_push_b(kshana_arr_b *a, int v) {");
     kf_c_e("    if (!a) a = kshana_arr_b_new();");
     kf_c_e("    if (a->len == a->cap) { a->cap = a->cap ? a->cap * 2 : 8;");
-    kf_c_e("        a->data = (int *)kshana_grow(a->data, &a->owned, sizeof(int), a->len, a->cap); }");
-    kf_c_e("    a->data[a->len++] = v; return a;");
+    kf_c_e("        a->data = (unsigned char *)kshana_grow(a->data, &a->owned, sizeof(unsigned char), a->len, a->cap); }");
+    kf_c_e("    a->data[a->len++] = (unsigned char)(v != 0); return a;");
     kf_c_e("}");
     kf_c_e("static kshana_arr_b *kshana_arr_b_of(int n, ...) {");
     kf_c_e("    kshana_arr_b *a = kshana_arr_b_new(); va_list ap; va_start(ap, n);");
     kf_c_e("    for (int k = 0; k < n; k++) kshana_push_b(a, va_arg(ap, int));");
     kf_c_e("    va_end(ap); return a;");
     kf_c_e("}");
-    kf_c_e("static int kshana_get_b(kshana_arr_b *a, long long idx, int line) {");
+    kf_c_e("static inline int kshana_get_b(kshana_arr_b *a, long long idx, int line) {");
     kf_c_e("    long long len = a ? a->len : 0;");
     kf_c_e("    return a->data[kshana_norm(idx, len, line)];");
     kf_c_e("}");
-    kf_c_e("static void kshana_set_b(kshana_arr_b *a, long long idx, int v, int line) {");
+    kf_c_e("static inline void kshana_set_b(kshana_arr_b *a, long long idx, int v, int line) {");
     kf_c_e("    long long len = a ? a->len : 0;");
-    kf_c_e("    a->data[kshana_norm(idx, len, line)] = v;");
+    kf_c_e("    a->data[kshana_norm(idx, len, line)] = (unsigned char)(v != 0);");
     kf_c_e("}");
     kf_c_e("static int kshana_pop_b(kshana_arr_b *a, int line) {");
     kf_c_e("    if (!a || a->len == 0) kshana_oob(-1, 0, line);");
@@ -16852,45 +16846,17 @@ static KS_NOINLINE void kf_c_runtime(void) {
     kf_c_e("    for (long long k = 0; k < la; k++) if (a->data[k] != b->data[k]) return 0;");
     kf_c_e("    return 1;");
     kf_c_e("}");
-    kf_c_e("static int kshana_cmp_b(const void *x, const void *y) { int a = *(const int *)x, b = *(const int *)y; return (a > b) - (a < b); }");
-    kf_c_e("static void kshana_isort_b(int *d, long long lo, long long hi) {");
-    kf_c_e("    for (long long i = lo + 1; i < hi; i++) {");
-    kf_c_e("        int v = d[i]; long long j = i - 1;");
-    kf_c_e("        while (j >= lo && d[j] > v) { d[j + 1] = d[j]; j--; }");
-    kf_c_e("        d[j + 1] = v;");
-    kf_c_e("    }");
-    kf_c_e("}");
-    kf_c_e("/* v8.65: inline introsort (median-of-3 Hoare partition, insertion");
-    kf_c_e("   sort under 25, qsort fallback past the depth limit) instead of");
-    kf_c_e("   qsort with an indirect comparator call per comparison. */");
-    kf_c_e("static void kshana_qsort_b(int *d, long long lo, long long hi, int depth) {");
-    kf_c_e("    while (hi - lo > 24) {");
-    kf_c_e("        if (depth <= 0) { qsort(d + lo, (size_t)(hi - lo), sizeof(int), kshana_cmp_b); return; }");
-    kf_c_e("        depth--;");
-    kf_c_e("        long long mid = lo + (hi - lo) / 2;");
-    kf_c_e("        int x = d[lo], y = d[mid], z = d[hi - 1];");
-    kf_c_e("        int piv = (x < y ? (y < z ? y : (x < z ? z : x)) : (x < z ? x : (y < z ? z : y)));");
-    kf_c_e("        long long i = lo, j = hi - 1;");
-    kf_c_e("        for (;;) {");
-    kf_c_e("            while (d[i] < piv) i++;");
-    kf_c_e("            while (d[j] > piv) j--;");
-    kf_c_e("            if (i >= j) break;");
-    kf_c_e("            int t = d[i]; d[i] = d[j]; d[j] = t; i++; j--;");
-    kf_c_e("        }");
-    kf_c_e("        if (j - lo < hi - i) { kshana_qsort_b(d, lo, j + 1, depth); lo = i; }");
-    kf_c_e("        else { kshana_qsort_b(d, i, hi, depth); hi = j + 1; }");
-    kf_c_e("    }");
-    kf_c_e("    kshana_isort_b(d, lo, hi);");
-    kf_c_e("}");
+    kf_c_e("/* 1-byte bool arrays sort in O(n) via counting sort (zeros then ones). */");
     kf_c_e("static void kshana_sort_b(kshana_arr_b *a) {");
     kf_c_e("    if (!a || a->len < 2) return;");
-    kf_c_e("    int depth = 0;");
-    kf_c_e("    while ((1LL << depth) < a->len) depth++;");
-    kf_c_e("    kshana_qsort_b(a->data, 0, a->len, depth * 2);");
+    kf_c_e("    long long zeros = 0;");
+    kf_c_e("    for (long long k = 0; k < a->len; k++) zeros += !a->data[k];");
+    kf_c_e("    if (zeros > 0) memset(a->data, 0, (size_t)zeros);");
+    kf_c_e("    if (zeros < a->len) memset(a->data + zeros, 1, (size_t)(a->len - zeros));");
     kf_c_e("}");
     kf_c_e("static void kshana_rev_b(kshana_arr_b *a) {");
     kf_c_e("    if (!a) return;");
-    kf_c_e("    for (long long k = 0; k < a->len / 2; k++) { int t = a->data[k];");
+    kf_c_e("    for (long long k = 0; k < a->len / 2; k++) { unsigned char t = a->data[k];");
     kf_c_e("        a->data[k] = a->data[a->len - 1 - k]; a->data[a->len - 1 - k] = t; }");
     kf_c_e("}");
     kf_c_e("static void kshana_print_b(kshana_arr_b *a) {");
@@ -21506,7 +21472,7 @@ static KS_NOINLINE void kf_c_emitstructs(void) {
         ku_parts = kshana_arr_s_new();
         ku_k = 0LL;
         while ((ku_k < (ku_fns ? ku_fns->len : 0))) {
-            ku_parts = kshana_push_s(ku_parts, kshana_concat(kshana_concat(kshana_concat(kf_c_ctype(kshana_get_s(ku_fts, ku_k, 5757)), " f_"), kshana_get_s(ku_fns, ku_k, 5757)), ";"));
+            ku_parts = kshana_push_s(ku_parts, kshana_concat(kshana_concat(kshana_concat(kf_c_ctype(kshana_get_s(ku_fts, ku_k, 5740)), " f_"), kshana_get_s(ku_fns, ku_k, 5740)), ";"));
             ku_k += 1LL;
         }
         kf_c_e(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("typedef struct ks_", ku_name), " { "), kshana_join(ku_parts, " ")), " } ks_"), ku_name), ";"));
@@ -21543,8 +21509,8 @@ static KS_NOINLINE void kf_c_emitstructs(void) {
             if ((ku_k > 0LL)) {
                 ku_sep = ", ";
             }
-            kf_c_ei(kshana_concat(kshana_concat(kshana_concat("printf(\"", ku_sep), kshana_get_s(ku_fns, ku_k, 5779)), "=\");"), 1LL);
-            kf_c_printval(kshana_get_s(ku_fts, ku_k, 5780), kshana_concat("v.f_", kshana_get_s(ku_fns, ku_k, 5780)), 1LL);
+            kf_c_ei(kshana_concat(kshana_concat(kshana_concat("printf(\"", ku_sep), kshana_get_s(ku_fns, ku_k, 5762)), "=\");"), 1LL);
+            kf_c_printval(kshana_get_s(ku_fts, ku_k, 5763), kshana_concat("v.f_", kshana_get_s(ku_fns, ku_k, 5763)), 1LL);
             ku_k += 1LL;
         }
         kf_c_ei("printf(\"}\");", 1LL);
@@ -21552,8 +21518,8 @@ static KS_NOINLINE void kf_c_emitstructs(void) {
         ku_conds = kshana_arr_s_new();
         ku_k = 0LL;
         while ((ku_k < (ku_fns ? ku_fns->len : 0))) {
-            ku_ft = kshana_get_s(ku_fts, ku_k, 5788);
-            ku_fnm = kshana_get_s(ku_fns, ku_k, 5788);
+            ku_ft = kshana_get_s(ku_fts, ku_k, 5771);
+            ku_fnm = kshana_get_s(ku_fns, ku_k, 5771);
             ku_conds = kshana_push_s(ku_conds, kf_c_eqexpr(ku_ft, kshana_concat("a.f_", ku_fnm), kshana_concat("b.f_", ku_fnm)));
             ku_k += 1LL;
         }
@@ -21678,13 +21644,13 @@ static KS_NOINLINE void kf_c_emitifacedispatch(void) {
     const char * ku_f = "";
     ku_ii = 0LL;
     while ((ku_ii < (ku_iname ? ku_iname->len : 0))) {
-        ku_inamev = kshana_get_s(ku_iname, ku_ii, 5883);
+        ku_inamev = kshana_get_s(ku_iname, ku_ii, 5866);
         ku_impls = kf_c_iface_impls(ku_inamev);
         ku_k = 0LL;
-        while ((ku_k < kshana_get_i(ku_a_imcount, ku_ii, 5886))) {
-            ku_mn = kshana_get_s(ku_a_imname, (kshana_get_i(ku_a_imstart, ku_ii, 5887) + ku_k), 5887);
-            ku_pts = kshana_get_s(ku_a_imptypes, (kshana_get_i(ku_a_imstart, ku_ii, 5888) + ku_k), 5888);
-            ku_retv = kshana_get_s(ku_a_imret, (kshana_get_i(ku_a_imstart, ku_ii, 5889) + ku_k), 5889);
+        while ((ku_k < kshana_get_i(ku_a_imcount, ku_ii, 5869))) {
+            ku_mn = kshana_get_s(ku_a_imname, (kshana_get_i(ku_a_imstart, ku_ii, 5870) + ku_k), 5870);
+            ku_pts = kshana_get_s(ku_a_imptypes, (kshana_get_i(ku_a_imstart, ku_ii, 5871) + ku_k), 5871);
+            ku_retv = kshana_get_s(ku_a_imret, (kshana_get_i(ku_a_imstart, ku_ii, 5872) + ku_k), 5872);
             ku_ptlist = kshana_arr_s_new();
             if ((strcmp(ku_pts, "") != 0)) {
                 ku_ptlist = kshana_split(ku_pts, ",");
@@ -21693,7 +21659,7 @@ static KS_NOINLINE void kf_c_emitifacedispatch(void) {
             ku_argstr = "";
             ku_j = 0LL;
             while ((ku_j < (ku_ptlist ? ku_ptlist->len : 0))) {
-                ku_params = kshana_push_s(ku_params, kshana_concat(kshana_concat(kf_c_ctype(kshana_get_s(ku_ptlist, ku_j, 5895)), " a"), kshana_i2s(ku_j)));
+                ku_params = kshana_push_s(ku_params, kshana_concat(kshana_concat(kf_c_ctype(kshana_get_s(ku_ptlist, ku_j, 5878)), " a"), kshana_i2s(ku_j)));
                 ku_argstr = kshana_str_append(ku_argstr, kshana_concat(", a", kshana_i2s(ku_j)));
                 ku_j += 1LL;
             }
@@ -22021,17 +21987,17 @@ static KS_NOINLINE const char * kf_c_helpername(long long ku_node, const char * 
     long long ku_k = 0;
     const char * ku_hname = "";
     const char * kshana_ret;
-    ku_kind = kshana_get_s(ku_nv, ku_node, 6139);
+    ku_kind = kshana_get_s(ku_nv, ku_node, 6122);
     ku_arrt = kf_typeof(kf_kidat(ku_node, 0LL), ku_scope);
-    ku_fnname = kshana_get_s(ku_nv, kf_kidat(ku_node, (kf_nkids(ku_node) - 1LL)), 6141);
+    ku_fnname = kshana_get_s(ku_nv, kf_kidat(ku_node, (kf_nkids(ku_node) - 1LL)), 6124);
     ku_acct = "";
     if ((strcmp(ku_kind, "red") == 0)) {
         ku_acct = kf_typeof(kf_kidat(ku_node, 1LL), ku_scope);
     }
     ku_k = 0LL;
     while ((ku_k < (ku_cghelpk ? ku_cghelpk->len : 0))) {
-        if (((((strcmp(kshana_get_s(ku_cghelpk, ku_k, 6146), ku_kind) == 0) && (strcmp(kshana_get_s(ku_cghelparr, ku_k, 6146), ku_arrt) == 0)) && (strcmp(kshana_get_s(ku_cghelpfn, ku_k, 6146), ku_fnname) == 0)) && (strcmp(kshana_get_s(ku_cghelpacc, ku_k, 6146), ku_acct) == 0))) {
-            kshana_ret = kshana_get_s(ku_cghelpname, ku_k, 6146);
+        if (((((strcmp(kshana_get_s(ku_cghelpk, ku_k, 6129), ku_kind) == 0) && (strcmp(kshana_get_s(ku_cghelparr, ku_k, 6129), ku_arrt) == 0)) && (strcmp(kshana_get_s(ku_cghelpfn, ku_k, 6129), ku_fnname) == 0)) && (strcmp(kshana_get_s(ku_cghelpacc, ku_k, 6129), ku_acct) == 0))) {
+            kshana_ret = kshana_get_s(ku_cghelpname, ku_k, 6129);
             return kshana_ret;
         }
         ku_k += 1LL;
@@ -22052,12 +22018,12 @@ static KS_NOINLINE const char * kf_c_helpername(long long ku_node, const char * 
 static KS_NOINLINE void kf_c_walkhelp(long long ku_node, const char * ku_scope) {
     long long ku_k = 0;
     long long ku_cs = 0;
-    if ((strcmp(kshana_get_s(ku_nk, ku_node, 6155), "Match") == 0)) {
+    if ((strcmp(kshana_get_s(ku_nk, ku_node, 6138), "Match") == 0)) {
         kf_c_walkhelp(kf_kidat(ku_node, 0LL), ku_scope);
         ku_k = 1LL;
         while ((ku_k < kf_nkids(ku_node))) {
             ku_cs = kf_kidat(ku_node, ku_k);
-            if ((strcmp(kshana_get_s(ku_naux, ku_cs, 6157), "default") != 0)) {
+            if ((strcmp(kshana_get_s(ku_naux, ku_cs, 6140), "default") != 0)) {
                 kf_c_walkhelp(ku_cs, ku_scope);
             }
             ku_k += 1LL;
@@ -22065,14 +22031,14 @@ static KS_NOINLINE void kf_c_walkhelp(long long ku_node, const char * ku_scope) 
         ku_k = 1LL;
         while ((ku_k < kf_nkids(ku_node))) {
             ku_cs = kf_kidat(ku_node, ku_k);
-            if ((strcmp(kshana_get_s(ku_naux, ku_cs, 6158), "default") == 0)) {
+            if ((strcmp(kshana_get_s(ku_naux, ku_cs, 6141), "default") == 0)) {
                 kf_c_walkhelp(ku_cs, ku_scope);
             }
             ku_k += 1LL;
         }
         return;
     }
-    if (((strcmp(kshana_get_s(ku_nk, ku_node, 6161), "Call") == 0) && kshana_has(" map flt red ", kshana_concat(kshana_concat(" ", kshana_get_s(ku_nv, ku_node, 6161)), " ")))) {
+    if (((strcmp(kshana_get_s(ku_nk, ku_node, 6144), "Call") == 0) && kshana_has(" map flt red ", kshana_concat(kshana_concat(" ", kshana_get_s(ku_nv, ku_node, 6144)), " ")))) {
         kf_c_helpername(ku_node, ku_scope);
     }
     ku_k = 0LL;
@@ -22099,18 +22065,18 @@ static KS_NOINLINE void kf_c_emithelpers(void) {
     const char * ku_accc = "";
     ku_k = 0LL;
     while ((ku_k < (ku_cghelpk ? ku_cghelpk->len : 0))) {
-        ku_kind = kshana_get_s(ku_cghelpk, ku_k, 6167);
-        ku_arrt = kshana_get_s(ku_cghelparr, ku_k, 6167);
-        ku_fnname = kshana_get_s(ku_cghelpfn, ku_k, 6167);
-        ku_acct = kshana_get_s(ku_cghelpacc, ku_k, 6167);
-        ku_helper = kshana_get_s(ku_cghelpname, ku_k, 6167);
+        ku_kind = kshana_get_s(ku_cghelpk, ku_k, 6150);
+        ku_arrt = kshana_get_s(ku_cghelparr, ku_k, 6150);
+        ku_fnname = kshana_get_s(ku_cghelpfn, ku_k, 6150);
+        ku_acct = kshana_get_s(ku_cghelpacc, ku_k, 6150);
+        ku_helper = kshana_get_s(ku_cghelpname, ku_k, 6150);
         ku_acode = kf_c_arrcode(ku_arrt);
         ku_arrc = kf_c_ctype(ku_arrt);
         if ((strcmp(ku_kind, "map") == 0)) {
             ku_fi = kf_c_idxof(ku_fnames, ku_fnname);
             ku_rt = "int";
             if ((ku_fi >= 0LL)) {
-                ku_rt = kf_c_normret(kshana_get_s(ku_fret, ku_fi, 6170), kshana_get_i(ku_fnode, ku_fi, 6170));
+                ku_rt = kf_c_normret(kshana_get_s(ku_fret, ku_fi, 6153), kshana_get_i(ku_fnode, ku_fi, 6153));
             }
             ku_rest = kf_c_arrtype(ku_rt);
             ku_resc = kf_c_ctype(ku_rest);
@@ -22143,10 +22109,10 @@ static KS_NOINLINE void kf_c_emithelpers(void) {
 static KS_NOINLINE void kf_c_findglobals(long long ku_node, kshana_arr_s * ku_skip) {
     long long ku_k = 0;
     const char * ku_nm = "";
-    if ((strcmp(kshana_get_s(ku_nk, ku_node, 6196), "GlobalDecl") == 0)) {
+    if ((strcmp(kshana_get_s(ku_nk, ku_node, 6179), "GlobalDecl") == 0)) {
         ku_k = 0LL;
         while ((ku_k < kf_nkids(ku_node))) {
-            ku_nm = kshana_get_s(ku_nv, kf_kidat(ku_node, ku_k), 6197);
+            ku_nm = kshana_get_s(ku_nv, kf_kidat(ku_node, ku_k), 6180);
             if ((!kf_c_hasin(ku_skip, ku_nm))) {
                 ku_skip = kshana_push_s(ku_skip, ku_nm);
             }
@@ -22174,23 +22140,23 @@ static KS_NOINLINE void kf_c_collect(long long ku_stmt, kshana_arr_s * ku_locals
     const char * ku_kind = "";
     long long ku_k = 0;
     long long ku_cs = 0;
-    ku_kind = kshana_get_s(ku_nk, ku_stmt, 6206);
+    ku_kind = kshana_get_s(ku_nk, ku_stmt, 6189);
     if ((strcmp(ku_kind, "Assign") == 0)) {
-        if (((!kf_c_hasin(ku_skip, kshana_get_s(ku_nv, ku_stmt, 6208))) && (!kf_c_hasin(ku_locals, kshana_get_s(ku_nv, ku_stmt, 6208))))) {
-            ku_locals = kshana_push_s(ku_locals, kshana_get_s(ku_nv, ku_stmt, 6208));
+        if (((!kf_c_hasin(ku_skip, kshana_get_s(ku_nv, ku_stmt, 6191))) && (!kf_c_hasin(ku_locals, kshana_get_s(ku_nv, ku_stmt, 6191))))) {
+            ku_locals = kshana_push_s(ku_locals, kshana_get_s(ku_nv, ku_stmt, 6191));
         }
         return;
     }
     if ((strcmp(ku_kind, "ForRange") == 0)) {
-        if (((!kf_c_hasin(ku_skip, kshana_get_s(ku_nv, ku_stmt, 6212))) && (!kf_c_hasin(ku_locals, kshana_get_s(ku_nv, ku_stmt, 6212))))) {
-            ku_locals = kshana_push_s(ku_locals, kshana_get_s(ku_nv, ku_stmt, 6212));
+        if (((!kf_c_hasin(ku_skip, kshana_get_s(ku_nv, ku_stmt, 6195))) && (!kf_c_hasin(ku_locals, kshana_get_s(ku_nv, ku_stmt, 6195))))) {
+            ku_locals = kshana_push_s(ku_locals, kshana_get_s(ku_nv, ku_stmt, 6195));
         }
         kf_c_collectblock(kf_kidat(ku_stmt, (kf_nkids(ku_stmt) - 1LL)), ku_locals, ku_skip);
         return;
     }
     if ((strcmp(ku_kind, "ForEach") == 0)) {
-        if (((!kf_c_hasin(ku_skip, kshana_get_s(ku_nv, ku_stmt, 6216))) && (!kf_c_hasin(ku_locals, kshana_get_s(ku_nv, ku_stmt, 6216))))) {
-            ku_locals = kshana_push_s(ku_locals, kshana_get_s(ku_nv, ku_stmt, 6216));
+        if (((!kf_c_hasin(ku_skip, kshana_get_s(ku_nv, ku_stmt, 6199))) && (!kf_c_hasin(ku_locals, kshana_get_s(ku_nv, ku_stmt, 6199))))) {
+            ku_locals = kshana_push_s(ku_locals, kshana_get_s(ku_nv, ku_stmt, 6199));
         }
         kf_c_collectblock(kf_kidat(ku_stmt, 1LL), ku_locals, ku_skip);
         return;
@@ -22217,7 +22183,7 @@ static KS_NOINLINE void kf_c_collect(long long ku_stmt, kshana_arr_s * ku_locals
         ku_k = 1LL;
         while ((ku_k < kf_nkids(ku_stmt))) {
             ku_cs = kf_kidat(ku_stmt, ku_k);
-            if ((strcmp(kshana_get_s(ku_naux, ku_cs, 6231), "default") != 0)) {
+            if ((strcmp(kshana_get_s(ku_naux, ku_cs, 6214), "default") != 0)) {
                 kf_c_collectblock(kf_kidat(ku_cs, (kf_nkids(ku_cs) - 1LL)), ku_locals, ku_skip);
             }
             ku_k += 1LL;
@@ -22225,7 +22191,7 @@ static KS_NOINLINE void kf_c_collect(long long ku_stmt, kshana_arr_s * ku_locals
         ku_k = 1LL;
         while ((ku_k < kf_nkids(ku_stmt))) {
             ku_cs = kf_kidat(ku_stmt, ku_k);
-            if ((strcmp(kshana_get_s(ku_naux, ku_cs, 6232), "default") == 0)) {
+            if ((strcmp(kshana_get_s(ku_naux, ku_cs, 6215), "default") == 0)) {
                 kf_c_collectblock(kf_kidat(ku_cs, (kf_nkids(ku_cs) - 1LL)), ku_locals, ku_skip);
             }
             ku_k += 1LL;
@@ -22244,7 +22210,7 @@ static KS_NOINLINE const char * kf_c_paramsig(long long ku_fnnode, const char * 
     long long ku_k = 0;
     const char * ku_pt = "";
     const char * kshana_ret;
-    ku_pc = strtoll(kshana_get_s(ku_naux2, ku_fnnode, 6238), NULL, 10);
+    ku_pc = strtoll(kshana_get_s(ku_naux2, ku_fnnode, 6221), NULL, 10);
     if ((ku_pc == 0LL)) {
         kshana_ret = "void";
         return kshana_ret;
@@ -22253,7 +22219,7 @@ static KS_NOINLINE const char * kf_c_paramsig(long long ku_fnnode, const char * 
     ku_k = 0LL;
     while ((ku_k < ku_pc)) {
         ku_pt = kf_c_normt(kf_fparamtype(ku_fname, ku_k));
-        ku_parts = kshana_push_s(ku_parts, kshana_concat(kshana_concat(kf_c_ctype(ku_pt), " ku_"), kshana_get_s(ku_nv, kf_kidat(ku_fnnode, ku_k), 6244)));
+        ku_parts = kshana_push_s(ku_parts, kshana_concat(kshana_concat(kf_c_ctype(ku_pt), " ku_"), kshana_get_s(ku_nv, kf_kidat(ku_fnnode, ku_k), 6227)));
         ku_k += 1LL;
     }
     kshana_ret = kshana_join(ku_parts, ", ");
@@ -22263,11 +22229,11 @@ static KS_NOINLINE const char * kf_c_paramsig(long long ku_fnnode, const char * 
 static KS_NOINLINE int kf_c_usestry(long long ku_node) {
     long long ku_k = 0;
     int kshana_ret;
-    if ((strcmp(kshana_get_s(ku_nk, ku_node, 6250), "Try") == 0)) {
+    if ((strcmp(kshana_get_s(ku_nk, ku_node, 6233), "Try") == 0)) {
         kshana_ret = 1;
         return kshana_ret;
     }
-    if (((strcmp(kshana_get_s(ku_nk, ku_node, 6251), "Call") == 0) && (strcmp(kshana_get_s(ku_nv, ku_node, 6251), "thr") == 0))) {
+    if (((strcmp(kshana_get_s(ku_nk, ku_node, 6234), "Call") == 0) && (strcmp(kshana_get_s(ku_nv, ku_node, 6234), "thr") == 0))) {
         kshana_ret = 1;
         return kshana_ret;
     }
@@ -22286,7 +22252,7 @@ static KS_NOINLINE int kf_c_usestry(long long ku_node) {
 static KS_NOINLINE int kf_c_histry(long long ku_node) {
     long long ku_k = 0;
     int kshana_ret;
-    if ((strcmp(kshana_get_s(ku_nk, ku_node, 6257), "Try") == 0)) {
+    if ((strcmp(kshana_get_s(ku_nk, ku_node, 6240), "Try") == 0)) {
         kshana_ret = 1;
         return kshana_ret;
     }
@@ -22309,7 +22275,7 @@ static KS_NOINLINE void kf_c_dbgframe(const char * ku_fname, kshana_arr_s * ku_n
         ku_dparts = kshana_arr_s_new();
         ku_k = 0LL;
         while ((ku_k < (ku_names ? ku_names->len : 0))) {
-            ku_dparts = kshana_push_s(ku_dparts, kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("{\"", kshana_get_s(ku_names, ku_k, 6267)), "\", \""), kf_c_typecode(kf_c_normt(kshana_get_s(ku_types, ku_k, 6267)))), "\", &ku_"), kshana_get_s(ku_names, ku_k, 6267)), "}"));
+            ku_dparts = kshana_push_s(ku_dparts, kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("{\"", kshana_get_s(ku_names, ku_k, 6250)), "\", \""), kf_c_typecode(kf_c_normt(kshana_get_s(ku_types, ku_k, 6250)))), "\", &ku_"), kshana_get_s(ku_names, ku_k, 6250)), "}"));
             ku_k += 1LL;
         }
         kf_c_ei(kshana_concat(kshana_concat("kshana_dbg_var kshana_dbg_vars[] = {", kshana_join(ku_dparts, ", ")), "};"), 1LL);
@@ -22337,20 +22303,20 @@ static KS_NOINLINE void kf_c_genfunc(long long ku_fnnode) {
     long long ku_lastk = 0;
     long long ku_pidx = 0;
     kshana_arr_s * ku_pargs = NULL;
-    ku_fname = kshana_get_s(ku_nv, ku_fnnode, 6277);
+    ku_fname = kshana_get_s(ku_nv, ku_fnnode, 6260);
     ku_fi = kf_c_idxof(ku_fnames, ku_fname);
     ku_rt = "void";
     if ((ku_fi >= 0LL)) {
-        ku_rt = kf_c_normret(kshana_get_s(ku_fret, ku_fi, 6278), ku_fnnode);
+        ku_rt = kf_c_normret(kshana_get_s(ku_fret, ku_fi, 6261), ku_fnnode);
     }
     ku_cgret = ku_rt;
-    ku_pc = strtoll(kshana_get_s(ku_naux2, ku_fnnode, 6280), NULL, 10);
+    ku_pc = strtoll(kshana_get_s(ku_naux2, ku_fnnode, 6263), NULL, 10);
     ku_cgscope = ku_fname;
     ku_cglocals = kshana_arr_s_new();
     ku_params = kshana_arr_s_new();
     ku_k = 0LL;
     while ((ku_k < ku_pc)) {
-        ku_pn = kshana_get_s(ku_nv, kf_kidat(ku_fnnode, ku_k), 6284);
+        ku_pn = kshana_get_s(ku_nv, kf_kidat(ku_fnnode, ku_k), 6267);
         ku_params = kshana_push_s(ku_params, ku_pn);
         ku_cglocals = kshana_push_s(ku_cglocals, ku_pn);
         ku_k += 1LL;
@@ -22383,7 +22349,7 @@ static KS_NOINLINE void kf_c_genfunc(long long ku_fnnode) {
     kf_c_e(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("static KS_NOINLINE ", kf_c_ctype(ku_rt)), " kf_"), kshana_rep(ku_fname, ".", "_")), ku_implsfx), "("), kf_c_paramsig(ku_fnnode, ku_fname)), ") {"));
     ku_k = 0LL;
     while ((ku_k < (ku_cglocals ? ku_cglocals->len : 0))) {
-        ku_nm = kshana_get_s(ku_cglocals, ku_k, 6295);
+        ku_nm = kshana_get_s(ku_cglocals, ku_k, 6278);
         if ((!kf_c_hasin(ku_params, ku_nm))) {
             ku_t = kf_c_normt(kf_vartype(ku_fname, ku_nm));
             kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kf_c_ctype(ku_t), " ku_"), ku_nm), " = "), kf_c_cdef(ku_t)), ";"), 1LL);
@@ -22397,7 +22363,7 @@ static KS_NOINLINE void kf_c_genfunc(long long ku_fnnode) {
         kf_c_ei("int kshana_try_save = kshana_try_depth;", 1LL);
     }
     if (ku_cgtrack) {
-        kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat("if (kshana_rt_stack_depth < 256) { kshana_rt_stack_fn[kshana_rt_stack_depth] = \"", ku_fname), "\"; kshana_rt_stack_line[kshana_rt_stack_depth] = "), kshana_i2s(kshana_get_i(ku_nl, ku_fnnode, 6305))), "; kshana_rt_stack_depth++; }"), 1LL);
+        kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat("if (kshana_rt_stack_depth < 256) { kshana_rt_stack_fn[kshana_rt_stack_depth] = \"", ku_fname), "\"; kshana_rt_stack_line[kshana_rt_stack_depth] = "), kshana_i2s(kshana_get_i(ku_nl, ku_fnnode, 6288))), "; kshana_rt_stack_depth++; }"), 1LL);
         ku_dtypes = kshana_arr_s_new();
         kshana_arr_s *kshana_fs140 = ku_cglocals;
         long long kshana_fn140 = kshana_fs140 ? kshana_fs140->len : 0;
@@ -22405,8 +22371,8 @@ static KS_NOINLINE void kf_c_genfunc(long long ku_fnnode) {
             ku_cgl = kshana_fs140->data[kshana_fe140];
             ku_dtypes = kshana_push_s(ku_dtypes, kf_vartype(ku_fname, ku_cgl));
         }
-        kf_c_dbgframe(ku_fname, ku_cglocals, ku_dtypes, kshana_get_i(ku_nl, ku_fnnode, 6308));
-        kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat("if (kshana_rt_debug > 0) kshana_trace_enter(\"", ku_fname), "\", "), kshana_i2s(kshana_get_i(ku_nl, ku_fnnode, 6309))), ");"), 1LL);
+        kf_c_dbgframe(ku_fname, ku_cglocals, ku_dtypes, kshana_get_i(ku_nl, ku_fnnode, 6291));
+        kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat("if (kshana_rt_debug > 0) kshana_trace_enter(\"", ku_fname), "\", "), kshana_i2s(kshana_get_i(ku_nl, ku_fnnode, 6292))), ");"), 1LL);
     }
     ku_k = ku_pc;
     while ((ku_k < kf_nkids(ku_fnnode))) {
@@ -22419,7 +22385,7 @@ static KS_NOINLINE void kf_c_genfunc(long long ku_fnnode) {
     }
     if ((strcmp(ku_rt, "void") != 0)) {
         ku_lastk = kf_kidat(ku_fnnode, (kf_nkids(ku_fnnode) - 1LL));
-        if ((strcmp(kshana_get_s(ku_nk, ku_lastk, 6315), "Return") != 0)) {
+        if ((strcmp(kshana_get_s(ku_nk, ku_lastk, 6298), "Return") != 0)) {
             kf_c_ei(kshana_concat(kshana_concat("return ", kf_c_defaultexpr(ku_rt)), ";"), 1LL);
         }
     }
@@ -22450,9 +22416,9 @@ static KS_NOINLINE void kf_c_genfunc(long long ku_fnnode) {
 
 static KS_NOINLINE void kf_c_covwalk(long long ku_node) {
     long long ku_k = 0;
-    if (kshana_has(" Assign Print If While ForRange ForEach Return Break Continue Exit ExprStmt PushStmt IndexAssign FieldAssign Try Match ", kshana_concat(kshana_concat(" ", kshana_get_s(ku_nk, ku_node, 6338)), " "))) {
-        if ((({ long long kshana_ir142 = -1; kshana_arr_i * kshana_ia142 = ku_cgcovlines; if (kshana_ia142) for (long long kshana_ik142 = 0; kshana_ik142 < kshana_ia142->len; kshana_ik142++) if (kshana_ia142->data[kshana_ik142] == kshana_get_i(ku_nl, ku_node, 6339)) { kshana_ir142 = kshana_ik142; break; } kshana_ir142; }) < 0LL)) {
-            ku_cgcovlines = kshana_push_i(ku_cgcovlines, kshana_get_i(ku_nl, ku_node, 6339));
+    if (kshana_has(" Assign Print If While ForRange ForEach Return Break Continue Exit ExprStmt PushStmt IndexAssign FieldAssign Try Match ", kshana_concat(kshana_concat(" ", kshana_get_s(ku_nk, ku_node, 6321)), " "))) {
+        if ((({ long long kshana_ir142 = -1; kshana_arr_i * kshana_ia142 = ku_cgcovlines; if (kshana_ia142) for (long long kshana_ik142 = 0; kshana_ik142 < kshana_ia142->len; kshana_ik142++) if (kshana_ia142->data[kshana_ik142] == kshana_get_i(ku_nl, ku_node, 6322)) { kshana_ir142 = kshana_ik142; break; } kshana_ir142; }) < 0LL)) {
+            ku_cgcovlines = kshana_push_i(ku_cgcovlines, kshana_get_i(ku_nl, ku_node, 6322));
         }
     }
     ku_k = 0LL;
@@ -22473,7 +22439,7 @@ static KS_NOINLINE void kf_c_genmain(long long ku_root) {
     ku_k = 0LL;
     while ((ku_k < kf_nkids(ku_root))) {
         ku_stmt = kf_kidat(ku_root, ku_k);
-        if (((strcmp(kshana_get_s(ku_nk, ku_stmt, 6350), "FuncDef") != 0) && kf_c_histry(ku_stmt))) {
+        if (((strcmp(kshana_get_s(ku_nk, ku_stmt, 6333), "FuncDef") != 0) && kf_c_histry(ku_stmt))) {
             ku_cgfntry = 1;
         }
         ku_k += 1LL;
@@ -22506,7 +22472,7 @@ static KS_NOINLINE void kf_c_genmain(long long ku_root) {
     if (ku_cgprof) {
         ku_k = 0LL;
         while ((ku_k < (ku_fnames ? ku_fnames->len : 0))) {
-            kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_prof_name(", kshana_i2s(ku_k)), ", \""), kshana_get_s(ku_fnames, ku_k, 6369)), "\");"), 1LL);
+            kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_prof_name(", kshana_i2s(ku_k)), ", \""), kshana_get_s(ku_fnames, ku_k, 6352)), "\");"), 1LL);
             ku_k += 1LL;
         }
         kf_c_ei(kshana_concat(kshana_concat("kshana_prof_name(", kshana_i2s((ku_fnames ? ku_fnames->len : 0))), ", \"main\");"), 1LL);
@@ -22524,7 +22490,7 @@ static KS_NOINLINE void kf_c_genmain(long long ku_root) {
     ku_k = 0LL;
     while ((ku_k < kf_nkids(ku_root))) {
         ku_stmt = kf_kidat(ku_root, ku_k);
-        if ((strcmp(kshana_get_s(ku_nk, ku_stmt, 6383), "FuncDef") != 0)) {
+        if ((strcmp(kshana_get_s(ku_nk, ku_stmt, 6366), "FuncDef") != 0)) {
             kf_c_stmt(ku_stmt, 1LL);
         }
         ku_k += 1LL;
@@ -22550,15 +22516,15 @@ static KS_NOINLINE const char * kf_c_exprt(long long ku_node, const char * ku_ex
     kshana_arr_s * ku_impls = NULL;
     long long ku_tag = 0;
     const char * kshana_ret;
-    if (((strcmp(kshana_get_s(ku_nk, ku_node, 6396), "ArrayLit") == 0) && kf_c_isarr(ku_expected))) {
+    if (((strcmp(kshana_get_s(ku_nk, ku_node, 6379), "ArrayLit") == 0) && kf_c_isarr(ku_expected))) {
         kshana_ret = kf_c_arraylit(ku_node, ku_expected);
         return kshana_ret;
     }
-    if (((strcmp(kshana_get_s(ku_nk, ku_node, 6397), "MapLit") == 0) && kf_c_ismap(ku_expected))) {
+    if (((strcmp(kshana_get_s(ku_nk, ku_node, 6380), "MapLit") == 0) && kf_c_ismap(ku_expected))) {
         kshana_ret = kf_c_maplit(ku_node, ku_expected);
         return kshana_ret;
     }
-    if ((((strcmp(kshana_get_s(ku_nk, ku_node, 6398), "Call") == 0) && kshana_has(" ok bad ", kshana_concat(kshana_concat(" ", kshana_get_s(ku_nv, ku_node, 6398)), " "))) && kf_c_isresult(ku_expected))) {
+    if ((((strcmp(kshana_get_s(ku_nk, ku_node, 6381), "Call") == 0) && kshana_has(" ok bad ", kshana_concat(kshana_concat(" ", kshana_get_s(ku_nv, ku_node, 6381)), " "))) && kf_c_isresult(ku_expected))) {
         kshana_ret = kf_c_resultctor(ku_node, ku_expected);
         return kshana_ret;
     }
@@ -22612,7 +22578,7 @@ static KS_NOINLINE const char * kf_c_resultctor(long long ku_node, const char * 
     ku_cgtemp += 1LL;
     ku_tmp = kshana_concat("kshana_rv", kshana_i2s(ku_cgtemp));
     ku_alloc = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("ks_res_", ku_code), " *"), ku_tmp), " = (ks_res_"), ku_code), " *)kshana_alloc(sizeof(ks_res_"), ku_code), "))");
-    if ((strcmp(kshana_get_s(ku_nv, ku_node, 6425), "ok") == 0)) {
+    if ((strcmp(kshana_get_s(ku_nv, ku_node, 6408), "ok") == 0)) {
         ku_val = kf_c_cast(ku_elem, kf_c_exprt(kf_kidat(ku_node, 0LL), ku_elem));
         kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("({ ", ku_alloc), "; "), ku_tmp), "->ok = 1; "), ku_tmp), "->val = "), ku_val), "; "), ku_tmp), "->err = \"\"; "), ku_tmp), "; })");
         return kshana_ret;
@@ -22657,12 +22623,12 @@ static KS_NOINLINE const char * kf_c_resultmethod(long long ku_node, const char 
         return kshana_ret;
     }
     if ((strcmp(ku_mn, "must") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("({ ", ku_basev), "; if (!"), ku_tmp), " || !"), ku_tmp), "->ok) kshana_rt_error(\"R108\", "), ku_tmp), " ? "), ku_tmp), "->err : \"nil result\", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 6448))), "); "), ku_tmp), "->val; })");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("({ ", ku_basev), "; if (!"), ku_tmp), " || !"), ku_tmp), "->ok) kshana_rt_error(\"R108\", "), ku_tmp), " ? "), ku_tmp), "->err : \"nil result\", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 6431))), "); "), ku_tmp), "->val; })");
         return kshana_ret;
     }
-    ku_fname = kshana_get_s(ku_nv, kf_kidat(ku_node, 1LL), 6450);
+    ku_fname = kshana_get_s(ku_nv, kf_kidat(ku_node, 1LL), 6433);
     ku_fi = kf_c_idxof(ku_fnames, ku_fname);
-    ku_frt = kf_c_normret(kshana_get_s(ku_fret, ku_fi, 6452), kshana_get_i(ku_fnode, ku_fi, 6452));
+    ku_frt = kf_c_normret(kshana_get_s(ku_fret, ku_fi, 6435), kshana_get_i(ku_fnode, ku_fi, 6435));
     if ((strcmp(ku_mn, "then") == 0)) {
         kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("({ ", ku_basev), "; "), ku_tmp), " && "), ku_tmp), "->ok ? kf_"), ku_fname), "("), ku_tmp), "->val) : "), kf_c_resultctorbad(ku_frt, ku_tmp)), "; })");
         return kshana_ret;
@@ -22721,11 +22687,11 @@ static KS_NOINLINE const char * kf_c_maplit(long long ku_node, const char * ku_t
 
 static KS_NOINLINE int kf_c_addressable(long long ku_node) {
     int kshana_ret;
-    if ((strcmp(kshana_get_s(ku_nk, ku_node, 6483), "Name") == 0)) {
+    if ((strcmp(kshana_get_s(ku_nk, ku_node, 6466), "Name") == 0)) {
         kshana_ret = 1;
         return kshana_ret;
     }
-    if ((strcmp(kshana_get_s(ku_nk, ku_node, 6484), "Field") == 0)) {
+    if ((strcmp(kshana_get_s(ku_nk, ku_node, 6467), "Field") == 0)) {
         kshana_ret = kf_c_addressable(kf_kidat(ku_node, 0LL));
         return kshana_ret;
     }
@@ -22760,7 +22726,7 @@ static KS_NOINLINE const char * kf_c_rhs(const char * ku_op, const char * ku_ft,
         kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_mcat_", kf_c_arrcode(ku_ft)), "("), ku_lhs), ", "), ku_val), ")");
         return kshana_ret;
     }
-    kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(ku_lhs, " "), kshana_str_at(ku_op, 0LL, 6496)), " ("), ku_val), ")");
+    kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(ku_lhs, " "), kshana_str_at(ku_op, 0LL, 6479)), " ("), ku_val), ")");
     return kshana_ret;
 }
 
@@ -22769,7 +22735,7 @@ static KS_NOINLINE void kf_c_lvalue(long long ku_node, const char * ku_op, const
     const char * ku_lhs = "";
     const char * ku_bt = "";
     const char * ku_tmp = "";
-    if ((strcmp(kshana_get_s(ku_nk, ku_node, 6500), "Field") == 0)) {
+    if ((strcmp(kshana_get_s(ku_nk, ku_node, 6483), "Field") == 0)) {
         ku_ft = kf_typeof(ku_node, ku_cgscope);
         if (kf_c_addressable(kf_kidat(ku_node, 0LL))) {
             ku_lhs = kf_c_expr(ku_node);
@@ -22781,7 +22747,7 @@ static KS_NOINLINE void kf_c_lvalue(long long ku_node, const char * ku_op, const
         ku_tmp = kshana_concat("kshana_lv", kshana_i2s(ku_cgtemp));
         kf_c_ei("{", ku_ind);
         kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kf_c_ctype(ku_bt), " "), ku_tmp), " = "), kf_c_expr(kf_kidat(ku_node, 0LL))), ";"), (ku_ind + 1LL));
-        ku_lhs = kshana_concat(kshana_concat(ku_tmp, ".f_"), kshana_get_s(ku_nv, ku_node, 6510));
+        ku_lhs = kshana_concat(kshana_concat(ku_tmp, ".f_"), kshana_get_s(ku_nv, ku_node, 6493));
         kf_c_ei(kshana_concat(kshana_concat(kshana_concat(ku_lhs, " = "), kf_c_rhs(ku_op, ku_ft, ku_lhs, ku_val, ku_line)), ";"), (ku_ind + 1LL));
         kf_c_lvalue(kf_kidat(ku_node, 0LL), "=", ku_tmp, ku_line, (ku_ind + 1LL));
         kf_c_ei("}", ku_ind);
@@ -22828,8 +22794,8 @@ static KS_NOINLINE void kf_c_lvalueindex(long long ku_basen, long long ku_index,
     ku_elem = kf_c_elem(ku_bt);
     ku_code = kf_c_arrcode(ku_bt);
     ku_idxs = kf_c_expr(ku_index);
-    if (((!kf_c_ismap(ku_bt)) && (strcmp(kshana_get_s(ku_nk, ku_basen, 6537), "Name") == 0))) {
-        ku_var = kshana_concat("ku_", kshana_get_s(ku_nv, ku_basen, 6538));
+    if (((!kf_c_ismap(ku_bt)) && (strcmp(kshana_get_s(ku_nk, ku_basen, 6520), "Name") == 0))) {
+        ku_var = kshana_concat("ku_", kshana_get_s(ku_nv, ku_basen, 6521));
         if ((strcmp(ku_op, "=") == 0)) {
             kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_set_", ku_code), "("), ku_var), ", "), ku_idxs), ", "), ku_val), ", "), kshana_i2s(ku_line)), ");"), ku_ind);
         } else {
@@ -22935,15 +22901,15 @@ static KS_NOINLINE void kf_c_stmt(long long ku_node, long long ku_ind) {
     kshana_arr_s * ku_found = NULL;
     const char * ku_nm = "";
     const char * ku_ecode = "";
-    ku_kind = kshana_get_s(ku_nk, ku_node, 6575);
+    ku_kind = kshana_get_s(ku_nk, ku_node, 6558);
     if (((((strcmp(ku_kind, "StructDef") == 0) || (strcmp(ku_kind, "Import") == 0)) || (strcmp(ku_kind, "GlobalDecl") == 0)) || (strcmp(ku_kind, "FuncDef") == 0))) {
         return;
     }
     if (ku_cgdebug) {
-        kf_c_ei(kshana_concat(kshana_concat("kshana_trace_line(", kshana_i2s(kshana_get_i(ku_nl, ku_node, 6577))), ");"), ku_ind);
+        kf_c_ei(kshana_concat(kshana_concat("kshana_trace_line(", kshana_i2s(kshana_get_i(ku_nl, ku_node, 6560))), ");"), ku_ind);
     }
     if (ku_cgcov) {
-        kf_c_ei(kshana_concat(kshana_concat("kshana_cov_hit(", kshana_i2s(kshana_get_i(ku_nl, ku_node, 6578))), ");"), ku_ind);
+        kf_c_ei(kshana_concat(kshana_concat("kshana_cov_hit(", kshana_i2s(kshana_get_i(ku_nl, ku_node, 6561))), ");"), ku_ind);
     }
     if ((strcmp(ku_kind, "Try") == 0)) {
         kf_c_ei("if (setjmp(kshana_try_stack[kshana_try_depth]) == 0) {", ku_ind);
@@ -22971,7 +22937,7 @@ static KS_NOINLINE void kf_c_stmt(long long ku_node, long long ku_ind) {
         ku_k = 1LL;
         while ((ku_k < kf_nkids(ku_node))) {
             ku_cs = kf_kidat(ku_node, ku_k);
-            if ((strcmp(kshana_get_s(ku_naux, ku_cs, 6603), "default") != 0)) {
+            if ((strcmp(kshana_get_s(ku_naux, ku_cs, 6586), "default") != 0)) {
                 ku_conds = kshana_arr_s_new();
                 ku_j = 0LL;
                 while ((ku_j < (kf_nkids(ku_cs) - 1LL))) {
@@ -22997,7 +22963,7 @@ static KS_NOINLINE void kf_c_stmt(long long ku_node, long long ku_ind) {
         ku_k = 1LL;
         while ((ku_k < kf_nkids(ku_node))) {
             ku_cs = kf_kidat(ku_node, ku_k);
-            if (((strcmp(kshana_get_s(ku_naux, ku_cs, 6622), "default") == 0) && (kf_nkids(kf_kidat(ku_cs, (kf_nkids(ku_cs) - 1LL))) > 0LL))) {
+            if (((strcmp(kshana_get_s(ku_naux, ku_cs, 6605), "default") == 0) && (kf_nkids(kf_kidat(ku_cs, (kf_nkids(ku_cs) - 1LL))) > 0LL))) {
                 if (ku_first) {
                     kf_c_body(kf_kidat(ku_cs, (kf_nkids(ku_cs) - 1LL)), (ku_ind + 1LL));
                 } else {
@@ -23016,14 +22982,14 @@ static KS_NOINLINE void kf_c_stmt(long long ku_node, long long ku_ind) {
         ku_ft = kf_typeof(ku_target, ku_cgscope);
         ku_val = kf_c_exprt(kf_kidat(ku_node, 1LL), ku_ft);
         ku_isemb = 0;
-        if ((((strcmp(kshana_get_s(ku_nk, ku_target, 6639), "Field") == 0) && (strcmp(kshana_get_s(ku_naux, ku_node, 6639), "=") == 0)) && kf_c_isstruct(ku_ft))) {
+        if ((((strcmp(kshana_get_s(ku_nk, ku_target, 6622), "Field") == 0) && (strcmp(kshana_get_s(ku_naux, ku_node, 6622), "=") == 0)) && kf_c_isstruct(ku_ft))) {
             ku_baset = kf_typeof(kf_kidat(ku_target, 0LL), ku_cgscope);
             if (kf_c_isstruct(ku_baset)) {
                 kshana_arr_s *kshana_fs146 = kf_a_embeds_of(ku_baset);
                 long long kshana_fn146 = kshana_fs146 ? kshana_fs146->len : 0;
                 for (long long kshana_fe146 = 0; kshana_fe146 < kshana_fn146; kshana_fe146++) {
                     ku_embv = kshana_fs146->data[kshana_fe146];
-                    if ((strcmp(ku_embv, kshana_get_s(ku_nv, ku_target, 6642)) == 0)) {
+                    if ((strcmp(ku_embv, kshana_get_s(ku_nv, ku_target, 6625)) == 0)) {
                         ku_isemb = 1;
                     }
                 }
@@ -23038,18 +23004,18 @@ static KS_NOINLINE void kf_c_stmt(long long ku_node, long long ku_ind) {
             long long kshana_fn147 = kshana_fs147 ? kshana_fs147->len : 0;
             for (long long kshana_fe147 = 0; kshana_fe147 < kshana_fn147; kshana_fe147++) {
                 ku_f = kshana_fs147->data[kshana_fe147];
-                kf_c_lvaluefield(kf_kidat(ku_target, 0LL), ku_f, kshana_concat(kshana_concat(ku_tmp, ".f_"), ku_f), kshana_get_i(ku_nl, ku_node, 6651), (ku_ind + 1LL));
+                kf_c_lvaluefield(kf_kidat(ku_target, 0LL), ku_f, kshana_concat(kshana_concat(ku_tmp, ".f_"), ku_f), kshana_get_i(ku_nl, ku_node, 6634), (ku_ind + 1LL));
             }
             kf_c_ei("}", ku_ind);
             return;
         }
-        kf_c_lvalue(ku_target, kshana_get_s(ku_naux, ku_node, 6656), ku_val, kshana_get_i(ku_nl, ku_node, 6656), ku_ind);
+        kf_c_lvalue(ku_target, kshana_get_s(ku_naux, ku_node, 6639), ku_val, kshana_get_i(ku_nl, ku_node, 6639), ku_ind);
         return;
     }
     if ((strcmp(ku_kind, "Assign") == 0)) {
-        ku_vname = kshana_get_s(ku_nv, ku_node, 6660);
-        ku_op = kshana_get_s(ku_naux, ku_node, 6660);
-        ku_tt = kshana_get_s(ku_naux2, ku_node, 6661);
+        ku_vname = kshana_get_s(ku_nv, ku_node, 6643);
+        ku_op = kshana_get_s(ku_naux, ku_node, 6643);
+        ku_tt = kshana_get_s(ku_naux2, ku_node, 6644);
         if ((strcmp(ku_tt, "") == 0)) {
             ku_tt = kf_vartype(ku_cgscope, ku_vname);
         }
@@ -23065,7 +23031,7 @@ static KS_NOINLINE void kf_c_stmt(long long ku_node, long long ku_ind) {
                 if ((strcmp(ku_op, "%=") == 0)) {
                     ku_dfn = "kshana_imod";
                 }
-                kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("ku_", ku_vname), " = "), ku_dfn), "(ku_"), ku_vname), ", "), ku_val), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 6668))), ");"), ku_ind);
+                kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("ku_", ku_vname), " = "), ku_dfn), "(ku_"), ku_vname), ", "), ku_val), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 6651))), ");"), ku_ind);
             } else {
                 if (((strcmp(ku_op, "+=") == 0) && (strcmp(ku_tt, "string") == 0))) {
                     ku_afn = "kshana_concat";
@@ -23082,7 +23048,7 @@ static KS_NOINLINE void kf_c_stmt(long long ku_node, long long ku_ind) {
                         if ((strcmp(ku_op, "*=") == 0)) {
                             ku_ofn = "kshana_mul_chk";
                         }
-                        kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("ku_", ku_vname), " = "), ku_ofn), "(ku_"), ku_vname), ", "), ku_val), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 6676))), ");"), ku_ind);
+                        kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("ku_", ku_vname), " = "), ku_ofn), "(ku_"), ku_vname), ", "), ku_val), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 6659))), ");"), ku_ind);
                     } else {
                         if (((strcmp(ku_op, "+=") == 0) && kf_c_isarr(ku_tt))) {
                             kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("ku_", ku_vname), " = kshana_cat_"), kf_c_arrcode(ku_tt)), "(ku_"), ku_vname), ", "), ku_val), ");"), ku_ind);
@@ -23130,7 +23096,7 @@ static KS_NOINLINE void kf_c_stmt(long long ku_node, long long ku_ind) {
         kf_c_ei(kshana_concat(kshana_concat("while (", kf_c_expr(kf_kidat(ku_node, 0LL))), ") {"), ku_ind);
         ku_cgloop = kshana_push_i(ku_cgloop, ku_cgtry);
         kf_c_body(kf_kidat(ku_node, 1LL), (ku_ind + 1LL));
-        kshana_pop_i(ku_cgloop, 6709);
+        kshana_pop_i(ku_cgloop, 6692);
         kf_c_ei("}", ku_ind);
         return;
     }
@@ -23138,17 +23104,17 @@ static KS_NOINLINE void kf_c_stmt(long long ku_node, long long ku_ind) {
         ku_cgtemp += 1LL;
         ku_ename = kshana_concat("kshana_re", kshana_i2s(ku_cgtemp));
         ku_sname2 = kshana_concat("kshana_rs", kshana_i2s(ku_cgtemp));
-        ku_varname = kshana_concat("ku_", kshana_get_s(ku_nv, ku_node, 6715));
+        ku_varname = kshana_concat("ku_", kshana_get_s(ku_nv, ku_node, 6698));
         ku_lon = kf_kidat(ku_node, 0LL);
         ku_hin = kf_kidat(ku_node, 1LL);
         kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat("long long ", ku_ename), " = "), kf_c_expr(ku_hin)), ";"), ku_ind);
-        if ((strcmp(kshana_get_s(ku_naux2, ku_node, 6718), "1") == 0)) {
+        if ((strcmp(kshana_get_s(ku_naux2, ku_node, 6701), "1") == 0)) {
             kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat("long long ", ku_sname2), " = "), kf_c_expr(kf_kidat(ku_node, 2LL))), ";"), ku_ind);
             ku_header = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("for (", ku_varname), " = "), kf_c_expr(ku_lon)), "; "), ku_sname2), " >= 0 ? "), ku_varname), " <= "), ku_ename), " : "), ku_varname), " >= "), ku_ename), "; "), ku_varname), " += "), ku_sname2), ")");
         } else {
             ku_desc = 0;
-            if (((((strcmp(kshana_get_s(ku_nk, ku_lon, 6723), "Literal") == 0) && (strcmp(kshana_get_s(ku_nk, ku_hin, 6723), "Literal") == 0)) && kshana_has(" int float ", kshana_concat(kshana_concat(" ", kshana_get_s(ku_naux, ku_lon, 6723)), " "))) && kshana_has(" int float ", kshana_concat(kshana_concat(" ", kshana_get_s(ku_naux, ku_hin, 6723)), " ")))) {
-                if ((strtod(kshana_get_s(ku_nv, ku_lon, 6724), NULL) > strtod(kshana_get_s(ku_nv, ku_hin, 6724), NULL))) {
+            if (((((strcmp(kshana_get_s(ku_nk, ku_lon, 6706), "Literal") == 0) && (strcmp(kshana_get_s(ku_nk, ku_hin, 6706), "Literal") == 0)) && kshana_has(" int float ", kshana_concat(kshana_concat(" ", kshana_get_s(ku_naux, ku_lon, 6706)), " "))) && kshana_has(" int float ", kshana_concat(kshana_concat(" ", kshana_get_s(ku_naux, ku_hin, 6706)), " ")))) {
+                if ((strtod(kshana_get_s(ku_nv, ku_lon, 6707), NULL) > strtod(kshana_get_s(ku_nv, ku_hin, 6707), NULL))) {
                     ku_desc = 1;
                 }
             }
@@ -23161,7 +23127,7 @@ static KS_NOINLINE void kf_c_stmt(long long ku_node, long long ku_ind) {
         kf_c_ei(kshana_concat(ku_header, " {"), ku_ind);
         ku_cgloop = kshana_push_i(ku_cgloop, ku_cgtry);
         kf_c_body(kf_kidat(ku_node, (kf_nkids(ku_node) - 1LL)), (ku_ind + 1LL));
-        kshana_pop_i(ku_cgloop, 6732);
+        kshana_pop_i(ku_cgloop, 6715);
         kf_c_ei("}", ku_ind);
         return;
     }
@@ -23177,7 +23143,7 @@ static KS_NOINLINE void kf_c_stmt(long long ku_node, long long ku_ind) {
             kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat("const char *", ku_srcname), " = "), ku_code), ";"), ku_ind);
             kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat("long long ", ku_nname), " = (long long)strlen("), ku_srcname), ");"), ku_ind);
             kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("for (long long ", ku_kname), " = 0; "), ku_kname), " < "), ku_nname), "; "), ku_kname), "++) {"), ku_ind);
-            kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("ku_", kshana_get_s(ku_nv, ku_node, 6744)), " = kshana_str_at("), ku_srcname), ", "), ku_kname), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 6744))), ");"), (ku_ind + 1LL));
+            kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("ku_", kshana_get_s(ku_nv, ku_node, 6727)), " = kshana_str_at("), ku_srcname), ", "), ku_kname), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 6727))), ");"), (ku_ind + 1LL));
         } else {
             if (kf_c_ismap(ku_it)) {
                 ku_keys = kshana_concat("kshana_fk", kshana_i2s(ku_cgtemp));
@@ -23189,18 +23155,18 @@ static KS_NOINLINE void kf_c_stmt(long long ku_node, long long ku_ind) {
                 kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(ku_karr, " *"), ku_keys), " = kshana_mkeys_"), kf_c_arrcode(ku_it)), "("), ku_srcname), ");"), ku_ind);
                 kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat("long long ", ku_nname), " = "), ku_keys), "->len;"), ku_ind);
                 kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("for (long long ", ku_kname), " = 0; "), ku_kname), " < "), ku_nname), "; "), ku_kname), "++) {"), ku_ind);
-                kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("ku_", kshana_get_s(ku_nv, ku_node, 6752)), " = "), ku_keys), "->data["), ku_kname), "];"), (ku_ind + 1LL));
+                kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("ku_", kshana_get_s(ku_nv, ku_node, 6735)), " = "), ku_keys), "->data["), ku_kname), "];"), (ku_ind + 1LL));
             } else {
                 ku_ct = kf_c_ctype(ku_it);
                 kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat(ku_ct, ku_srcname), " = "), ku_code), ";"), ku_ind);
                 kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("long long ", ku_nname), " = "), ku_srcname), " ? "), ku_srcname), "->len : 0;"), ku_ind);
                 kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("for (long long ", ku_kname), " = 0; "), ku_kname), " < "), ku_nname), "; "), ku_kname), "++) {"), ku_ind);
-                kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("ku_", kshana_get_s(ku_nv, ku_node, 6758)), " = "), ku_srcname), "->data["), ku_kname), "];"), (ku_ind + 1LL));
+                kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("ku_", kshana_get_s(ku_nv, ku_node, 6741)), " = "), ku_srcname), "->data["), ku_kname), "];"), (ku_ind + 1LL));
             }
         }
         ku_cgloop = kshana_push_i(ku_cgloop, ku_cgtry);
         kf_c_body(kf_kidat(ku_node, 1LL), (ku_ind + 1LL));
-        kshana_pop_i(ku_cgloop, 6762);
+        kshana_pop_i(ku_cgloop, 6745);
         kf_c_ei("}", ku_ind);
         return;
     }
@@ -23209,8 +23175,8 @@ static KS_NOINLINE void kf_c_stmt(long long ku_node, long long ku_ind) {
         ku_bt = kf_typeof(ku_basen, ku_cgscope);
         ku_acode = kf_c_arrcode(ku_bt);
         ku_val = kf_c_exprt(kf_kidat(ku_node, 1LL), kf_c_elem(ku_bt));
-        if ((strcmp(kshana_get_s(ku_nk, ku_basen, 6769), "Name") == 0)) {
-            kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("ku_", kshana_get_s(ku_nv, ku_basen, 6770)), " = kshana_push_"), ku_acode), "(ku_"), kshana_get_s(ku_nv, ku_basen, 6770)), ", "), ku_val), ");"), ku_ind);
+        if ((strcmp(kshana_get_s(ku_nk, ku_basen, 6752), "Name") == 0)) {
+            kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("ku_", kshana_get_s(ku_nv, ku_basen, 6753)), " = kshana_push_"), ku_acode), "(ku_"), kshana_get_s(ku_nv, ku_basen, 6753)), ", "), ku_val), ");"), ku_ind);
         } else {
             if (kf_c_addressable(ku_basen)) {
                 ku_lhs = kf_c_expr(ku_basen);
@@ -23221,7 +23187,7 @@ static KS_NOINLINE void kf_c_stmt(long long ku_node, long long ku_ind) {
                 kf_c_ei("{", ku_ind);
                 kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kf_c_ctype(ku_bt), ku_cv), " = "), kf_c_expr(ku_basen)), ";"), (ku_ind + 1LL));
                 kf_c_ei(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(ku_cv, " = kshana_push_"), ku_acode), "("), ku_cv), ", "), ku_val), ");"), (ku_ind + 1LL));
-                kf_c_lvalue(ku_basen, "=", ku_cv, kshana_get_i(ku_nl, ku_node, 6779), (ku_ind + 1LL));
+                kf_c_lvalue(ku_basen, "=", ku_cv, kshana_get_i(ku_nl, ku_node, 6762), (ku_ind + 1LL));
                 kf_c_ei("}", ku_ind);
             }
         }
@@ -23230,7 +23196,7 @@ static KS_NOINLINE void kf_c_stmt(long long ku_node, long long ku_ind) {
     if ((strcmp(ku_kind, "IndexAssign") == 0)) {
         ku_bt = kf_typeof(kf_kidat(ku_node, 0LL), ku_cgscope);
         ku_val = kf_c_exprt(kf_kidat(ku_node, 2LL), kf_c_elem(ku_bt));
-        kf_c_lvalueindex(kf_kidat(ku_node, 0LL), kf_kidat(ku_node, 1LL), kshana_get_s(ku_naux, ku_node, 6787), ku_val, kshana_get_i(ku_nl, ku_node, 6787), ku_ind);
+        kf_c_lvalueindex(kf_kidat(ku_node, 0LL), kf_kidat(ku_node, 1LL), kshana_get_s(ku_naux, ku_node, 6770), ku_val, kshana_get_i(ku_nl, ku_node, 6770), ku_ind);
         return;
     }
     if ((strcmp(ku_kind, "Return") == 0)) {
@@ -23262,8 +23228,8 @@ static KS_NOINLINE void kf_c_stmt(long long ku_node, long long ku_ind) {
         return;
     }
     if (((strcmp(ku_kind, "Break") == 0) || (strcmp(ku_kind, "Continue") == 0))) {
-        if ((((ku_cgloop ? ku_cgloop->len : 0) > 0LL) && (ku_cgtry > kshana_get_i(ku_cgloop, ((ku_cgloop ? ku_cgloop->len : 0) - 1LL), 6804)))) {
-            kf_c_ei(kshana_concat(kshana_concat("kshana_try_depth -= ", kshana_i2s((ku_cgtry - kshana_get_i(ku_cgloop, ((ku_cgloop ? ku_cgloop->len : 0) - 1LL), 6805)))), ";"), ku_ind);
+        if ((((ku_cgloop ? ku_cgloop->len : 0) > 0LL) && (ku_cgtry > kshana_get_i(ku_cgloop, ((ku_cgloop ? ku_cgloop->len : 0) - 1LL), 6787)))) {
+            kf_c_ei(kshana_concat(kshana_concat("kshana_try_depth -= ", kshana_i2s((ku_cgtry - kshana_get_i(ku_cgloop, ((ku_cgloop ? ku_cgloop->len : 0) - 1LL), 6788)))), ";"), ku_ind);
         }
         if ((strcmp(ku_kind, "Break") == 0)) {
             kf_c_ei("break;", ku_ind);
@@ -23333,56 +23299,56 @@ static KS_NOINLINE const char * kf_c_expr(long long ku_node) {
     int ku_litdiv = 0;
     const char * ku_ofn = "";
     const char * kshana_ret;
-    ku_kind = kshana_get_s(ku_nk, ku_node, 6822);
+    ku_kind = kshana_get_s(ku_nk, ku_node, 6805);
     if ((strcmp(ku_kind, "Literal") == 0)) {
-        if ((strcmp(kshana_get_s(ku_naux, ku_node, 6824), "string") == 0)) {
-            kshana_ret = kshana_concat(kshana_concat("\"", kf_c_cesc(kshana_get_s(ku_nv, ku_node, 6824))), "\"");
+        if ((strcmp(kshana_get_s(ku_naux, ku_node, 6807), "string") == 0)) {
+            kshana_ret = kshana_concat(kshana_concat("\"", kf_c_cesc(kshana_get_s(ku_nv, ku_node, 6807))), "\"");
             return kshana_ret;
         }
-        if ((strcmp(kshana_get_s(ku_naux, ku_node, 6825), "bool") == 0)) {
-            if ((((strcmp(kshana_get_s(ku_nv, ku_node, 6825), "true") == 0) || (strcmp(kshana_get_s(ku_nv, ku_node, 6825), "sach") == 0)) || (strcmp(kshana_get_s(ku_nv, ku_node, 6825), "1") == 0))) {
+        if ((strcmp(kshana_get_s(ku_naux, ku_node, 6808), "bool") == 0)) {
+            if ((((strcmp(kshana_get_s(ku_nv, ku_node, 6808), "true") == 0) || (strcmp(kshana_get_s(ku_nv, ku_node, 6808), "sach") == 0)) || (strcmp(kshana_get_s(ku_nv, ku_node, 6808), "1") == 0))) {
                 kshana_ret = "1";
                 return kshana_ret;
             }
             kshana_ret = "0";
             return kshana_ret;
         }
-        if ((strcmp(kshana_get_s(ku_naux, ku_node, 6826), "float") == 0)) {
-            kshana_ret = kf_c_floatlit(kshana_get_s(ku_nv, ku_node, 6826));
+        if ((strcmp(kshana_get_s(ku_naux, ku_node, 6809), "float") == 0)) {
+            kshana_ret = kf_c_floatlit(kshana_get_s(ku_nv, ku_node, 6809));
             return kshana_ret;
         }
-        kshana_ret = kshana_concat(kshana_get_s(ku_nv, ku_node, 6827), "LL");
+        kshana_ret = kshana_concat(kshana_get_s(ku_nv, ku_node, 6810), "LL");
         return kshana_ret;
     }
     if ((strcmp(ku_kind, "Name") == 0)) {
-        if (((kshana_has(" pi tau eu ", kshana_concat(kshana_concat(" ", kshana_get_s(ku_nv, ku_node, 6830)), " ")) && (!kf_c_hasin(ku_cglocals, kshana_get_s(ku_nv, ku_node, 6830)))) && (kf_c_idxof(ku_gname, kshana_get_s(ku_nv, ku_node, 6830)) < 0LL))) {
-            if ((strcmp(kshana_get_s(ku_nv, ku_node, 6831), "pi") == 0)) {
+        if (((kshana_has(" pi tau eu ", kshana_concat(kshana_concat(" ", kshana_get_s(ku_nv, ku_node, 6813)), " ")) && (!kf_c_hasin(ku_cglocals, kshana_get_s(ku_nv, ku_node, 6813)))) && (kf_c_idxof(ku_gname, kshana_get_s(ku_nv, ku_node, 6813)) < 0LL))) {
+            if ((strcmp(kshana_get_s(ku_nv, ku_node, 6814), "pi") == 0)) {
                 kshana_ret = "3.141592653589793";
                 return kshana_ret;
             }
-            if ((strcmp(kshana_get_s(ku_nv, ku_node, 6832), "tau") == 0)) {
+            if ((strcmp(kshana_get_s(ku_nv, ku_node, 6815), "tau") == 0)) {
                 kshana_ret = "6.283185307179586";
                 return kshana_ret;
             }
             kshana_ret = "2.718281828459045";
             return kshana_ret;
         }
-        kshana_ret = kshana_concat("ku_", kshana_get_s(ku_nv, ku_node, 6835));
+        kshana_ret = kshana_concat("ku_", kshana_get_s(ku_nv, ku_node, 6818));
         return kshana_ret;
     }
     if ((strcmp(ku_kind, "StructLit") == 0)) {
-        ku_fts = kf_structfieldtypes(kshana_get_s(ku_nv, ku_node, 6838));
+        ku_fts = kf_structfieldtypes(kshana_get_s(ku_nv, ku_node, 6821));
         ku_parts = kshana_arr_s_new();
         ku_k = 0LL;
         while ((ku_k < kf_nkids(ku_node))) {
             if ((ku_k < (ku_fts ? ku_fts->len : 0))) {
-                ku_parts = kshana_push_s(ku_parts, kf_c_cast(kshana_get_s(ku_fts, ku_k, 6842), kf_c_exprt(kf_kidat(ku_node, ku_k), kshana_get_s(ku_fts, ku_k, 6842))));
+                ku_parts = kshana_push_s(ku_parts, kf_c_cast(kshana_get_s(ku_fts, ku_k, 6825), kf_c_exprt(kf_kidat(ku_node, ku_k), kshana_get_s(ku_fts, ku_k, 6825))));
             } else {
                 ku_parts = kshana_push_s(ku_parts, kf_c_expr(kf_kidat(ku_node, ku_k)));
             }
             ku_k += 1LL;
         }
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("(ks_", kshana_get_s(ku_nv, ku_node, 6845)), "){"), kshana_join(ku_parts, ", ")), "}");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("(ks_", kshana_get_s(ku_nv, ku_node, 6828)), "){"), kshana_join(ku_parts, ", ")), "}");
         return kshana_ret;
     }
     if ((strcmp(ku_kind, "Field") == 0)) {
@@ -23391,11 +23357,11 @@ static KS_NOINLINE const char * kf_c_expr(long long ku_node) {
             ku_cgtemp += 1LL;
             ku_tmp = kshana_concat("kshana_rv", kshana_i2s(ku_cgtemp));
             ku_ct = kf_c_ctype(ku_bt);
-            if ((strcmp(kshana_get_s(ku_nv, ku_node, 6852), "ok") == 0)) {
+            if ((strcmp(kshana_get_s(ku_nv, ku_node, 6835), "ok") == 0)) {
                 kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("({ ", ku_ct), ku_tmp), " = "), kf_c_expr(kf_kidat(ku_node, 0LL))), "; "), ku_tmp), " ? "), ku_tmp), "->ok : 0; })");
                 return kshana_ret;
             }
-            if ((strcmp(kshana_get_s(ku_nv, ku_node, 6855), "err") == 0)) {
+            if ((strcmp(kshana_get_s(ku_nv, ku_node, 6838), "err") == 0)) {
                 kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("({ ", ku_ct), ku_tmp), " = "), kf_c_expr(kf_kidat(ku_node, 0LL))), "; "), ku_tmp), " ? "), ku_tmp), "->err : \"nil result\"; })");
                 return kshana_ret;
             }
@@ -23409,7 +23375,7 @@ static KS_NOINLINE const char * kf_c_expr(long long ku_node) {
             long long kshana_fn151 = kshana_fs151 ? kshana_fs151->len : 0;
             for (long long kshana_fe151 = 0; kshana_fe151 < kshana_fn151; kshana_fe151++) {
                 ku_embv = kshana_fs151->data[kshana_fe151];
-                if ((strcmp(ku_embv, kshana_get_s(ku_nv, ku_node, 6863)) == 0)) {
+                if ((strcmp(ku_embv, kshana_get_s(ku_nv, ku_node, 6846)) == 0)) {
                     ku_isemb = 1;
                 }
             }
@@ -23417,31 +23383,31 @@ static KS_NOINLINE const char * kf_c_expr(long long ku_node) {
                 ku_cgtemp += 1LL;
                 ku_tmp = kshana_concat("kshana_cv", kshana_i2s(ku_cgtemp));
                 ku_fparts = kshana_arr_s_new();
-                kshana_arr_s *kshana_fs152 = kf_structfields(kshana_get_s(ku_nv, ku_node, 6867));
+                kshana_arr_s *kshana_fs152 = kf_structfields(kshana_get_s(ku_nv, ku_node, 6850));
                 long long kshana_fn152 = kshana_fs152 ? kshana_fs152->len : 0;
                 for (long long kshana_fe152 = 0; kshana_fe152 < kshana_fn152; kshana_fe152++) {
                     ku_f = kshana_fs152->data[kshana_fe152];
                     ku_fparts = kshana_push_s(ku_fparts, kshana_concat(kshana_concat(ku_tmp, ".f_"), ku_f));
                 }
-                kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("({ ks_", ku_bt), " "), ku_tmp), " = "), kf_c_expr(kf_kidat(ku_node, 0LL))), "; (ks_"), kshana_get_s(ku_nv, ku_node, 6868)), "){"), kshana_join(ku_fparts, ", ")), "}; })");
+                kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("({ ks_", ku_bt), " "), ku_tmp), " = "), kf_c_expr(kf_kidat(ku_node, 0LL))), "; (ks_"), kshana_get_s(ku_nv, ku_node, 6851)), "){"), kshana_join(ku_fparts, ", ")), "}; })");
                 return kshana_ret;
             }
         }
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat("(", kf_c_expr(kf_kidat(ku_node, 0LL))), ").f_"), kshana_get_s(ku_nv, ku_node, 6871));
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat("(", kf_c_expr(kf_kidat(ku_node, 0LL))), ").f_"), kshana_get_s(ku_nv, ku_node, 6854));
         return kshana_ret;
     }
     if ((strcmp(ku_kind, "UnaryOp") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat("(", kshana_get_s(ku_nv, ku_node, 6873)), kf_c_expr(kf_kidat(ku_node, 0LL))), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat("(", kshana_get_s(ku_nv, ku_node, 6856)), kf_c_expr(kf_kidat(ku_node, 0LL))), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_kind, "Call") == 0)) {
-        if (kf_c_isbuiltin(kshana_get_s(ku_nv, ku_node, 6875))) {
+        if (kf_c_isbuiltin(kshana_get_s(ku_nv, ku_node, 6858))) {
             kshana_ret = kf_c_builtin(ku_node);
             return kshana_ret;
         }
-        if (kshana_pre(kshana_get_s(ku_nv, ku_node, 6876), ".")) {
+        if (kshana_pre(kshana_get_s(ku_nv, ku_node, 6859), ".")) {
             ku_bt = kf_typeof(kf_kidat(ku_node, 0LL), ku_cgscope);
-            ku_mn = kshana_str_slice(kshana_get_s(ku_nv, ku_node, 6878), 1LL, 1, 0, 0);
+            ku_mn = kshana_str_slice(kshana_get_s(ku_nv, ku_node, 6861), 1LL, 1, 0, 0);
             if (kf_c_isresult(ku_bt)) {
                 kshana_ret = kf_c_resultmethod(ku_node, ku_bt, ku_mn);
                 return kshana_ret;
@@ -23450,13 +23416,13 @@ static KS_NOINLINE const char * kf_c_expr(long long ku_node) {
                 ku_ii = kf_a_iidx(ku_bt);
                 ku_sigix = (-1LL);
                 ku_k = 0LL;
-                while ((ku_k < kshana_get_i(ku_a_imcount, ku_ii, 6883))) {
-                    if ((strcmp(kshana_get_s(ku_a_imname, (kshana_get_i(ku_a_imstart, ku_ii, 6883) + ku_k), 6883), ku_mn) == 0)) {
+                while ((ku_k < kshana_get_i(ku_a_imcount, ku_ii, 6866))) {
+                    if ((strcmp(kshana_get_s(ku_a_imname, (kshana_get_i(ku_a_imstart, ku_ii, 6866) + ku_k), 6866), ku_mn) == 0)) {
                         ku_sigix = ku_k;
                     }
                     ku_k += 1LL;
                 }
-                ku_pts = kshana_get_s(ku_a_imptypes, (kshana_get_i(ku_a_imstart, ku_ii, 6884) + ku_sigix), 6884);
+                ku_pts = kshana_get_s(ku_a_imptypes, (kshana_get_i(ku_a_imstart, ku_ii, 6867) + ku_sigix), 6867);
                 ku_ptlist = kshana_arr_s_new();
                 if ((strcmp(ku_pts, "") != 0)) {
                     ku_ptlist = kshana_split(ku_pts, ",");
@@ -23464,7 +23430,7 @@ static KS_NOINLINE const char * kf_c_expr(long long ku_node) {
                 ku_parts = kshana_arr_s_of(1, (const char *)(kf_c_expr(kf_kidat(ku_node, 0LL))));
                 ku_k = 1LL;
                 while ((ku_k < kf_nkids(ku_node))) {
-                    ku_parts = kshana_push_s(ku_parts, kf_c_exprt(kf_kidat(ku_node, ku_k), kshana_get_s(ku_ptlist, (ku_k - 1LL), 6889)));
+                    ku_parts = kshana_push_s(ku_parts, kf_c_exprt(kf_kidat(ku_node, ku_k), kshana_get_s(ku_ptlist, (ku_k - 1LL), 6872)));
                     ku_k += 1LL;
                 }
                 kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("ks_iface_", ku_bt), "_"), ku_mn), "("), kshana_join(ku_parts, ", ")), ")");
@@ -23488,7 +23454,7 @@ static KS_NOINLINE const char * kf_c_expr(long long ku_node) {
         ku_parts = kshana_arr_s_new();
         ku_k = 0LL;
         while ((ku_k < kf_nkids(ku_node))) {
-            ku_pt = kf_fparamtype(kshana_get_s(ku_nv, ku_node, 6905), ku_k);
+            ku_pt = kf_fparamtype(kshana_get_s(ku_nv, ku_node, 6888), ku_k);
             if ((strcmp(ku_pt, "") != 0)) {
                 ku_parts = kshana_push_s(ku_parts, kf_c_exprt(kf_kidat(ku_node, ku_k), kf_c_normt(ku_pt)));
             } else {
@@ -23496,7 +23462,7 @@ static KS_NOINLINE const char * kf_c_expr(long long ku_node) {
             }
             ku_k += 1LL;
         }
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kf_", kshana_get_s(ku_nv, ku_node, 6909)), "("), kshana_join(ku_parts, ", ")), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kf_", kshana_get_s(ku_nv, ku_node, 6892)), "("), kshana_join(ku_parts, ", ")), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_kind, "ArrayLit") == 0)) {
@@ -23520,27 +23486,27 @@ static KS_NOINLINE const char * kf_c_expr(long long ku_node) {
         ku_basev = kf_c_expr(kf_kidat(ku_node, 0LL));
         ku_idxs = kf_c_expr(kf_kidat(ku_node, 1LL));
         if ((strcmp(ku_bt, "string") == 0)) {
-            kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_str_at(", ku_basev), ", "), ku_idxs), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 6924))), ")");
+            kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_str_at(", ku_basev), ", "), ku_idxs), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 6907))), ")");
             return kshana_ret;
         }
         if (kf_c_ismap(ku_bt)) {
-            kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_mget_", kf_c_arrcode(ku_bt)), "("), ku_basev), ", "), ku_idxs), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 6925))), ")");
+            kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_mget_", kf_c_arrcode(ku_bt)), "("), ku_basev), ", "), ku_idxs), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 6908))), ")");
             return kshana_ret;
         }
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_get_", kf_c_arrcode(ku_bt)), "("), ku_basev), ", "), ku_idxs), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 6926))), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_get_", kf_c_arrcode(ku_bt)), "("), ku_basev), ", "), ku_idxs), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 6909))), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_kind, "Slice") == 0)) {
         ku_bt = kf_typeof(kf_kidat(ku_node, 0LL), ku_cgscope);
         ku_basev = kf_c_expr(kf_kidat(ku_node, 0LL));
-        ku_flags = kshana_split(kshana_get_s(ku_naux, ku_node, 6930), " ");
+        ku_flags = kshana_split(kshana_get_s(ku_naux, ku_node, 6913), " ");
         ku_haslo = 0;
         ku_hashi = 0;
         if (((ku_flags ? ku_flags->len : 0) >= 1LL)) {
-            ku_haslo = (strcmp(kshana_get_s(ku_flags, 0LL, 6932), "1") == 0);
+            ku_haslo = (strcmp(kshana_get_s(ku_flags, 0LL, 6915), "1") == 0);
         }
         if (((ku_flags ? ku_flags->len : 0) >= 2LL)) {
-            ku_hashi = (strcmp(kshana_get_s(ku_flags, 1LL, 6933), "1") == 0);
+            ku_hashi = (strcmp(kshana_get_s(ku_flags, 1LL, 6916), "1") == 0);
         }
         ku_los = "0";
         ku_his = "0";
@@ -23570,7 +23536,7 @@ static KS_NOINLINE const char * kf_c_expr(long long ku_node) {
             kshana_ret = kshana_concat(kshana_concat("kshana_slen(", ku_code), ")");
             return kshana_ret;
         }
-        if (((strcmp(kshana_get_s(ku_nk, kf_kidat(ku_node, 0LL), 6944), "Name") == 0) || (!kf_c_iscomp(ku_bt)))) {
+        if (((strcmp(kshana_get_s(ku_nk, kf_kidat(ku_node, 0LL), 6927), "Name") == 0) || (!kf_c_iscomp(ku_bt)))) {
             kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("(", ku_code), " ? "), ku_code), "->len : 0)");
             return kshana_ret;
         }
@@ -23580,12 +23546,12 @@ static KS_NOINLINE const char * kf_c_expr(long long ku_node) {
         return kshana_ret;
     }
     if ((strcmp(ku_kind, "BinOp") == 0)) {
-        ku_op = kshana_get_s(ku_nv, ku_node, 6949);
+        ku_op = kshana_get_s(ku_nv, ku_node, 6932);
         ku_lt = kf_typeof(kf_kidat(ku_node, 0LL), ku_cgscope);
         ku_rt = kf_typeof(kf_kidat(ku_node, 1LL), ku_cgscope);
         if ((kf_c_iscomp(ku_lt) && kshana_has(" + == != ", kshana_concat(kshana_concat(" ", ku_op), " ")))) {
             ku_target = ku_lt;
-            if ((kshana_has(" ArrayLit MapLit ", kshana_concat(kshana_concat(" ", kshana_get_s(ku_nk, kf_kidat(ku_node, 0LL), 6952)), " ")) && (kshana_has(" ArrayLit MapLit ", kshana_concat(kshana_concat(" ", kshana_get_s(ku_nk, kf_kidat(ku_node, 1LL), 6952)), " ")) == 0))) {
+            if ((kshana_has(" ArrayLit MapLit ", kshana_concat(kshana_concat(" ", kshana_get_s(ku_nk, kf_kidat(ku_node, 0LL), 6935)), " ")) && (kshana_has(" ArrayLit MapLit ", kshana_concat(kshana_concat(" ", kshana_get_s(ku_nk, kf_kidat(ku_node, 1LL), 6935)), " ")) == 0))) {
                 ku_target = ku_rt;
             }
             ku_left = kf_c_exprt(kf_kidat(ku_node, 0LL), ku_target);
@@ -23635,13 +23601,13 @@ static KS_NOINLINE const char * kf_c_expr(long long ku_node) {
             kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("pow(", ku_left), ", "), ku_right), ")");
             return kshana_ret;
         }
-        ku_litdiv = ((((strcmp(kshana_get_s(ku_nk, kf_kidat(ku_node, 1LL), 6977), "Literal") == 0) && (strcmp(kshana_get_s(ku_naux, kf_kidat(ku_node, 1LL), 6977), "int") == 0)) && (strtoll(kshana_get_s(ku_nv, kf_kidat(ku_node, 1LL), 6977), NULL, 10) != 0LL)) && (strtoll(kshana_get_s(ku_nv, kf_kidat(ku_node, 1LL), 6977), NULL, 10) != (-1LL)));
+        ku_litdiv = ((((strcmp(kshana_get_s(ku_nk, kf_kidat(ku_node, 1LL), 6960), "Literal") == 0) && (strcmp(kshana_get_s(ku_naux, kf_kidat(ku_node, 1LL), 6960), "int") == 0)) && (strtoll(kshana_get_s(ku_nv, kf_kidat(ku_node, 1LL), 6960), NULL, 10) != 0LL)) && (strtoll(kshana_get_s(ku_nv, kf_kidat(ku_node, 1LL), 6960), NULL, 10) != (-1LL)));
         if (((strcmp(ku_op, "/") == 0) && kshana_has(" int bool ", kshana_concat(kshana_concat(" ", ku_lt), " ")))) {
             if (ku_litdiv) {
                 kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("((", ku_left), ") / ("), ku_right), "))");
                 return kshana_ret;
             }
-            kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_idiv(", ku_left), ", "), ku_right), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 6978))), ")");
+            kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_idiv(", ku_left), ", "), ku_right), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 6961))), ")");
             return kshana_ret;
         }
         if ((strcmp(ku_op, "%") == 0)) {
@@ -23649,7 +23615,7 @@ static KS_NOINLINE const char * kf_c_expr(long long ku_node) {
                 kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("((", ku_left), ") % ("), ku_right), "))");
                 return kshana_ret;
             }
-            kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_imod(", ku_left), ", "), ku_right), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 6979))), ")");
+            kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_imod(", ku_left), ", "), ku_right), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 6962))), ")");
             return kshana_ret;
         }
         if (((ku_cgchkof && kshana_has(" int bool ", kshana_concat(kshana_concat(" ", ku_lt), " "))) && kshana_has(" + - * ", kshana_concat(kshana_concat(" ", ku_op), " ")))) {
@@ -23660,7 +23626,7 @@ static KS_NOINLINE const char * kf_c_expr(long long ku_node) {
             if ((strcmp(ku_op, "*") == 0)) {
                 ku_ofn = "kshana_mul_chk";
             }
-            kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(ku_ofn, "("), ku_left), ", "), ku_right), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 6982))), ")");
+            kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(ku_ofn, "("), ku_left), ", "), ku_right), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 6965))), ")");
             return kshana_ret;
         }
         kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("(", ku_left), " "), ku_op), " "), ku_right), ")");
@@ -23690,7 +23656,7 @@ static KS_NOINLINE const char * kf_c_builtin(long long ku_node) {
     const char * ku_elem = "";
     const char * ku_eq = "";
     const char * kshana_ret;
-    ku_name = kshana_get_s(ku_nv, ku_node, 6990);
+    ku_name = kshana_get_s(ku_nv, ku_node, 6973);
     if (kshana_has(" ok bad ", kshana_concat(kshana_concat(" ", ku_name), " "))) {
         ku_t = kf_typeof(ku_node, ku_cgscope);
         if ((!kf_c_isresult(ku_t))) {
@@ -23712,11 +23678,11 @@ static KS_NOINLINE const char * kf_c_builtin(long long ku_node) {
         ku_k += 1LL;
     }
     if ((strcmp(ku_name, "abs") == 0)) {
-        if ((strcmp(kshana_get_s(ku_atypes, 0LL, 7004), "int") == 0)) {
-            kshana_ret = kshana_concat(kshana_concat("llabs(", kshana_get_s(ku_aargs, 0LL, 7004)), ")");
+        if ((strcmp(kshana_get_s(ku_atypes, 0LL, 6987), "int") == 0)) {
+            kshana_ret = kshana_concat(kshana_concat("llabs(", kshana_get_s(ku_aargs, 0LL, 6987)), ")");
             return kshana_ret;
         }
-        kshana_ret = kshana_concat(kshana_concat("fabs(", kshana_get_s(ku_aargs, 0LL, 7004)), ")");
+        kshana_ret = kshana_concat(kshana_concat("fabs(", kshana_get_s(ku_aargs, 0LL, 6987)), ")");
         return kshana_ret;
     }
     if (((strcmp(ku_name, "min") == 0) || (strcmp(ku_name, "max") == 0))) {
@@ -23724,31 +23690,31 @@ static KS_NOINLINE const char * kf_c_builtin(long long ku_node) {
         if (kf_c_hasin(ku_atypes, "float")) {
             ku_suffix = "f";
         }
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_", ku_name), "_"), ku_suffix), "("), kshana_get_s(ku_aargs, 0LL, 7007)), ", "), kshana_get_s(ku_aargs, 1LL, 7007)), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_", ku_name), "_"), ku_suffix), "("), kshana_get_s(ku_aargs, 0LL, 6990)), ", "), kshana_get_s(ku_aargs, 1LL, 6990)), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "sqrt") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat("sqrt(", kshana_get_s(ku_aargs, 0LL, 7009)), ")");
+        kshana_ret = kshana_concat(kshana_concat("sqrt(", kshana_get_s(ku_aargs, 0LL, 6992)), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "pow") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("pow(", kshana_get_s(ku_aargs, 0LL, 7010)), ", "), kshana_get_s(ku_aargs, 1LL, 7010)), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("pow(", kshana_get_s(ku_aargs, 0LL, 6993)), ", "), kshana_get_s(ku_aargs, 1LL, 6993)), ")");
         return kshana_ret;
     }
     if (((strcmp(ku_name, "floor") == 0) || (strcmp(ku_name, "ceil") == 0))) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(ku_name, "("), kshana_get_s(ku_aargs, 0LL, 7011)), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(ku_name, "("), kshana_get_s(ku_aargs, 0LL, 6994)), ")");
         return kshana_ret;
     }
     if (((strcmp(ku_name, "sort") == 0) || (strcmp(ku_name, "rev") == 0))) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_", ku_name), "_"), kf_c_arrcode(kshana_get_s(ku_atypes, 0LL, 7012))), "("), kshana_get_s(ku_aargs, 0LL, 7012)), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_", ku_name), "_"), kf_c_arrcode(kshana_get_s(ku_atypes, 0LL, 6995))), "("), kshana_get_s(ku_aargs, 0LL, 6995)), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "sorted") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_sorted_", kf_c_arrcode(kshana_get_s(ku_atypes, 0LL, 7013))), "("), kshana_get_s(ku_aargs, 0LL, 7013)), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_sorted_", kf_c_arrcode(kshana_get_s(ku_atypes, 0LL, 6996))), "("), kshana_get_s(ku_aargs, 0LL, 6996)), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "sortcmp") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_sortcmp_", kf_c_arrcode(kshana_get_s(ku_atypes, 0LL, 7014))), "("), kshana_get_s(ku_aargs, 0LL, 7014)), ", kf_"), kshana_get_s(ku_nv, kf_kidat(ku_node, 1LL), 7014)), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_sortcmp_", kf_c_arrcode(kshana_get_s(ku_atypes, 0LL, 6997))), "("), kshana_get_s(ku_aargs, 0LL, 6997)), ", kf_"), kshana_get_s(ku_nv, kf_kidat(ku_node, 1LL), 6997)), ")");
         return kshana_ret;
     }
     if (kshana_has(" jparse jgeth jfree ", kshana_concat(kshana_concat(" ", ku_name), " "))) {
@@ -23756,19 +23722,19 @@ static KS_NOINLINE const char * kf_c_builtin(long long ku_node) {
         return kshana_ret;
     }
     if ((strcmp(ku_name, "sum") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_sum_", kf_c_arrcode(kshana_get_s(ku_atypes, 0LL, 7016))), "("), kshana_get_s(ku_aargs, 0LL, 7016)), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_sum_", kf_c_arrcode(kshana_get_s(ku_atypes, 0LL, 6999))), "("), kshana_get_s(ku_aargs, 0LL, 6999)), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "pop") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_pop_", kf_c_arrcode(kshana_get_s(ku_atypes, 0LL, 7017))), "("), kshana_get_s(ku_aargs, 0LL, 7017)), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7017))), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_pop_", kf_c_arrcode(kshana_get_s(ku_atypes, 0LL, 7000))), "("), kshana_get_s(ku_aargs, 0LL, 7000)), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7000))), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "sp") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_split(", kshana_get_s(ku_aargs, 0LL, 7018)), ", "), kshana_get_s(ku_aargs, 1LL, 7018)), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_split(", kshana_get_s(ku_aargs, 0LL, 7001)), ", "), kshana_get_s(ku_aargs, 1LL, 7001)), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "jn") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_join(", kshana_get_s(ku_aargs, 0LL, 7019)), ", "), kshana_get_s(ku_aargs, 1LL, 7019)), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_join(", kshana_get_s(ku_aargs, 0LL, 7002)), ", "), kshana_get_s(ku_aargs, 1LL, 7002)), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "rd") == 0)) {
@@ -23788,26 +23754,26 @@ static KS_NOINLINE const char * kf_c_builtin(long long ku_node) {
         return kshana_ret;
     }
     if ((strcmp(ku_name, "len") == 0)) {
-        if ((strcmp(kshana_get_s(ku_atypes, 0LL, 7025), "string") == 0)) {
-            kshana_ret = kshana_concat(kshana_concat("kshana_slen(", kshana_get_s(ku_aargs, 0LL, 7025)), ")");
+        if ((strcmp(kshana_get_s(ku_atypes, 0LL, 7008), "string") == 0)) {
+            kshana_ret = kshana_concat(kshana_concat("kshana_slen(", kshana_get_s(ku_aargs, 0LL, 7008)), ")");
             return kshana_ret;
         }
-        if (((strcmp(kshana_get_s(ku_nk, kf_kidat(ku_node, 0LL), 7026), "Name") == 0) || (!kf_c_iscomp(kshana_get_s(ku_atypes, 0LL, 7026))))) {
-            kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("(", kshana_get_s(ku_aargs, 0LL, 7026)), " ? "), kshana_get_s(ku_aargs, 0LL, 7026)), "->len : 0)");
+        if (((strcmp(kshana_get_s(ku_nk, kf_kidat(ku_node, 0LL), 7009), "Name") == 0) || (!kf_c_iscomp(kshana_get_s(ku_atypes, 0LL, 7009))))) {
+            kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("(", kshana_get_s(ku_aargs, 0LL, 7009)), " ? "), kshana_get_s(ku_aargs, 0LL, 7009)), "->len : 0)");
             return kshana_ret;
         }
         ku_cgtemp += 1LL;
         ku_tmp = kshana_concat("kshana_lv", kshana_i2s(ku_cgtemp));
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("({ ", kf_c_ctype(kshana_get_s(ku_atypes, 0LL, 7028))), ku_tmp), " = "), kshana_get_s(ku_aargs, 0LL, 7028)), "; "), ku_tmp), " ? "), ku_tmp), "->len : 0; })");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("({ ", kf_c_ctype(kshana_get_s(ku_atypes, 0LL, 7011))), ku_tmp), " = "), kshana_get_s(ku_aargs, 0LL, 7011)), "; "), ku_tmp), " ? "), ku_tmp), "->len : 0; })");
         return kshana_ret;
     }
     if (kshana_has(" mhas mdel mkeys ", kshana_concat(kshana_concat(" ", ku_name), " "))) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_", ku_name), "_"), kf_c_arrcode(kshana_get_s(ku_atypes, 0LL, 7031))), "("), kshana_join(ku_aargs, ", ")), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_", ku_name), "_"), kf_c_arrcode(kshana_get_s(ku_atypes, 0LL, 7014))), "("), kshana_join(ku_aargs, ", ")), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "mget") == 0)) {
-        ku_dflt = kf_c_exprt(kf_kidat(ku_node, 2LL), kf_c_elem(kshana_get_s(ku_atypes, 0LL, 7034)));
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_mgetd_", kf_c_arrcode(kshana_get_s(ku_atypes, 0LL, 7035))), "("), kshana_get_s(ku_aargs, 0LL, 7035)), ", "), kshana_get_s(ku_aargs, 1LL, 7035)), ", "), ku_dflt), ")");
+        ku_dflt = kf_c_exprt(kf_kidat(ku_node, 2LL), kf_c_elem(kshana_get_s(ku_atypes, 0LL, 7017)));
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_mgetd_", kf_c_arrcode(kshana_get_s(ku_atypes, 0LL, 7018))), "("), kshana_get_s(ku_aargs, 0LL, 7018)), ", "), kshana_get_s(ku_aargs, 1LL, 7018)), ", "), ku_dflt), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "lnew") == 0)) {
@@ -23815,89 +23781,89 @@ static KS_NOINLINE const char * kf_c_builtin(long long ku_node) {
         return kshana_ret;
     }
     if (((strcmp(ku_name, "lock") == 0) || (strcmp(ku_name, "unlock") == 0))) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_", ku_name), "("), kshana_get_s(ku_aargs, 0LL, 7038)), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7038))), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_", ku_name), "("), kshana_get_s(ku_aargs, 0LL, 7021)), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7021))), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "ltry") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat("kshana_ltry(", kshana_get_s(ku_aargs, 0LL, 7039)), ")");
+        kshana_ret = kshana_concat(kshana_concat("kshana_ltry(", kshana_get_s(ku_aargs, 0LL, 7022)), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "chnew") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_chnew(", kshana_get_s(ku_aargs, 0LL, 7040)), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7040))), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_chnew(", kshana_get_s(ku_aargs, 0LL, 7023)), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7023))), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "chsend") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_chsend(", kshana_get_s(ku_aargs, 0LL, 7041)), ", "), kshana_get_s(ku_aargs, 1LL, 7041)), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7041))), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_chsend(", kshana_get_s(ku_aargs, 0LL, 7024)), ", "), kshana_get_s(ku_aargs, 1LL, 7024)), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7024))), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "chrecv") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_chrecv(", kshana_get_s(ku_aargs, 0LL, 7042)), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7042))), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_chrecv(", kshana_get_s(ku_aargs, 0LL, 7025)), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7025))), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "chsendt") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_chsendt(", kshana_get_s(ku_aargs, 0LL, 7043)), ", "), kshana_get_s(ku_aargs, 1LL, 7043)), ", "), kshana_get_s(ku_aargs, 2LL, 7043)), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7043))), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_chsendt(", kshana_get_s(ku_aargs, 0LL, 7026)), ", "), kshana_get_s(ku_aargs, 1LL, 7026)), ", "), kshana_get_s(ku_aargs, 2LL, 7026)), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7026))), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "chrecvt") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_chrecvt(", kshana_get_s(ku_aargs, 0LL, 7044)), ", "), kshana_get_s(ku_aargs, 1LL, 7044)), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7044))), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_chrecvt(", kshana_get_s(ku_aargs, 0LL, 7027)), ", "), kshana_get_s(ku_aargs, 1LL, 7027)), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7027))), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "chclose") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_chclose(", kshana_get_s(ku_aargs, 0LL, 7045)), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7045))), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_chclose(", kshana_get_s(ku_aargs, 0LL, 7028)), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7028))), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "chnews") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_chnews(", kshana_get_s(ku_aargs, 0LL, 7046)), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7046))), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_chnews(", kshana_get_s(ku_aargs, 0LL, 7029)), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7029))), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "chsends") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_chsends(", kshana_get_s(ku_aargs, 0LL, 7047)), ", "), kshana_get_s(ku_aargs, 1LL, 7047)), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7047))), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_chsends(", kshana_get_s(ku_aargs, 0LL, 7030)), ", "), kshana_get_s(ku_aargs, 1LL, 7030)), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7030))), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "chrecvs") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_chrecvs(", kshana_get_s(ku_aargs, 0LL, 7048)), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7048))), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_chrecvs(", kshana_get_s(ku_aargs, 0LL, 7031)), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7031))), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "chsendts") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_chsendts(", kshana_get_s(ku_aargs, 0LL, 7049)), ", "), kshana_get_s(ku_aargs, 1LL, 7049)), ", "), kshana_get_s(ku_aargs, 2LL, 7049)), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7049))), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_chsendts(", kshana_get_s(ku_aargs, 0LL, 7032)), ", "), kshana_get_s(ku_aargs, 1LL, 7032)), ", "), kshana_get_s(ku_aargs, 2LL, 7032)), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7032))), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "chrecvts") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_chrecvts(", kshana_get_s(ku_aargs, 0LL, 7050)), ", "), kshana_get_s(ku_aargs, 1LL, 7050)), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7050))), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_chrecvts(", kshana_get_s(ku_aargs, 0LL, 7033)), ", "), kshana_get_s(ku_aargs, 1LL, 7033)), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7033))), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "hush") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat("kshana_sethush(", kshana_get_s(ku_aargs, 0LL, 7051)), ")");
+        kshana_ret = kshana_concat(kshana_concat("kshana_sethush(", kshana_get_s(ku_aargs, 0LL, 7034)), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "push") == 0)) {
-        ku_vname = kshana_get_s(ku_nv, kf_kidat(ku_node, 0LL), 7053);
-        ku_val = kf_c_exprt(kf_kidat(ku_node, 1LL), kf_c_elem(kshana_get_s(ku_atypes, 0LL, 7054)));
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("(ku_", ku_vname), " = kshana_push_"), kf_c_arrcode(kshana_get_s(ku_atypes, 0LL, 7055))), "(ku_"), ku_vname), ", "), ku_val), "))");
+        ku_vname = kshana_get_s(ku_nv, kf_kidat(ku_node, 0LL), 7036);
+        ku_val = kf_c_exprt(kf_kidat(ku_node, 1LL), kf_c_elem(kshana_get_s(ku_atypes, 0LL, 7037)));
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("(ku_", ku_vname), " = kshana_push_"), kf_c_arrcode(kshana_get_s(ku_atypes, 0LL, 7038))), "(ku_"), ku_vname), ", "), ku_val), "))");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "ti") == 0)) {
-        if ((strcmp(kshana_get_s(ku_atypes, 0LL, 7058), "string") == 0)) {
-            kshana_ret = kshana_concat(kshana_concat("strtoll(", kshana_get_s(ku_aargs, 0LL, 7058)), ", NULL, 10)");
+        if ((strcmp(kshana_get_s(ku_atypes, 0LL, 7041), "string") == 0)) {
+            kshana_ret = kshana_concat(kshana_concat("strtoll(", kshana_get_s(ku_aargs, 0LL, 7041)), ", NULL, 10)");
             return kshana_ret;
         }
-        kshana_ret = kshana_concat(kshana_concat("((long long)(", kshana_get_s(ku_aargs, 0LL, 7059)), "))");
+        kshana_ret = kshana_concat(kshana_concat("((long long)(", kshana_get_s(ku_aargs, 0LL, 7042)), "))");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "tf") == 0)) {
-        if ((strcmp(kshana_get_s(ku_atypes, 0LL, 7062), "string") == 0)) {
-            kshana_ret = kshana_concat(kshana_concat("strtod(", kshana_get_s(ku_aargs, 0LL, 7062)), ", NULL)");
+        if ((strcmp(kshana_get_s(ku_atypes, 0LL, 7045), "string") == 0)) {
+            kshana_ret = kshana_concat(kshana_concat("strtod(", kshana_get_s(ku_aargs, 0LL, 7045)), ", NULL)");
             return kshana_ret;
         }
-        kshana_ret = kshana_concat(kshana_concat("((double)(", kshana_get_s(ku_aargs, 0LL, 7063)), "))");
+        kshana_ret = kshana_concat(kshana_concat("((double)(", kshana_get_s(ku_aargs, 0LL, 7046)), "))");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "jkeys") == 0)) {
         ku_jpath = "\"\"";
         if (((ku_aargs ? ku_aargs->len : 0) > 1LL)) {
-            ku_jpath = kshana_get_s(ku_aargs, 1LL, 7066);
+            ku_jpath = kshana_get_s(ku_aargs, 1LL, 7049);
         }
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_jkeys(", kshana_get_s(ku_aargs, 0LL, 7067)), ", "), ku_jpath), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_jkeys(", kshana_get_s(ku_aargs, 0LL, 7050)), ", "), ku_jpath), ")");
         return kshana_ret;
     }
     if (kshana_has(" fr fw fa fx up lo tr has pre suf rep sys env js jget jnum jarr jesc jobj hget hpost hcode now today date clock rnd rndi seed rxm rxf rxr sh shc ls mkd rm cp mv isd base dir ext sin cos tan asin acos atan atan2 log log10 exp sinh cosh tanh hypot sgn padl padr rpt rvs cap ttl cnt fsz fmtm apth home tmpd exe slp hgeth hposth hhead sha256 md5 b64e b64d hex unhex uuid thr ex nproc rln tty out rdb tcplisten tcpaccept tcpacceptt tcpconnect tcpsend tcprecv tcpclose tcpport tcperr ulen uat ucode uchr uslice uvalid await awaitt futdone futall futrace futsall futsrace awaits awaitts tlsaccept tlsacceptt tlsconnect tlsconnectv tlsconnecti tlssend tlsrecv tlsclose tlsport tlserr sqlopen sqlexec sqlquery sqlexecp sqlqueryp sqlclose sqlerr tlslisten hreq memmark memreset memstat tlsset tlsget sha1 memcheck tcpsendb tcprecvb tlssendb tlsrecvb zdef zinf zdefl zinfl tcprecvt tlsrecvt h2get h2post h2req h2ver h2last tlslistenh2 tlsconnecth2 tlsconnecth2i tlsalpn csprng csprnghex csprngb64 udpconnect udpbind udpsendb udpsendto udprecvb udpclose  udperr tcprecvbt tlsstart tlsstarti tlsrecvbt ", kshana_concat(kshana_concat(" ", ku_name), " "))) {
@@ -23909,31 +23875,31 @@ static KS_NOINLINE const char * kf_c_builtin(long long ku_node) {
         if (kf_c_hasin(ku_atypes, "float")) {
             ku_suffix = "f";
         }
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_clamp_", ku_suffix), "("), kshana_get_s(ku_aargs, 0LL, 7074)), ", "), kshana_get_s(ku_aargs, 1LL, 7074)), ", "), kshana_get_s(ku_aargs, 2LL, 7074)), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_clamp_", ku_suffix), "("), kshana_get_s(ku_aargs, 0LL, 7057)), ", "), kshana_get_s(ku_aargs, 1LL, 7057)), ", "), kshana_get_s(ku_aargs, 2LL, 7057)), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "join") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat("kshana_thr_join(", kshana_get_s(ku_aargs, 0LL, 7076)), ")");
+        kshana_ret = kshana_concat(kshana_concat("kshana_thr_join(", kshana_get_s(ku_aargs, 0LL, 7059)), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "spn") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_spn((void *)kf_", kshana_get_s(ku_nv, kf_kidat(ku_node, 0LL), 7077)), ", "), kshana_get_s(ku_aargs, 1LL, 7077)), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_spn((void *)kf_", kshana_get_s(ku_nv, kf_kidat(ku_node, 0LL), 7060)), ", "), kshana_get_s(ku_aargs, 1LL, 7060)), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "fut") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_fut((void *)kf_", kshana_get_s(ku_nv, kf_kidat(ku_node, 0LL), 7078)), ", "), kshana_get_s(ku_aargs, 1LL, 7078)), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_fut((void *)kf_", kshana_get_s(ku_nv, kf_kidat(ku_node, 0LL), 7061)), ", "), kshana_get_s(ku_aargs, 1LL, 7061)), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "futs") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_futs((void *)kf_", kshana_get_s(ku_nv, kf_kidat(ku_node, 0LL), 7079)), ", "), kshana_get_s(ku_aargs, 1LL, 7079)), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_futs((void *)kf_", kshana_get_s(ku_nv, kf_kidat(ku_node, 0LL), 7062)), ", "), kshana_get_s(ku_aargs, 1LL, 7062)), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "assert") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_assert(", kshana_get_s(ku_aargs, 0LL, 7080)), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7080))), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_assert(", kshana_get_s(ku_aargs, 0LL, 7063)), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7063))), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "assertm") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_assertm(", kshana_get_s(ku_aargs, 0LL, 7081)), ", "), kshana_get_s(ku_aargs, 1LL, 7081)), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7081))), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_assertm(", kshana_get_s(ku_aargs, 0LL, 7064)), ", "), kshana_get_s(ku_aargs, 1LL, 7064)), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7064))), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "fe") == 0)) {
@@ -23953,35 +23919,35 @@ static KS_NOINLINE const char * kf_c_builtin(long long ku_node) {
         return kshana_ret;
     }
     if ((strcmp(ku_name, "err") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat("kshana_err(", kshana_get_s(ku_aargs, 0LL, 7086)), ")");
+        kshana_ret = kshana_concat(kshana_concat("kshana_err(", kshana_get_s(ku_aargs, 0LL, 7069)), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "ord") == 0)) {
         ku_oidx = "0";
         if (((ku_aargs ? ku_aargs->len : 0) > 1LL)) {
-            ku_oidx = kshana_get_s(ku_aargs, 1LL, 7088);
+            ku_oidx = kshana_get_s(ku_aargs, 1LL, 7071);
         }
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_ord(", kshana_get_s(ku_aargs, 0LL, 7089)), ", "), ku_oidx), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7089))), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_ord(", kshana_get_s(ku_aargs, 0LL, 7072)), ", "), ku_oidx), ", "), kshana_i2s(kshana_get_i(ku_nl, ku_node, 7072))), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "chr") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat("kshana_chr(", kshana_get_s(ku_aargs, 0LL, 7091)), ")");
+        kshana_ret = kshana_concat(kshana_concat("kshana_chr(", kshana_get_s(ku_aargs, 0LL, 7074)), ")");
         return kshana_ret;
     }
     if (kshana_has(" alp dig aln spc ", kshana_concat(kshana_concat(" ", ku_name), " "))) {
-        ku_ccode = kshana_get_s(ku_aargs, 0LL, 7093);
-        if ((!kshana_has(" int bool ", kshana_concat(kshana_concat(" ", kshana_get_s(ku_atypes, 0LL, 7094)), " ")))) {
-            ku_ccode = kshana_concat(kshana_concat("kshana_char_code_str(", kshana_get_s(ku_aargs, 0LL, 7094)), ")");
+        ku_ccode = kshana_get_s(ku_aargs, 0LL, 7076);
+        if ((!kshana_has(" int bool ", kshana_concat(kshana_concat(" ", kshana_get_s(ku_atypes, 0LL, 7077)), " ")))) {
+            ku_ccode = kshana_concat(kshana_concat("kshana_char_code_str(", kshana_get_s(ku_aargs, 0LL, 7077)), ")");
         }
         kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat("kshana_", ku_name), "("), ku_ccode), ")");
         return kshana_ret;
     }
     if (((strcmp(ku_name, "map") == 0) || (strcmp(ku_name, "flt") == 0))) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kf_c_helpername(ku_node, ku_cgscope), "("), kshana_get_s(ku_aargs, 0LL, 7097)), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kf_c_helpername(ku_node, ku_cgscope), "("), kshana_get_s(ku_aargs, 0LL, 7080)), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "red") == 0)) {
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kf_c_helpername(ku_node, ku_cgscope), "("), kshana_get_s(ku_aargs, 0LL, 7098)), ", "), kshana_get_s(ku_aargs, 1LL, 7098)), ")");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kf_c_helpername(ku_node, ku_cgscope), "("), kshana_get_s(ku_aargs, 0LL, 7081)), ", "), kshana_get_s(ku_aargs, 1LL, 7081)), ")");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "idx") == 0)) {
@@ -23989,26 +23955,26 @@ static KS_NOINLINE const char * kf_c_builtin(long long ku_node) {
         ku_av = kshana_concat("kshana_ia", kshana_i2s(ku_cgtemp));
         ku_rv = kshana_concat("kshana_ir", kshana_i2s(ku_cgtemp));
         ku_kv = kshana_concat("kshana_ik", kshana_i2s(ku_cgtemp));
-        ku_elem = kf_c_elem(kshana_get_s(ku_atypes, 0LL, 7101));
+        ku_elem = kf_c_elem(kshana_get_s(ku_atypes, 0LL, 7084));
         ku_val = kf_c_exprt(kf_kidat(ku_node, 1LL), ku_elem);
         ku_eq = kf_c_eqexpr(ku_elem, kshana_concat(kshana_concat(kshana_concat(ku_av, "->data["), ku_kv), "]"), ku_val);
-        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("({ long long ", ku_rv), " = -1; "), kf_c_ctype(kshana_get_s(ku_atypes, 0LL, 7104))), " "), ku_av), " = "), kshana_get_s(ku_aargs, 0LL, 7104)), "; if ("), ku_av), ") for (long long "), ku_kv), " = 0; "), ku_kv), " < "), ku_av), "->len; "), ku_kv), "++) if ("), ku_eq), ") { "), ku_rv), " = "), ku_kv), "; break; } "), ku_rv), "; })");
+        kshana_ret = kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("({ long long ", ku_rv), " = -1; "), kf_c_ctype(kshana_get_s(ku_atypes, 0LL, 7087))), " "), ku_av), " = "), kshana_get_s(ku_aargs, 0LL, 7087)), "; if ("), ku_av), ") for (long long "), ku_kv), " = 0; "), ku_kv), " < "), ku_av), "->len; "), ku_kv), "++) if ("), ku_eq), ") { "), ku_rv), " = "), ku_kv), "; break; } "), ku_rv), "; })");
         return kshana_ret;
     }
     if ((strcmp(ku_name, "ts") == 0)) {
-        if ((strcmp(kshana_get_s(ku_atypes, 0LL, 7107), "string") == 0)) {
-            kshana_ret = kshana_get_s(ku_aargs, 0LL, 7107);
+        if ((strcmp(kshana_get_s(ku_atypes, 0LL, 7090), "string") == 0)) {
+            kshana_ret = kshana_get_s(ku_aargs, 0LL, 7090);
             return kshana_ret;
         }
-        if ((strcmp(kshana_get_s(ku_atypes, 0LL, 7108), "float") == 0)) {
-            kshana_ret = kshana_concat(kshana_concat("kshana_f2s(", kshana_get_s(ku_aargs, 0LL, 7108)), ")");
+        if ((strcmp(kshana_get_s(ku_atypes, 0LL, 7091), "float") == 0)) {
+            kshana_ret = kshana_concat(kshana_concat("kshana_f2s(", kshana_get_s(ku_aargs, 0LL, 7091)), ")");
             return kshana_ret;
         }
-        if ((strcmp(kshana_get_s(ku_atypes, 0LL, 7109), "bool") == 0)) {
-            kshana_ret = kshana_concat(kshana_concat("(", kshana_get_s(ku_aargs, 0LL, 7109)), " ? \"true\" : \"false\")");
+        if ((strcmp(kshana_get_s(ku_atypes, 0LL, 7092), "bool") == 0)) {
+            kshana_ret = kshana_concat(kshana_concat("(", kshana_get_s(ku_aargs, 0LL, 7092)), " ? \"true\" : \"false\")");
             return kshana_ret;
         }
-        kshana_ret = kshana_concat(kshana_concat("kshana_i2s(", kshana_get_s(ku_aargs, 0LL, 7110)), ")");
+        kshana_ret = kshana_concat(kshana_concat("kshana_i2s(", kshana_get_s(ku_aargs, 0LL, 7093)), ")");
         return kshana_ret;
     }
     kshana_ret = "0";
@@ -24024,12 +23990,12 @@ static KS_NOINLINE void kf_c_adduniq(kshana_arr_s * ku_arr, const char * ku_v) {
 static KS_NOINLINE void kf_c_names_unsafe(long long ku_node, const char * ku_scope) {
     long long ku_c = 0;
     long long ku_nx = 0;
-    if ((strcmp(kshana_get_s(ku_nk, ku_node, 7124), "Name") == 0)) {
-        kf_c_adduniq(ku_cgunsafe, kshana_concat(kshana_concat(ku_scope, ":"), kshana_get_s(ku_nv, ku_node, 7124)));
+    if ((strcmp(kshana_get_s(ku_nk, ku_node, 7107), "Name") == 0)) {
+        kf_c_adduniq(ku_cgunsafe, kshana_concat(kshana_concat(ku_scope, ":"), kshana_get_s(ku_nv, ku_node, 7107)));
     }
-    ku_c = kshana_get_i(ku_nkid, ku_node, 7125);
+    ku_c = kshana_get_i(ku_nkid, ku_node, 7108);
     while ((ku_c != (-1LL))) {
-        ku_nx = kshana_get_i(ku_nnext, ku_c, 7125);
+        ku_nx = kshana_get_i(ku_nnext, ku_c, 7108);
         kf_c_names_unsafe(ku_c, ku_scope);
         ku_c = ku_nx;
     }
@@ -24041,23 +24007,23 @@ static KS_NOINLINE void kf_c_owned_walk(long long ku_node, const char * ku_scope
     long long ku_arg = 0;
     long long ku_c = 0;
     long long ku_nx = 0;
-    ku_kind = kshana_get_s(ku_nk, ku_node, 7129);
+    ku_kind = kshana_get_s(ku_nk, ku_node, 7112);
     if ((strcmp(ku_kind, "Assign") == 0)) {
-        if ((strcmp(kshana_get_s(ku_naux, ku_node, 7131), "+=") == 0)) {
-            kf_c_adduniq(ku_cgcand, kshana_concat(kshana_concat(ku_scope, ":"), kshana_get_s(ku_nv, ku_node, 7131)));
+        if ((strcmp(kshana_get_s(ku_naux, ku_node, 7114), "+=") == 0)) {
+            kf_c_adduniq(ku_cgcand, kshana_concat(kshana_concat(ku_scope, ":"), kshana_get_s(ku_nv, ku_node, 7114)));
         }
-        if ((((strcmp(kshana_get_s(ku_naux, ku_node, 7132), "=") == 0) && (kf_nkids(ku_node) > 0LL)) && (strcmp(kshana_get_s(ku_nk, kf_kidat(ku_node, 0LL), 7132), "Name") == 0))) {
-            kf_c_adduniq(ku_cgunsafe, kshana_concat(kshana_concat(ku_scope, ":"), kshana_get_s(ku_nv, kf_kidat(ku_node, 0LL), 7133)));
-            kf_c_adduniq(ku_cgunsafe, kshana_concat(kshana_concat(ku_scope, ":"), kshana_get_s(ku_nv, ku_node, 7134)));
+        if ((((strcmp(kshana_get_s(ku_naux, ku_node, 7115), "=") == 0) && (kf_nkids(ku_node) > 0LL)) && (strcmp(kshana_get_s(ku_nk, kf_kidat(ku_node, 0LL), 7115), "Name") == 0))) {
+            kf_c_adduniq(ku_cgunsafe, kshana_concat(kshana_concat(ku_scope, ":"), kshana_get_s(ku_nv, kf_kidat(ku_node, 0LL), 7116)));
+            kf_c_adduniq(ku_cgunsafe, kshana_concat(kshana_concat(ku_scope, ":"), kshana_get_s(ku_nv, ku_node, 7117)));
         }
     }
     if ((strcmp(ku_kind, "Call") == 0)) {
-        if ((!kshana_has(" len ts has pre suf up lo tr ord ulen uat ucode uslice uvalid cnt idx js jesc sha256 md5 b64e b64d hex unhex cap ttl rvs alp dig aln spc fx isd fsz fmtm base dir ext apth env assert assertm err out ", kshana_concat(kshana_concat(" ", kshana_get_s(ku_nv, ku_node, 7138)), " ")))) {
+        if ((!kshana_has(" len ts has pre suf up lo tr ord ulen uat ucode uslice uvalid cnt idx js jesc sha256 md5 b64e b64d hex unhex cap ttl rvs alp dig aln spc fx isd fsz fmtm base dir ext apth env assert assertm err out ", kshana_concat(kshana_concat(" ", kshana_get_s(ku_nv, ku_node, 7121)), " ")))) {
             ku_k = 0LL;
             while ((ku_k < kf_nkids(ku_node))) {
                 ku_arg = kf_kidat(ku_node, ku_k);
-                if ((strcmp(kshana_get_s(ku_nk, ku_arg, 7141), "Name") == 0)) {
-                    kf_c_adduniq(ku_cgunsafe, kshana_concat(kshana_concat(ku_scope, ":"), kshana_get_s(ku_nv, ku_arg, 7141)));
+                if ((strcmp(kshana_get_s(ku_nk, ku_arg, 7124), "Name") == 0)) {
+                    kf_c_adduniq(ku_cgunsafe, kshana_concat(kshana_concat(ku_scope, ":"), kshana_get_s(ku_nv, ku_arg, 7124)));
                 }
                 ku_k += 1LL;
             }
@@ -24072,18 +24038,18 @@ static KS_NOINLINE void kf_c_owned_walk(long long ku_node, const char * ku_scope
         }
     }
     if ((strcmp(ku_kind, "ForEach") == 0)) {
-        kf_c_adduniq(ku_cgunsafe, kshana_concat(kshana_concat(ku_scope, ":"), kshana_get_s(ku_nv, ku_node, 7150)));
+        kf_c_adduniq(ku_cgunsafe, kshana_concat(kshana_concat(ku_scope, ":"), kshana_get_s(ku_nv, ku_node, 7133)));
     }
     if ((strcmp(ku_kind, "GlobalDecl") == 0)) {
         ku_k = 0LL;
         while ((ku_k < kf_nkids(ku_node))) {
-            kf_c_adduniq(ku_cgunsafe, kshana_concat(kshana_concat(ku_scope, ":"), kshana_get_s(ku_nv, kf_kidat(ku_node, ku_k), 7152)));
+            kf_c_adduniq(ku_cgunsafe, kshana_concat(kshana_concat(ku_scope, ":"), kshana_get_s(ku_nv, kf_kidat(ku_node, ku_k), 7135)));
             ku_k += 1LL;
         }
     }
-    ku_c = kshana_get_i(ku_nkid, ku_node, 7154);
+    ku_c = kshana_get_i(ku_nkid, ku_node, 7137);
     while ((ku_c != (-1LL))) {
-        ku_nx = kshana_get_i(ku_nnext, ku_c, 7154);
+        ku_nx = kshana_get_i(ku_nnext, ku_c, 7137);
         kf_c_owned_walk(ku_c, ku_scope);
         ku_c = ku_nx;
     }
@@ -24104,16 +24070,16 @@ static KS_NOINLINE void kf_c_compute_owned(long long ku_root) {
     while ((ku_k < kf_nkids(ku_root))) {
         ku_stmt = kf_kidat(ku_root, ku_k);
         ku_k += 1LL;
-        if ((strcmp(kshana_get_s(ku_nk, ku_stmt, 7161), "FuncDef") == 0)) {
-            ku_pc = strtoll(kshana_get_s(ku_naux2, ku_stmt, 7162), NULL, 10);
+        if ((strcmp(kshana_get_s(ku_nk, ku_stmt, 7144), "FuncDef") == 0)) {
+            ku_pc = strtoll(kshana_get_s(ku_naux2, ku_stmt, 7145), NULL, 10);
             ku_j = 0LL;
             while ((ku_j < ku_pc)) {
-                kf_c_adduniq(ku_cgunsafe, kshana_concat(kshana_concat(kshana_get_s(ku_nv, ku_stmt, 7163), ":"), kshana_get_s(ku_nv, kf_kidat(ku_stmt, ku_j), 7163)));
+                kf_c_adduniq(ku_cgunsafe, kshana_concat(kshana_concat(kshana_get_s(ku_nv, ku_stmt, 7146), ":"), kshana_get_s(ku_nv, kf_kidat(ku_stmt, ku_j), 7146)));
                 ku_j += 1LL;
             }
             ku_j = ku_pc;
             while ((ku_j < kf_nkids(ku_stmt))) {
-                kf_c_owned_walk(kf_kidat(ku_stmt, ku_j), kshana_get_s(ku_nv, ku_stmt, 7164));
+                kf_c_owned_walk(kf_kidat(ku_stmt, ku_j), kshana_get_s(ku_nv, ku_stmt, 7147));
                 ku_j += 1LL;
             }
         } else {
@@ -24130,7 +24096,7 @@ static KS_NOINLINE void kf_c_compute_owned(long long ku_root) {
             while ((ku_k < kf_nkids(ku_root))) {
                 ku_stmt = kf_kidat(ku_root, ku_k);
                 ku_k += 1LL;
-                if ((strcmp(kshana_get_s(ku_nk, ku_stmt, 7175), "FuncDef") == 0)) {
+                if ((strcmp(kshana_get_s(ku_nk, ku_stmt, 7158), "FuncDef") == 0)) {
                     ku_found = kshana_arr_s_new();
                     kf_c_collect_names(ku_stmt, ku_found);
                     if ((({ long long kshana_ir155 = -1; kshana_arr_s * kshana_ia155 = ku_found; if (kshana_ia155) for (long long kshana_ik155 = 0; kshana_ik155 < kshana_ia155->len; kshana_ik155++) if (strcmp(kshana_ia155->data[kshana_ik155], ku_nm) == 0) { kshana_ir155 = kshana_ik155; break; } kshana_ir155; }) >= 0LL)) {
@@ -24153,12 +24119,12 @@ static KS_NOINLINE void kf_c_compute_owned(long long ku_root) {
 static KS_NOINLINE void kf_c_collect_names(long long ku_node, kshana_arr_s * ku_outv) {
     long long ku_c = 0;
     long long ku_nx = 0;
-    if ((strcmp(kshana_get_s(ku_nk, ku_node, 7188), "Name") == 0)) {
-        kf_c_adduniq(ku_outv, kshana_get_s(ku_nv, ku_node, 7188));
+    if ((strcmp(kshana_get_s(ku_nk, ku_node, 7171), "Name") == 0)) {
+        kf_c_adduniq(ku_outv, kshana_get_s(ku_nv, ku_node, 7171));
     }
-    ku_c = kshana_get_i(ku_nkid, ku_node, 7189);
+    ku_c = kshana_get_i(ku_nkid, ku_node, 7172);
     while ((ku_c != (-1LL))) {
-        ku_nx = kshana_get_i(ku_nnext, ku_c, 7189);
+        ku_nx = kshana_get_i(ku_nnext, ku_c, 7172);
         kf_c_collect_names(ku_c, ku_outv);
         ku_c = ku_nx;
     }
@@ -24231,8 +24197,8 @@ static KS_NOINLINE const char * kf_gencode(long long ku_root) {
     kf_c_emitcomposites();
     ku_k = 0LL;
     while ((ku_k < (ku_gname ? ku_gname->len : 0))) {
-        ku_t = kf_c_normt(kshana_get_s(ku_gtype, ku_k, 7227));
-        kf_c_e(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("static ", kf_c_ctype(ku_t)), " ku_"), kshana_get_s(ku_gname, ku_k, 7228)), " = "), kf_c_cdef(ku_t)), ";"));
+        ku_t = kf_c_normt(kshana_get_s(ku_gtype, ku_k, 7210));
+        kf_c_e(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("static ", kf_c_ctype(ku_t)), " ku_"), kshana_get_s(ku_gname, ku_k, 7211)), " = "), kf_c_cdef(ku_t)), ";"));
         ku_k += 1LL;
     }
     if (((ku_gname ? ku_gname->len : 0) > 0LL)) {
@@ -24240,9 +24206,9 @@ static KS_NOINLINE const char * kf_gencode(long long ku_root) {
     }
     ku_k = 0LL;
     while ((ku_k < (ku_fnames ? ku_fnames->len : 0))) {
-        ku_fnnode = kshana_get_i(ku_fnode, ku_k, 7234);
-        ku_rt = kf_c_normret(kshana_get_s(ku_fret, ku_k, 7234), ku_fnnode);
-        kf_c_e(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("static ", kf_c_ctype(ku_rt)), " kf_"), kshana_rep(kshana_get_s(ku_fnames, ku_k, 7235), ".", "_")), "("), kf_c_paramsig(ku_fnnode, kshana_get_s(ku_fnames, ku_k, 7235))), ");"));
+        ku_fnnode = kshana_get_i(ku_fnode, ku_k, 7217);
+        ku_rt = kf_c_normret(kshana_get_s(ku_fret, ku_k, 7217), ku_fnnode);
+        kf_c_e(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("static ", kf_c_ctype(ku_rt)), " kf_"), kshana_rep(kshana_get_s(ku_fnames, ku_k, 7218), ".", "_")), "("), kf_c_paramsig(ku_fnnode, kshana_get_s(ku_fnames, ku_k, 7218))), ");"));
         ku_k += 1LL;
     }
     if (((ku_fnames ? ku_fnames->len : 0) > 0LL)) {
@@ -24254,7 +24220,7 @@ static KS_NOINLINE const char * kf_gencode(long long ku_root) {
     ku_entries = kshana_arr_s_of(3, (const char *)("{(const void *)kshana_rt_begin, \"\", 0}"), (const char *)("{(const void *)kshana_rt_end, \"\", 0}"), (const char *)("{(const void *)kshana_user_begin, \"\", 0}"));
     ku_k = 0LL;
     while ((ku_k < (ku_fnames ? ku_fnames->len : 0))) {
-        ku_entries = kshana_push_s(ku_entries, kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("{(const void *)kf_", kshana_rep(kshana_get_s(ku_fnames, ku_k, 7245), ".", "_")), ", \""), kshana_get_s(ku_fnames, ku_k, 7245)), "\", "), kshana_i2s(kshana_get_i(ku_nl, kshana_get_i(ku_fnode, ku_k, 7245), 7245))), "}"));
+        ku_entries = kshana_push_s(ku_entries, kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat("{(const void *)kf_", kshana_rep(kshana_get_s(ku_fnames, ku_k, 7228), ".", "_")), ", \""), kshana_get_s(ku_fnames, ku_k, 7228)), "\", "), kshana_i2s(kshana_get_i(ku_nl, kshana_get_i(ku_fnode, ku_k, 7228), 7228))), "}"));
         ku_k += 1LL;
     }
     ku_entries = kshana_push_s(ku_entries, "{(const void *)main, \"main\", 1}");
@@ -24264,8 +24230,8 @@ static KS_NOINLINE const char * kf_gencode(long long ku_root) {
     while ((ku_k < kf_nkids(ku_root))) {
         ku_stmt = kf_kidat(ku_root, ku_k);
         ku_sc = "";
-        if ((strcmp(kshana_get_s(ku_nk, ku_stmt, 7253), "FuncDef") == 0)) {
-            ku_sc = kshana_get_s(ku_nv, ku_stmt, 7253);
+        if ((strcmp(kshana_get_s(ku_nk, ku_stmt, 7236), "FuncDef") == 0)) {
+            ku_sc = kshana_get_s(ku_nv, ku_stmt, 7236);
         }
         kf_c_walkhelp(ku_stmt, ku_sc);
         ku_k += 1LL;
@@ -24276,7 +24242,7 @@ static KS_NOINLINE const char * kf_gencode(long long ku_root) {
     ku_k = 0LL;
     while ((ku_k < kf_nkids(ku_root))) {
         ku_stmt = kf_kidat(ku_root, ku_k);
-        if ((strcmp(kshana_get_s(ku_nk, ku_stmt, 7263), "FuncDef") == 0)) {
+        if ((strcmp(kshana_get_s(ku_nk, ku_stmt, 7246), "FuncDef") == 0)) {
             kf_c_genfunc(ku_stmt);
         }
         ku_k += 1LL;
@@ -31604,6 +31570,9 @@ static KS_NOINLINE long long kf_main(void) {
             ku_flags = " -O2 -fwrapv -std=c11 -Wall -Wextra -Wno-unused-variable -Wno-unused-but-set-variable -Wno-unused-function -Wno-parentheses-equality ";
             ku_fasttag = "|fast";
         }
+        if (ku_release) {
+            ku_flags = " -O3 -fwrapv -DKSHANA_UNCHECKED -std=c11 -Wall -Wextra -Wno-unused-variable -Wno-unused-but-set-variable -Wno-unused-function -Wno-parentheses-equality ";
+        }
         ku_cacheon = ((!ku_nocache) && (strcmp(kshana_env("KSHANA_NO_CACHE"), "") == 0));
         ku_cachebin = "";
         ku_bin = ku_outv;
@@ -31664,7 +31633,7 @@ static KS_NOINLINE long long kf_main(void) {
             ku_rt = "";
             ku_usercode = "";
             if ((ku_cacheon && ((ku_parts ? ku_parts->len : 0) >= 2LL))) {
-                ku_rt = kshana_get_s(ku_parts, 0LL, 3194);
+                ku_rt = kshana_get_s(ku_parts, 0LL, 3197);
                 ku_usercode = kshana_join(kshana_slice_s(ku_parts, 1LL, 1, 0, 0), "/* kshana:runtime-end */\n");
                 ku_rtobj = kshana_concat(kshana_concat(kshana_concat(kf_cachedir(), "/rt-"), kf_hashkey(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(kshana_concat(ku_rt, "|"), ku_cc), "|"), ku_ccfp), "|"), ku_flagkey), "|"), kf_platformtag()))), ".o");
             }
